@@ -42,3 +42,32 @@ describe("GET /health", () => {
     expect(body.engines).toHaveLength(3);
   });
 });
+
+describe("GET /engines/status", () => {
+  it("returns three-engine probe summary from registered drivers", async () => {
+    const dataDir = await mkdtemp(join(tmpdir(), "bm-engines-"));
+    await ensureDataLayout(dataDir);
+    await ensureSeedData(dataDir);
+    const config = loadConfig({ dataDir });
+    const ctx = await AppContext.create(config);
+    const app = createApp(ctx);
+    const res = await app.request("/engines/status");
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      engines: Array<{
+        engine: string;
+        installed: boolean;
+        detail?: string;
+      }>;
+    };
+    expect(body.engines.map((e) => e.engine)).toEqual([
+      "cursor",
+      "codex",
+      "codebuddy",
+    ]);
+    for (const engine of body.engines) {
+      expect(typeof engine.installed).toBe("boolean");
+      expect(engine.detail).not.toBe("Driver 未注册（M0 占位）");
+    }
+  });
+});

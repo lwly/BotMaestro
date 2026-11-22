@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { fetchHarnessHealth, runLocalDoctor } from "./doctor.js";
+import type { ProbeResult } from "@botmaestro/protocol";
 
 const cmd = process.argv[2];
 
@@ -16,7 +17,6 @@ if (cmd === "serve" || !cmd) {
     harness: remote,
   };
 
-  const codex = local.localEngines.find((e) => e.engine === "codex");
   const harnessOk =
     remote.reachable &&
     typeof remote.health === "object" &&
@@ -24,26 +24,35 @@ if (cmd === "serve" || !cmd) {
     (remote.health as { ok?: boolean }).ok === true;
 
   console.log(harnessOk ? "Harness 正常" : "Harness 未连接或异常");
-  if (codex) {
-    const auth =
-      codex.loggedIn === true
-        ? "已登录"
-        : codex.loggedIn === false
-          ? "未登录"
-          : "未知";
-    console.log(
-      `Codex：${codex.installed ? "已安装" : "未安装"}${codex.version ? ` (${codex.version})` : ""} · 登录 ${auth}`,
-    );
+  for (const engine of local.localEngines) {
+    console.log(formatEngineLine(engine));
   }
   console.log(`数据目录 ${local.dataDir}：${local.dataDirWritable ? "可写" : "不可写"}`);
   console.log(JSON.stringify(report, null, 2));
 
-  const ok =
-    local.dataDirWritable &&
-    codex?.installed === true &&
-    (harnessOk || codex.installed);
+  const anyInstalled = local.localEngines.some((e) => e.installed);
+  const ok = local.dataDirWritable && (harnessOk || anyInstalled);
   process.exit(ok ? 0 : 1);
 } else {
   console.error(`未知命令: ${cmd}\n用法: botmaestro [serve|doctor]`);
   process.exit(1);
+}
+
+function formatEngineLine(engine: ProbeResult): string {
+  const label =
+    engine.engine === "cursor"
+      ? "Cursor Agent"
+      : engine.engine === "codebuddy"
+        ? "CodeBuddy"
+        : "Codex";
+  const auth =
+    engine.loggedIn === true
+      ? "已登录"
+      : engine.loggedIn === false
+        ? "未登录"
+        : "未知";
+  const version = engine.version ? ` (${engine.version})` : "";
+  const detail =
+    !engine.installed && engine.detail ? ` · ${engine.detail}` : "";
+  return `${label}：${engine.installed ? "已安装" : "未安装"}${version} · 登录 ${auth}${detail}`;
 }

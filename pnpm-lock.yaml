@@ -14,9 +14,15 @@ importers:
 
   packages/cli:
     dependencies:
+      '@botmaestro/driver-codebuddy':
+        specifier: workspace:*
+        version: link:../drivers/codebuddy
       '@botmaestro/driver-codex':
         specifier: workspace:*
         version: link:../drivers/codex
+      '@botmaestro/driver-cursor':
+        specifier: workspace:*
+        version: link:../drivers/cursor
       '@botmaestro/harness':
         specifier: workspace:*
         version: link:../harness
@@ -30,6 +36,25 @@ importers:
       typescript:
         specifier: ^5.7.2
         version: 5.9.3
+
+  packages/drivers/codebuddy:
+    dependencies:
+      '@botmaestro/driver-core':
+        specifier: workspace:*
+        version: link:../core
+      '@botmaestro/protocol':
+        specifier: workspace:*
+        version: link:../../protocol
+    devDependencies:
+      '@types/node':
+        specifier: ^22.10.1
+        version: 22.20.5
+      typescript:
+        specifier: ^5.7.2
+        version: 5.9.3
+      vitest:
+        specifier: ^2.1.8
+        version: 2.1.9(@types/node@22.20.5)
 
   packages/drivers/codex:
     dependencies:
@@ -60,14 +85,39 @@ importers:
         specifier: ^5.7.2
         version: 5.9.3
 
+  packages/drivers/cursor:
+    dependencies:
+      '@botmaestro/driver-core':
+        specifier: workspace:*
+        version: link:../core
+      '@botmaestro/protocol':
+        specifier: workspace:*
+        version: link:../../protocol
+    devDependencies:
+      '@types/node':
+        specifier: ^22.10.1
+        version: 22.20.5
+      typescript:
+        specifier: ^5.7.2
+        version: 5.9.3
+      vitest:
+        specifier: ^2.1.8
+        version: 2.1.9(@types/node@22.20.5)
+
   packages/harness:
     dependencies:
+      '@botmaestro/driver-codebuddy':
+        specifier: workspace:*
+        version: link:../drivers/codebuddy
       '@botmaestro/driver-codex':
         specifier: workspace:*
         version: link:../drivers/codex
       '@botmaestro/driver-core':
         specifier: workspace:*
         version: link:../drivers/core
+      '@botmaestro/driver-cursor':
+        specifier: workspace:*
+        version: link:../drivers/cursor
       '@botmaestro/protocol':
         specifier: workspace:*
         version: link:../protocol

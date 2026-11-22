@@ -1,0 +1,3 @@
+{"type":"system","subtype":"init","model":"gpt-5","session_id":"sess_cursor_fail"}
+{"type":"assistant","message":{"content":[{"type":"text","text":"无法继续：未配置 CURSOR_API_KEY。"}]},"timestamp_ms":1730000002000}
+{"type":"result","subtype":"error","is_error":true,"error":"Authentication required: set CURSOR_API_KEY or run agent login","duration_ms":120}

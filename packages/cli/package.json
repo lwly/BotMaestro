@@ -10,7 +10,9 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
+    "@botmaestro/driver-codebuddy": "workspace:*",
     "@botmaestro/driver-codex": "workspace:*",
+    "@botmaestro/driver-cursor": "workspace:*",
     "@botmaestro/harness": "workspace:*",
     "@botmaestro/protocol": "workspace:*"
   },

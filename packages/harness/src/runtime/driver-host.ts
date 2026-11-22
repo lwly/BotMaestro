@@ -1,4 +1,6 @@
+import { createCodeBuddyDriver } from "@botmaestro/driver-codebuddy";
 import { createCodexDriver } from "@botmaestro/driver-codex";
+import { createCursorDriver } from "@botmaestro/driver-cursor";
 import type { EngineDriver } from "@botmaestro/driver-core";
 import type { EngineId, ProbeResult } from "@botmaestro/protocol";
 
@@ -6,9 +8,10 @@ export class DriverHost {
   private readonly drivers: Map<EngineId, EngineDriver>;
 
   constructor() {
-    const codex = createCodexDriver();
     this.drivers = new Map<EngineId, EngineDriver>([
-      ["codex", codex],
+      ["cursor", createCursorDriver()],
+      ["codex", createCodexDriver()],
+      ["codebuddy", createCodeBuddyDriver()],
     ]);
   }
 
@@ -30,7 +33,7 @@ export class DriverHost {
           installed: false,
           version: null,
           loggedIn: null,
-          detail: "Driver 未注册（M0 占位）",
+          detail: "Driver 未注册",
         });
       }
     }

@@ -276,9 +276,9 @@ interface EngineDriver {
 
 | 引擎 | 探测 | 流协议（调研后固化） | MVP 降级 |
 |------|------|----------------------|----------|
-| Codex | `codex --version` | stream-json（优先落地） | 无 CLI → `engine.unavailable` |
-| Cursor Agent | `cursor agent --help` | ACP / JSONL（OQ-1） | 同左 |
-| CodeBuddy | 厂商命令 | 待 OQ-1 | 同左 |
+| Codex | `codex --version` | `codex exec --json` JSONL | 无 CLI → `engine.unavailable` |
+| Cursor Agent | `agent --version` | `agent -p --output-format stream-json` | 同左 |
+| CodeBuddy | `codebuddy -V` | `codebuddy -p --output-format stream-json` | 同左 |
 
 **Adapter 输出**：统一映射到 `message.delta` / `tool.invoked` / `approval.required`。引擎特有字段放 `raw`（可选，默认不转发 UI）。
 

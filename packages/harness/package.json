@@ -11,8 +11,10 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@botmaestro/driver-codebuddy": "workspace:*",
     "@botmaestro/driver-codex": "workspace:*",
     "@botmaestro/driver-core": "workspace:*",
+    "@botmaestro/driver-cursor": "workspace:*",
     "@botmaestro/protocol": "workspace:*",
     "@hono/node-server": "^1.13.7",
     "hono": "^4.6.12",

@@ -27,7 +27,7 @@ export function shouldSkipReplayedRuntime(
   ev: RuntimeEvent,
   finalized: ReadonlySet<string>,
 ): boolean {
-  if (!finalized.has(ev.turnId)) return false;
+  if (!ev.turnId || !finalized.has(ev.turnId)) return false;
   return (
     ev.type === "message.delta" ||
     ev.type === "turn.started" ||

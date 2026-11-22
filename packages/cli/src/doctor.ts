@@ -1,7 +1,9 @@
 import { access, constants } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { createCodeBuddyDriver } from "@botmaestro/driver-codebuddy";
 import { createCodexDriver } from "@botmaestro/driver-codex";
+import { createCursorDriver } from "@botmaestro/driver-cursor";
 import type { ProbeResult } from "@botmaestro/protocol";
 
 export interface DoctorReport {
@@ -21,8 +23,11 @@ export async function runLocalDoctor(): Promise<DoctorReport> {
     dataDirWritable = false;
   }
 
-  const codex = createCodexDriver();
-  const localEngines: ProbeResult[] = [await codex.probe()];
+  const localEngines: ProbeResult[] = await Promise.all([
+    createCursorDriver().probe(),
+    createCodexDriver().probe(),
+    createCodeBuddyDriver().probe(),
+  ]);
 
   return {
     harness: { reachable: false },

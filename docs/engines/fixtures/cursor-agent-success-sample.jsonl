@@ -1,0 +1,8 @@
+{"type":"system","subtype":"init","model":"gpt-5","session_id":"sess_cursor_demo"}
+{"type":"assistant","message":{"content":[{"type":"text","text":"BotMaestro "}]},"timestamp_ms":1730000001000}
+{"type":"assistant","message":{"content":[{"type":"text","text":"是用 Harness 统一编排多引擎 CLI Bot 的本地控制面。"}]},"timestamp_ms":1730000001100}
+{"type":"tool_call","subtype":"started","tool_call":{"readToolCall":{"args":{"path":"docs/PRD.md"}}}}
+{"type":"tool_call","subtype":"completed","tool_call":{"readToolCall":{"result":{"success":{"totalLines":120}}}}}
+{"type":"tool_call","subtype":"started","tool_call":{"shellToolCall":{"args":{"command":"pwd"}}}}
+{"type":"tool_call","subtype":"completed","tool_call":{"shellToolCall":{"result":{"success":{}}}}}
+{"type":"result","subtype":"success","duration_ms":842,"result":"BotMaestro 是用 Harness 统一编排多引擎 CLI Bot 的本地控制面。"}
