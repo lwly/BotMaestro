@@ -1,0 +1,11 @@
+import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
+
+export async function ensureDataLayout(dataDir: string): Promise<void> {
+  await mkdir(dataDir, { recursive: true });
+  await mkdir(join(dataDir, "bots"), { recursive: true });
+  await mkdir(join(dataDir, "teams"), { recursive: true });
+  await mkdir(join(dataDir, "threads"), { recursive: true });
+  await mkdir(join(dataDir, "logs"), { recursive: true });
+  await mkdir(join(dataDir, "approvals"), { recursive: true });
+}

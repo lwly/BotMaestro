@@ -1,0 +1,96 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "BotMaestro Harness API",
+    "version": "0.0.1",
+    "description": "M0 草案。完整路由见 docs/SERVER.md §6.1。"
+  },
+  "servers": [{ "url": "http://127.0.0.1:8799" }],
+  "paths": {
+    "/health": {
+      "get": {
+        "operationId": "getHealth",
+        "summary": "服务健康与引擎探测",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/HealthResponse" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/settings": {
+      "get": {
+        "operationId": "getSettings",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Settings" }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "HealthResponse": {
+        "type": "object",
+        "required": ["ok", "version", "dataDir", "engines"],
+        "properties": {
+          "ok": { "type": "boolean" },
+          "version": { "type": "string" },
+          "dataDir": { "type": "string" },
+          "engines": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/ProbeResult" }
+          }
+        }
+      },
+      "ProbeResult": {
+        "type": "object",
+        "required": ["engine", "installed", "version", "loggedIn"],
+        "properties": {
+          "engine": { "type": "string", "enum": ["cursor", "codex", "codebuddy"] },
+          "installed": { "type": "boolean" },
+          "version": { "type": ["string", "null"] },
+          "loggedIn": { "type": ["boolean", "null"] },
+          "detail": { "type": "string" }
+        }
+      },
+      "Settings": {
+        "type": "object",
+        "properties": {
+          "host": { "type": "string", "default": "127.0.0.1" },
+          "port": { "type": "integer", "default": 8799 },
+          "dataDir": { "type": "string" },
+          "logLevel": { "type": "string", "enum": ["debug", "info", "warn", "error"] }
+        }
+      },
+      "ApiError": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "object",
+            "properties": {
+              "code": { "type": "string" },
+              "message": { "type": "string" }
+            }
+          }
+        }
+      },
+      "RuntimeEvent": {
+        "description": "见 packages/protocol RuntimeEventSchema；SSE event=runtime",
+        "oneOf": [
+          { "type": "object", "properties": { "type": { "const": "message.delta" } } }
+        ]
+      }
+    }
+  }
+}

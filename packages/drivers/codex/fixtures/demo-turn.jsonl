@@ -1,0 +1,4 @@
+{"type":"item.started","item_id":"mock-1"}
+{"type":"message.delta","delta":"（fixture）"}
+{"type":"message.delta","delta":"Codex mock 响应。"}
+{"type":"turn.completed"}

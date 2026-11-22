@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BotMaestro · 新建 Bot</title>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="settings-page.css" />
+  <style>
+    body { display: flex; align-items: center; justify-content: center; }
+    .dialog { width: min(480px, calc(100% - 48px)); background: var(--panel); border: 1px solid var(--border); border-radius: 16px; padding: 24px; }
+    .field { margin-bottom: 14px; }
+    .field-label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+    textarea { min-height: 72px; resize: vertical; width: 100%; background: #101218; border: 1px solid var(--border); border-radius: 8px; padding: 10px; color: var(--text); font-family: inherit; }
+    .engines { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .engines label { cursor: pointer; }
+    .engines input { position: absolute; opacity: 0; }
+    .engines span { display: block; text-align: center; padding: 10px 6px; border: 1px solid var(--border); border-radius: 8px; font-size: 12px; }
+    .engines input:checked + span { border-color: var(--accent); background: rgba(99,102,241,.12); color: #c7d2fe; font-weight: 600; }
+    .footer { display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px; }
+    .top-link { position: fixed; top: 16px; left: 16px; }
+  </style>
+</head>
+<body data-page="new-bot">
+  <p class="top-link"><a href="index.html">← 主界面</a></p>
+  <div class="backdrop" style="position:fixed;inset:0;background:rgba(0,0,0,.5)" aria-hidden="true"></div>
+  <div class="dialog" role="dialog">
+    <h1>新建 Bot</h1>
+    <p class="hint">创建后将跳转主界面并选中新 Bot</p>
+    <form id="formNewBotPage">
+      <div class="field">
+        <label class="field-label" for="name">名称</label>
+        <input id="name" name="name" value="新助手" required />
+      </div>
+      <div class="field">
+        <span class="field-label">引擎</span>
+        <div class="engines">
+          <label><input type="radio" name="engine" value="cursor" checked /><span>Cursor Agent</span></label>
+          <label><input type="radio" name="engine" value="codex" /><span>Codex</span></label>
+          <label><input type="radio" name="engine" value="codebuddy" /><span>CodeBuddy</span></label>
+        </div>
+      </div>
+      <div class="field">
+        <label class="field-label" for="model">默认模型</label>
+        <select id="model" name="model">
+          <option value="auto">自动</option>
+          <option value="composer-2">composer-2</option>
+          <option value="gpt-5.4-codex">gpt-5.4-codex</option>
+        </select>
+      </div>
+      <div class="field">
+        <label class="field-label" for="cwd">工作目录</label>
+        <input id="cwd" name="cwd" value="/Users/you/work/project/bot" />
+      </div>
+      <div class="field">
+        <label class="field-label" for="prompt">系统指令</label>
+        <textarea id="prompt" name="prompt">执行命令或改文件前需用户批准。</textarea>
+      </div>
+      <div class="footer">
+        <button type="button" class="btn btn-ghost" id="btnCancelNew">取消</button>
+        <button type="submit" class="btn btn-primary">创建</button>
+      </div>
+    </form>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>
