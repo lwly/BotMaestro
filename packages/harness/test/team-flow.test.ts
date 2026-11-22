@@ -50,4 +50,56 @@ describe("team orchestrator (mock)", () => {
       ),
     ).toBe(true);
   });
+
+  it("skips failed member with system note", async () => {
+    const app = await bootApp();
+    const post = await app.request("/channels/work/teams/squad-dev/messages", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ text: "请分派成员失败测试 member_fail" }),
+    });
+    expect(post.status).toBe(202);
+    const { threadId } = (await post.json()) as { threadId: string };
+    await new Promise((r) => setTimeout(r, 900));
+
+    const hist = await app.request(`/transcripts/${threadId}`);
+    const { lines } = (await hist.json()) as {
+      lines: {
+        kind: string;
+        role?: string;
+        text?: string;
+        event?: { type?: string; memberBotId?: string };
+      }[];
+    };
+    expect(
+      lines.some((l) => l.kind === "message" && l.role === "system" && l.text?.includes("失败")),
+    ).toBe(true);
+    expect(
+      lines.some((l) => l.kind === "runtime" && l.event?.type === "team.orchestration.completed"),
+    ).toBe(true);
+  });
+
+  it("runs captain summary turn when summarize is true", async () => {
+    const app = await bootApp();
+    const post = await app.request("/channels/work/teams/squad-dev/messages", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ text: "请分派并汇总 summarize" }),
+    });
+    expect(post.status).toBe(202);
+    const { threadId } = (await post.json()) as { threadId: string };
+    await new Promise((r) => setTimeout(r, 1200));
+
+    const hist = await app.request(`/transcripts/${threadId}`);
+    const { lines } = (await hist.json()) as {
+      lines: { kind: string; event?: { type?: string; turnId?: string; role?: string } }[];
+    };
+    const captainTurns = lines.filter(
+      (l) =>
+        l.kind === "runtime" &&
+        l.event?.type === "turn.started" &&
+        l.event?.role === "captain",
+    );
+    expect(captainTurns.length).toBeGreaterThanOrEqual(2);
+  });
 });

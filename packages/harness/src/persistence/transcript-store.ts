@@ -1,6 +1,6 @@
-import { appendFile, readFile, unlink } from "node:fs/promises";
+import { appendFile, mkdir, readFile, unlink } from "node:fs/promises";
 import { join } from "node:path";
-import type { RuntimeEvent } from "@botmaestro/protocol";
+import { threadIdToFileStem, type RuntimeEvent } from "@botmaestro/protocol";
 
 export type TranscriptLine =
   | { kind: "message"; role: "user" | "assistant" | "system"; text: string; ts: string }
@@ -12,7 +12,7 @@ export class TranscriptStore {
   constructor(private readonly dataDir: string) {}
 
   private filePath(threadId: string): string {
-    return join(this.dataDir, "threads", `${threadId}.ndjson`);
+    return join(this.dataDir, "threads", `${threadIdToFileStem(threadId)}.ndjson`);
   }
 
   private enqueue(threadId: string, task: () => Promise<void>): Promise<void> {
@@ -24,6 +24,7 @@ export class TranscriptStore {
 
   append(threadId: string, line: TranscriptLine): Promise<void> {
     return this.enqueue(threadId, async () => {
+      await mkdir(join(this.dataDir, "threads"), { recursive: true });
       await appendFile(this.filePath(threadId), `${JSON.stringify(line)}\n`, "utf8");
     });
   }
@@ -67,5 +68,10 @@ export class TranscriptStore {
         if (code !== "ENOENT") throw err;
       }
     });
+  }
+
+  /** 等待各 thread 追加队列排空（优雅关闭）。 */
+  async drain(): Promise<void> {
+    await Promise.all([...queues.values()]);
   }
 }

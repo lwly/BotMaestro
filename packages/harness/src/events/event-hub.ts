@@ -36,6 +36,10 @@ export class EventHub {
     return () => set!.delete(fn);
   }
 
+  closeAll(): void {
+    this.subs.clear();
+  }
+
   async publish(threadId: string, event: RuntimeEvent): Promise<RuntimeOutbound> {
     const sseId = this.nextSseId(threadId);
     const outbound: RuntimeOutbound = { ...event, sseId };

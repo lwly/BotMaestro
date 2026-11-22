@@ -20,11 +20,20 @@ export class CodexCliDriver implements EngineDriver {
     try {
       const version = await runCapture(bin, ["--version"]);
       const installed = version.length > 0;
+      let loggedIn: boolean | null = null;
+      if (installed) {
+        try {
+          const doctor = await runCapture(bin, ["doctor"]);
+          loggedIn = parseCodexDoctorAuth(doctor);
+        } catch {
+          loggedIn = null;
+        }
+      }
       return {
         engine: "codex",
         installed,
         version: version.split("\n")[0]?.trim() ?? null,
-        loggedIn: null,
+        loggedIn,
         detail: installed ? "CodexCliDriver" : undefined,
       };
     } catch {
@@ -46,7 +55,7 @@ export class CodexCliDriver implements EngineDriver {
     let cancelled = false;
     const child = spawn(
       this.bin(),
-      ["exec", "--json", ...(this.opts.extraArgs ?? []), ctx.userMessage],
+      ["exec", "--json", ...(this.opts.extraArgs ?? []), formatPromptWithHistory(ctx)],
       {
         cwd: ctx.cwd,
         shell: false,
@@ -149,6 +158,24 @@ export class CodexCliDriver implements EngineDriver {
   private bin(): string {
     return this.opts.bin ?? process.env.BOTMAESTRO_CODEX_BIN ?? "codex";
   }
+}
+
+export function parseCodexDoctorAuth(doctorOutput: string): boolean | null {
+  if (/✗\s*auth/i.test(doctorOutput) || /auth env var is missing/i.test(doctorOutput)) {
+    return false;
+  }
+  if (/✓\s*auth/i.test(doctorOutput)) {
+    return true;
+  }
+  return null;
+}
+
+function formatPromptWithHistory(ctx: TurnContext): string {
+  if (!ctx.history?.length) return ctx.userMessage;
+  const lines = ctx.history.map((h) =>
+    h.role === "user" ? `User: ${h.content}` : `Assistant: ${h.content}`,
+  );
+  return `${lines.join("\n")}\n\nUser: ${ctx.userMessage}`;
 }
 
 function runCapture(bin: string, args: string[]): Promise<string> {

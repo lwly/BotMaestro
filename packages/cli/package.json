@@ -10,7 +10,9 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@botmaestro/harness": "workspace:*"
+    "@botmaestro/driver-codex": "workspace:*",
+    "@botmaestro/harness": "workspace:*",
+    "@botmaestro/protocol": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^22.10.1",

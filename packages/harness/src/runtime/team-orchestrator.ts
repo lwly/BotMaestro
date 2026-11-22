@@ -1,20 +1,46 @@
 import { parseAssignmentsFromCaptainText } from "@botmaestro/protocol";
 import type { TranscriptStore } from "../persistence/transcript-store.js";
 import {
+  buildCaptainSummaryTurnContext,
   buildMemberTurnContext,
   buildTeamTurnContext,
+  type MemberTurnOutcome,
 } from "../domain/turn-context.js";
 import type { Registry } from "../domain/registry.js";
 import type { EventHub } from "../events/event-hub.js";
 import type { TurnManager } from "./turn-manager.js";
+import { withTranscriptHistory } from "../domain/transcript-history.js";
+import type { TurnContext } from "@botmaestro/driver-core";
+import type { BotMeta } from "@botmaestro/protocol";
 
 export class TeamOrchestrator {
+  private readonly abortByThread = new Map<string, AbortController>();
+
   constructor(
     private readonly registry: Registry,
     private readonly transcripts: TranscriptStore,
     private readonly turns: TurnManager,
     private readonly hub: EventHub,
   ) {}
+
+  abortThread(threadId: string): void {
+    this.abortByThread.get(threadId)?.abort();
+  }
+
+  private runSignal(threadId: string): AbortSignal {
+    const prior = this.abortByThread.get(threadId);
+    if (prior) prior.abort();
+    const ac = new AbortController();
+    this.abortByThread.set(threadId, ac);
+    return ac.signal;
+  }
+
+  private endRun(threadId: string, signal: AbortSignal): void {
+    const ac = this.abortByThread.get(threadId);
+    if (ac?.signal === signal) {
+      this.abortByThread.delete(threadId);
+    }
+  }
 
   async runTeamTurn(
     channelId: string,
@@ -25,6 +51,7 @@ export class TeamOrchestrator {
     const team = this.registry.requireTeam(teamId);
     const captain = this.registry.requireBot(team.captainBotId);
     const ctx = buildTeamTurnContext(this.registry, channelId, team, userText);
+    const rich = await withTranscriptHistory(this.transcripts, ctx);
 
     await this.transcripts.append(ctx.threadId, {
       kind: "message",
@@ -33,7 +60,7 @@ export class TeamOrchestrator {
       ts: new Date().toISOString(),
     });
 
-    const { turnId, threadId } = await this.turns.startBotTurn(ctx, captain);
+    const { turnId, threadId } = await this.startTurn(rich, captain);
     void this.continueAfterCaptain(channelId, teamId, threadId, turnId);
     return { turnId, threadId, status: "started" };
   }
@@ -44,12 +71,114 @@ export class TeamOrchestrator {
     threadId: string,
     captainTurnId: string,
   ): Promise<void> {
-    await this.waitForTurnEnd(threadId, captainTurnId);
-    const team = this.registry.requireTeam(teamId);
-    const captainText = await this.readTurnText(threadId, captainTurnId);
-    const block = parseAssignmentsFromCaptainText(captainText);
+    const signal = this.runSignal(threadId);
+    try {
+      await this.waitForTurnEnd(threadId, captainTurnId, signal);
+      if (signal.aborted) return;
 
-    if (!block || block.assignments.length === 0) {
+      const team = this.registry.requireTeam(teamId);
+      const captain = this.registry.requireBot(team.captainBotId);
+      const captainText = await this.readTurnText(threadId, captainTurnId);
+      const block = parseAssignmentsFromCaptainText(captainText);
+
+      if (!block || block.assignments.length === 0) {
+        await this.hub.publish(threadId, {
+          v: 1,
+          type: "team.orchestration.completed",
+          threadId,
+          turnId: captainTurnId,
+          teamId,
+        });
+        return;
+      }
+
+      const outcomes: MemberTurnOutcome[] = [];
+
+      for (const entry of block.assignments) {
+        if (signal.aborted) return;
+        if (!team.memberBotIds.includes(entry.memberBotId)) continue;
+        const member = this.registry.requireBot(entry.memberBotId);
+
+        await this.hub.publish(threadId, {
+          v: 1,
+          type: "team.member.assigned",
+          threadId,
+          turnId: captainTurnId,
+          teamId,
+          memberBotId: entry.memberBotId,
+          brief: entry.brief,
+        });
+
+        const mctx = buildMemberTurnContext(
+          this.registry,
+          channelId,
+          team,
+          entry.memberBotId,
+          entry.brief,
+        );
+        const memberCtx = await withTranscriptHistory(this.transcripts, mctx);
+        const { turnId: memberTurnId } = await this.startTurn(memberCtx, member);
+
+        await this.hub.publish(threadId, {
+          v: 1,
+          type: "team.member.started",
+          threadId,
+          turnId: memberTurnId,
+          teamId,
+          memberBotId: entry.memberBotId,
+        });
+
+        await this.waitForTurnEnd(threadId, memberTurnId, signal);
+        if (signal.aborted) return;
+        const end = await this.readTurnEnd(threadId, memberTurnId);
+
+        if (end.failed) {
+          const failureMessage = end.messageZh ?? "成员 turn 失败";
+          await this.transcripts.append(threadId, {
+            kind: "message",
+            role: "system",
+            text: `成员 ${entry.memberBotId} 失败：${failureMessage}`,
+            ts: new Date().toISOString(),
+          });
+          outcomes.push({
+            memberBotId: entry.memberBotId,
+            text: "",
+            failed: true,
+            failureMessage,
+          });
+          continue;
+        }
+
+        const memberText = await this.readTurnText(threadId, memberTurnId);
+        outcomes.push({
+          memberBotId: entry.memberBotId,
+          text: memberText,
+          failed: false,
+        });
+
+        await this.hub.publish(threadId, {
+          v: 1,
+          type: "team.member.completed",
+          threadId,
+          turnId: memberTurnId,
+          teamId,
+          memberBotId: entry.memberBotId,
+        });
+      }
+
+      if (block.summarize && outcomes.length > 0 && !signal.aborted) {
+        const summaryCtx = buildCaptainSummaryTurnContext(
+          this.registry,
+          channelId,
+          team,
+          outcomes,
+        );
+        const summaryRich = await withTranscriptHistory(this.transcripts, summaryCtx);
+        const { turnId: summaryTurnId } = await this.startTurn(summaryRich, captain);
+        await this.waitForTurnEnd(threadId, summaryTurnId, signal);
+        if (signal.aborted) return;
+      }
+
       await this.hub.publish(threadId, {
         v: 1,
         type: "team.orchestration.completed",
@@ -57,84 +186,60 @@ export class TeamOrchestrator {
         turnId: captainTurnId,
         teamId,
       });
-      return;
+    } finally {
+      this.endRun(threadId, signal);
     }
-
-    for (const entry of block.assignments) {
-      if (!team.memberBotIds.includes(entry.memberBotId)) continue;
-      const member = this.registry.requireBot(entry.memberBotId);
-
-      await this.hub.publish(threadId, {
-        v: 1,
-        type: "team.member.assigned",
-        threadId,
-        turnId: captainTurnId,
-        teamId,
-        memberBotId: entry.memberBotId,
-        brief: entry.brief,
-      });
-
-      const mctx = buildMemberTurnContext(
-        this.registry,
-        channelId,
-        team,
-        entry.memberBotId,
-        entry.brief,
-      );
-      const { turnId: memberTurnId } = await this.turns.startBotTurn(mctx, member);
-
-      await this.hub.publish(threadId, {
-        v: 1,
-        type: "team.member.started",
-        threadId,
-        turnId: memberTurnId,
-        teamId,
-        memberBotId: entry.memberBotId,
-      });
-
-      await this.waitForTurnEnd(threadId, memberTurnId);
-
-      await this.hub.publish(threadId, {
-        v: 1,
-        type: "team.member.completed",
-        threadId,
-        turnId: memberTurnId,
-        teamId,
-        memberBotId: entry.memberBotId,
-      });
-    }
-
-    await this.hub.publish(threadId, {
-      v: 1,
-      type: "team.orchestration.completed",
-      threadId,
-      turnId: captainTurnId,
-      teamId,
-    });
   }
 
-  private async waitForTurnEnd(threadId: string, turnId: string): Promise<void> {
-    const lines = await this.transcripts.readAll(threadId);
-    for (const line of lines) {
-      if (line.kind !== "runtime") continue;
-      const ev = line.event;
-      if (
-        ev.turnId === turnId &&
-        (ev.type === "turn.completed" || ev.type === "turn.failed")
-      ) {
-        return;
-      }
-    }
+  private async waitForTurnEnd(
+    threadId: string,
+    turnId: string,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    if (signal?.aborted) return;
+
+    const end = await this.readTurnEnd(threadId, turnId);
+    if (end.seen) return;
 
     return new Promise((resolve) => {
+      const onAbort = () => {
+        unsub();
+        resolve();
+      };
+      signal?.addEventListener("abort", onAbort, { once: true });
+
       const unsub = this.hub.subscribe(threadId, (ev) => {
         if (ev.turnId !== turnId) return;
         if (ev.type === "turn.completed" || ev.type === "turn.failed") {
+          signal?.removeEventListener("abort", onAbort);
           unsub();
           resolve();
         }
       });
     });
+  }
+
+  private async readTurnEnd(
+    threadId: string,
+    turnId: string,
+  ): Promise<{ seen: boolean; failed: boolean; messageZh?: string }> {
+    const lines = await this.transcripts.readAll(threadId);
+    for (const line of lines) {
+      if (line.kind !== "runtime") continue;
+      const ev = line.event;
+      if (ev.turnId !== turnId) continue;
+      if (ev.type === "turn.failed") {
+        return { seen: true, failed: true, messageZh: ev.messageZh };
+      }
+      if (ev.type === "turn.completed") {
+        return { seen: true, failed: false };
+      }
+    }
+    return { seen: false, failed: false };
+  }
+
+  private async startTurn(ctx: TurnContext, bot: BotMeta) {
+    return this.turns.startBotTurn(ctx, bot);
   }
 
   private async readTurnText(threadId: string, turnId: string): Promise<string> {

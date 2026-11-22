@@ -36,6 +36,63 @@
           }
         }
       }
+    },
+    "/channels/{channelId}/bots/{botId}/messages": {
+      "post": {
+        "operationId": "postBotMessage",
+        "summary": "Bot 对话",
+        "responses": {
+          "202": {
+            "description": "Turn 已启动",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/MessageAccepted" }
+              }
+            }
+          },
+          "409": { "description": "THREAD_BUSY" }
+        }
+      }
+    },
+    "/channels/{channelId}/teams/{teamId}/messages": {
+      "post": {
+        "operationId": "postTeamMessage",
+        "summary": "小队对话（队长接单）",
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/MessageAccepted" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/transcripts/{threadId}": {
+      "get": {
+        "operationId": "getTranscript",
+        "responses": { "200": { "description": "NDJSON 行数组" } }
+      },
+      "delete": { "operationId": "deleteTranscript", "responses": { "200": { "description": "已清空" } } }
+    },
+    "/turns/{turnId}/interrupt": {
+      "post": {
+        "operationId": "interruptTurn",
+        "responses": { "200": { "description": "已中断" } }
+      }
+    },
+    "/approvals/{approvalId}": {
+      "post": {
+        "operationId": "postApproval",
+        "responses": { "200": { "description": "审批已提交" } }
+      }
+    },
+    "/engines/status": {
+      "get": {
+        "operationId": "getEnginesStatus",
+        "responses": { "200": { "description": "三引擎探测" } }
+      }
     }
   },
   "components": {
@@ -71,6 +128,15 @@
           "port": { "type": "integer", "default": 8799 },
           "dataDir": { "type": "string" },
           "logLevel": { "type": "string", "enum": ["debug", "info", "warn", "error"] }
+        }
+      },
+      "MessageAccepted": {
+        "type": "object",
+        "required": ["turnId", "threadId", "status"],
+        "properties": {
+          "turnId": { "type": "string" },
+          "threadId": { "type": "string" },
+          "status": { "type": "string", "const": "started" }
         }
       },
       "ApiError": {

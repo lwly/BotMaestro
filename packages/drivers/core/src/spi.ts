@@ -15,6 +15,8 @@ export interface TurnContext {
   userMessage: string;
   cwd: string;
   images?: { mime: string; base64: string }[];
+  /** 来自 NDJSON 的近期对话（不含当前 userMessage） */
+  history?: Array<{ role: "user" | "assistant"; content: string }>;
 }
 
 export interface TurnHandle {

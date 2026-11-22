@@ -33,6 +33,8 @@ codex login
 codex logout
 ```
 
+Harness `CodexCliDriver.probe()`：运行 `codex doctor`，`✗ auth` / `auth env var is missing` → `loggedIn: false`，`✓ auth` → `true`。
+
 本机 `codex doctor` 样例（摘录）：
 
 ```text

@@ -12,7 +12,7 @@
 | SSE | ✅ | `GET .../events`，15s ping，`?since=` 重放 |
 | mock Driver | ✅ | `CodexMockDriver` + NDJSON 持久化 |
 | 最小 React UI | ✅ | `packages/ui`（单频道 work · eng，SSE + POST） |
-| 小队编排 | ⏸️ | 刻意延后至 M2 |
+| 小队编排 | ✅ | TeamOrchestrator + UI 小队 Tab |
 | CI | ✅ | `.github/workflows/ci.yml` |
 | CLI `botmaestro` | ✅ | `packages/cli`：`serve` / `doctor` |
 | Electron | ❌ | M3 |
@@ -41,8 +41,13 @@ open http://127.0.0.1:5173
 | Channel / Bot CRUD | ✅ + `GET .../roster`（preview / teams 占位 `[]`） |
 | UI 侧栏 | ✅ 频道 Tab + Bot 列表（Harness 真相源） |
 | Team CRUD | ✅ API + roster |
-| 小队编排 | ⚠️ `TeamOrchestrator`：队长 + 串行成员（mock 分派）；无汇总 turn |
+| 小队编排 | ✅ 队长 + 串行成员；成员失败跳过；`summarize` 队长汇总 turn |
 | `DELETE /transcripts` | ✅ |
 | UI 引擎 pill / 详情条 / 清空 | ✅ |
+| 优雅关闭 F-SRV-03 | ✅ SIGINT/SIGTERM → cancel turns + drain NDJSON |
+| 小队停止级联 | ✅ interrupt + `abortThread` 取消成员阶段 |
+| 多轮 history | ✅ transcript → `TurnContext.history`；Codex CLI 拼 prompt |
+| `botmaestro doctor` | ✅ 本机 Codex probe + 数据目录 + Harness `/health` |
+| OpenAPI 路由扩充 | ⚠️ S1–S2 核心 path 已补，全量仍见 SERVER.md |
 
 **单端口试玩**：`pnpm serve:prod` → http://127.0.0.1:8799 · 审批测试：发送「请执行审批测试」。

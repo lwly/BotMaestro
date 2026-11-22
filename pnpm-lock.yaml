@@ -14,9 +14,15 @@ importers:
 
   packages/cli:
     dependencies:
+      '@botmaestro/driver-codex':
+        specifier: workspace:*
+        version: link:../drivers/codex
       '@botmaestro/harness':
         specifier: workspace:*
         version: link:../harness
+      '@botmaestro/protocol':
+        specifier: workspace:*
+        version: link:../protocol
     devDependencies:
       '@types/node':
         specifier: ^22.10.1

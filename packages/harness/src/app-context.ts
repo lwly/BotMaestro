@@ -21,6 +21,7 @@ export class AppContext {
   readonly approvalRules: ApprovalRulesStore;
   readonly broker: PermissionBroker;
   readonly turns: TurnManager;
+  readonly orchestrator: TeamOrchestrator;
   readonly chat: ChatService;
   readonly settings: SettingsService;
   readonly channels: ChannelService;
@@ -36,6 +37,7 @@ export class AppContext {
     approvalRules: ApprovalRulesStore,
     broker: PermissionBroker,
     turns: TurnManager,
+    orchestrator: TeamOrchestrator,
     chat: ChatService,
     settings: SettingsService,
     channels: ChannelService,
@@ -49,6 +51,7 @@ export class AppContext {
     this.approvalRules = approvalRules;
     this.broker = broker;
     this.turns = turns;
+    this.orchestrator = orchestrator;
     this.chat = chat;
     this.settings = settings;
     this.channels = channels;
@@ -69,7 +72,12 @@ export class AppContext {
       approvalRules,
       config.approvalTimeoutMs,
     );
-    const turns = new TurnManager(driverHost, hub, broker);
+    const turns = new TurnManager(
+      driverHost,
+      hub,
+      broker,
+      config.maxGlobalActiveTurns,
+    );
     const orchestrator = new TeamOrchestrator(
       registry,
       transcripts,
@@ -90,11 +98,18 @@ export class AppContext {
       approvalRules,
       broker,
       turns,
+      orchestrator,
       chat,
       settings,
       channels,
       bots,
       teams,
     );
+  }
+
+  async shutdown(): Promise<void> {
+    await this.turns.cancelAll();
+    this.hub.closeAll();
+    await this.transcripts.drain();
   }
 }

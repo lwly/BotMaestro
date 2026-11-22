@@ -60,6 +60,42 @@ export function buildTeamTurnContext(
   };
 }
 
+export interface MemberTurnOutcome {
+  memberBotId: string;
+  text: string;
+  failed: boolean;
+  failureMessage?: string;
+}
+
+export function buildCaptainSummaryTurnContext(
+  registry: Registry,
+  channelId: string,
+  team: TeamMeta,
+  outcomes: MemberTurnOutcome[],
+): TurnContext {
+  const channel = registry.getChannel(channelId)!;
+  const captain = registry.getBot(team.captainBotId)!;
+  const cwd = channel.cwd ?? captain.cwd ?? process.cwd();
+  const lines = outcomes.map((o) =>
+    o.failed
+      ? `- ${o.memberBotId}：[失败] ${o.failureMessage ?? (o.text || "未知错误")}`
+      : `- ${o.memberBotId}：${o.text || "（无正文）"}`,
+  );
+  const userMessage = `请根据以下成员回报，向用户写一段简短中文汇总：\n${lines.join("\n")}`;
+  const system = [captain.prompt, channel.sharedPrompt].filter(Boolean).join("\n\n");
+
+  return {
+    threadId: teamThreadId(channelId, team.id),
+    channelId,
+    botId: captain.id,
+    teamId: team.id,
+    role: "captain",
+    system,
+    userMessage,
+    cwd,
+  };
+}
+
 export function buildMemberTurnContext(
   registry: Registry,
   channelId: string,

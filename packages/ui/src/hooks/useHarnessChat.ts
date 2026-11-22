@@ -39,12 +39,15 @@ export interface ChatItem {
 function linesToItems(lines: TranscriptLine[]): ChatItem[] {
   const items: ChatItem[] = [];
   const deltaByTurn = new Map<string, string>();
+  const memberByTurn = new Map<string, string | undefined>();
 
   for (const line of lines) {
     if (line.kind === "message") {
+      const role =
+        line.role === "user" || line.role === "system" ? line.role : "assistant";
       items.push({
         id: `msg-${items.length}-${line.ts}`,
-        role: line.role === "user" ? "user" : "assistant",
+        role,
         text: line.text,
       });
       continue;
@@ -52,18 +55,38 @@ function linesToItems(lines: TranscriptLine[]): ChatItem[] {
     const ev = line.event;
     if (ev.type === "message.delta") {
       deltaByTurn.set(ev.turnId, (deltaByTurn.get(ev.turnId) ?? "") + ev.delta);
+      if (ev.memberBotId) memberByTurn.set(ev.turnId, ev.memberBotId);
     }
     if (ev.type === "turn.completed" || ev.type === "turn.failed") {
       const text = deltaByTurn.get(ev.turnId) ?? "";
       if (text) {
-        items.push({ id: `turn-${ev.turnId}`, role: "assistant", text });
+        items.push({
+          id: `turn-${ev.turnId}`,
+          role: "assistant",
+          text,
+          memberBotId: memberByTurn.get(ev.turnId),
+        });
         deltaByTurn.delete(ev.turnId);
+        memberByTurn.delete(ev.turnId);
+      } else if (ev.type === "turn.failed") {
+        items.push({
+          id: `turn-${ev.turnId}`,
+          role: "assistant",
+          text: ev.messageZh,
+          memberBotId: memberByTurn.get(ev.turnId),
+        });
+        memberByTurn.delete(ev.turnId);
       }
     }
   }
 
   for (const [turnId, text] of deltaByTurn) {
-    items.push({ id: `turn-${turnId}`, role: "assistant", text });
+    items.push({
+      id: `turn-${turnId}`,
+      role: "assistant",
+      text,
+      memberBotId: memberByTurn.get(turnId),
+    });
   }
 
   return items;
@@ -116,7 +139,11 @@ export function useHarnessChat(channelId: string, contact: ChatContact) {
       const text = streamRef.current.get(ev.turnId) ?? "";
       streamRef.current.delete(ev.turnId);
       setItems((list) => {
-        const withoutLive = list.filter((m) => m.id !== `live-${ev.turnId}`);
+        const withoutLive = list.filter(
+          (m) =>
+            m.id !== `live-${ev.turnId}` &&
+            !m.id.startsWith(`live-${ev.turnId}-`),
+        );
         if (!text && ev.type === "turn.failed") {
           const fail = ev.type === "turn.failed" ? ev.messageZh : "";
           return [...withoutLive, { id: `turn-${ev.turnId}`, role: "assistant", text: fail }];

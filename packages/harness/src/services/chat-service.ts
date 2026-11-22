@@ -1,5 +1,6 @@
 import { SendMessageRequestSchema } from "@botmaestro/protocol";
 import { buildTurnContext } from "../domain/turn-context.js";
+import { withTranscriptHistory } from "../domain/transcript-history.js";
 import type { Registry } from "../domain/registry.js";
 import type { TranscriptStore } from "../persistence/transcript-store.js";
 import type { TeamOrchestrator } from "../runtime/team-orchestrator.js";
@@ -22,6 +23,7 @@ export class ChatService {
     this.registry.assertBotOnChannel(channelId, botId);
     const bot = this.registry.getBot(botId)!;
     const ctx = buildTurnContext(this.registry, channelId, botId, payload.text);
+    const withHistory = await withTranscriptHistory(this.transcripts, ctx);
 
     await this.transcripts.append(ctx.threadId, {
       kind: "message",
@@ -30,7 +32,7 @@ export class ChatService {
       ts: new Date().toISOString(),
     });
 
-    const { turnId, threadId } = await this.turns.startBotTurn(ctx, bot);
+    const { turnId, threadId } = await this.turns.startBotTurn(withHistory, bot);
     return { turnId, threadId, status: "started" };
   }
 

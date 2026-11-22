@@ -3,6 +3,7 @@ import {
   botThreadId,
   memberTurnThreadId,
   teamThreadId,
+  threadIdToFileStem,
 } from "./ids.js";
 
 describe("thread id helpers", () => {
@@ -18,5 +19,10 @@ describe("thread id helpers", () => {
     expect(memberTurnThreadId("work", "squad", "docs")).toBe(
       "team:work:squad:member:docs",
     );
+  });
+
+  it("maps thread id to safe file stem", () => {
+    expect(threadIdToFileStem("work:eng")).toBe("work_eng");
+    expect(threadIdToFileStem("team:work:squad-dev")).toBe("team_work_squad-dev");
   });
 });

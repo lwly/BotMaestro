@@ -46,6 +46,21 @@ export class CodexMockDriver implements EngineDriver {
     const raw = await readFile(fixturePath, "utf8");
 
     const run = async () => {
+      if (
+        ctx.role === "member" &&
+        (ctx.userMessage.includes("模拟失败") || ctx.userMessage.includes("fail_member"))
+      ) {
+        sink({
+          v: 1,
+          type: "turn.failed",
+          threadId: ctx.threadId,
+          turnId,
+          code: "MEMBER_MOCK_FAIL",
+          messageZh: "Mock 成员任务失败",
+        });
+        return;
+      }
+
       const needsApproval =
         ctx.userMessage.includes("审批") || ctx.userMessage.includes("approval");
       const needsPathApproval =
@@ -112,11 +127,20 @@ export class CodexMockDriver implements EngineDriver {
           (ctx.userMessage.includes("分派") ||
             ctx.userMessage.includes("assign"))
         ) {
+          const failMember =
+            ctx.userMessage.includes("成员失败") || ctx.userMessage.includes("member_fail");
+          const wantSummary =
+            ctx.userMessage.includes("汇总") || ctx.userMessage.includes("summarize");
           const block = JSON.stringify(
             {
               version: 1,
-              assignments: [{ memberBotId: "review", brief: "只读审查最近改动" }],
-              summarize: false,
+              assignments: [
+                {
+                  memberBotId: "review",
+                  brief: failMember ? "模拟失败" : "只读审查最近改动",
+                },
+              ],
+              summarize: wantSummary,
             },
             null,
             2,
