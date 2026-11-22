@@ -55,3 +55,23 @@ open http://127.0.0.1:5173
 | SSE 重连去重 | ✅ `chat-items` + `finalizedTurnIds` |
 
 **单端口试玩**：`pnpm serve:prod` → http://127.0.0.1:8799 · 审批测试：发送「请执行审批测试」。
+## M2 门禁（PRD §10 / TECH §15）
+
+可重复跑：`pnpm --filter @botmaestro/harness test -- test/m2-gate.test.ts`
+
+| PRD §10 项 | 自动化 | 说明 |
+|------------|--------|------|
+| `GET /health` | ✅ | `m2-gate` |
+| 多 Bot / 多 thread 不串线 | ✅ | `work:eng` vs `work:docs` |
+| 同 Bot 双频道各 5 轮、历史不串线 | ✅ | `work:eng` / `personal:eng` |
+| 研发小队端到端（队长 → 成员子 turn） | ✅ | mock 分派 + `team.orchestration.completed` |
+| 队长 Bot Thread vs 小队 Thread 各 3 轮不串线 | ✅ | `work:eng` vs `team:work:squad-dev` |
+| 三引擎各 ≥1 次成功 turn | ✅* | Codex 默认 mock；Cursor / CodeBuddy 默认用 `test/fixtures/engine-stub.mjs` 回放 `docs/engines/fixtures/*-success-sample.jsonl`。无 stub 且本机无 CLI 时该项跳过（不挡 CI） |
+| 真机已登录 CLI 各 10 次 turn | 人工 | `BOTMAESTRO_M2_LIVE_ENGINES=1` 且去掉 stub bin 后本机手跑 / 长测 |
+| 审批写文件 / shell 类工具 100% | 人工 | 与 `approval-flow` 互补；完整工具面人工清单 |
+| 频道 cwd 变更后新 turn 用新目录 | 人工 | 核对 Harness 传参 |
+| 安装后 10 分钟首个对话 | 人工 | 体验项 |
+| 刷新恢复 transcript / SSE 重连不串 thread | ✅ M1 | `m1-gate` + UI `finalizedTurnIds` |
+| （v1.x）多设备同步 | — | 非 M2 |
+
+\* CI 默认走 fixture stub，保证「Harness → Driver → turn.completed」通路可重复；真机登录成功流水仍为人工/可选 live。
