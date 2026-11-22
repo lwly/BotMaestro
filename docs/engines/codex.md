@@ -41,15 +41,33 @@ Harness `CodexCliDriver.probe()`：运行 `codex doctor`，`✗ auth` / `auth en
 ✗ auth  active model provider auth env var is missing ...
 ```
 
-## stdout 样例（占位）
+## stdout 样例
 
-M1 已录制失败样例：`docs/engines/fixtures/codex-exec-failed-sample.jsonl`。Harness 默认 `BOTMAESTRO_CODEX_DRIVER=mock`；真 CLI 设 `BOTMAESTRO_CODEX_DRIVER=cli`。
+| Fixture | 说明 |
+|---------|------|
+| `fixtures/codex-exec-failed-sample.jsonl` | 本机录制（鉴权缺失失败） |
+| `fixtures/codex-exec-success-sample.jsonl` | 官方 JSONL 形状 + Driver 单测消费；登录后 `tee` 覆盖见 `fixtures/README.md` |
 
-期望映射（草案）：
+Harness 默认 `BOTMAESTRO_CODEX_DRIVER=mock`；真 CLI：`export BOTMAESTRO_CODEX_DRIVER=cli`。
 
-| Codex JSONL `type`（示意） | RuntimeEvent |
-|---------------------------|--------------|
-| 文本增量 | `message.delta` |
-| 工具调用 | `tool.invoked` |
-| 需确认 | `approval.required` |
-| 结束 | `turn.completed` |
+### JSONL → RuntimeEvent（`parse-jsonl.ts`）
+
+| Codex 行 `type` | 条件 | RuntimeEvent |
+|-----------------|------|--------------|
+| `thread.started` | — | （忽略，resume 预留 `thread_id`） |
+| `turn.started` | — | `turn.started`（CLI Driver 会再发一条带 `botId` 的） |
+| `item.started` | `command_execution` / `mcp_tool_call` | `tool.invoked` |
+| `item.updated` | — | 忽略 |
+| `item.completed` | `agent_message` / `assistant_message` | `message.delta`（`text`） |
+| `item.completed` | `reasoning` | 忽略（减噪） |
+| `item.completed` | `command_execution` | `tool.invoked` + 可选 `message.delta`（`aggregated_output`） |
+| `item.completed` | `file_change` | `tool.invoked`（`FileChange`） |
+| `item.completed` | `mcp_tool_call` | `tool.invoked`（`server/tool`） |
+| `item.completed` | `error` | `message.delta` |
+| `message.delta` | mock fixture 遗留 | `message.delta` |
+| `error` | — | `turn.failed` |
+| `turn.failed` | — | `turn.failed` |
+| `turn.completed` | — | `turn.completed` |
+| 未知 `type` | — | 跳过（测试里统计 `unhandledTypes`） |
+
+**审批**：`codex exec` 非交互流当前**不产生** `approval.required`；M1 审批闭环用 Mock Driver + `PermissionBroker`。若未来 Codex 在行流里暴露 sandbox/confirm，再补映射。

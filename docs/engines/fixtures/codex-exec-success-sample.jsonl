@@ -1,0 +1,11 @@
+{"type":"thread.started","thread_id":"0199a213-81c0-7800-8aa1-bbab2a035a53"}
+{"type":"turn.started"}
+{"type":"item.completed","item":{"id":"item_0","type":"reasoning","text":"**Planning a one-line BotMaestro intro**"}}
+{"type":"item.started","item":{"id":"item_1","type":"command_execution","command":"bash -lc pwd","aggregated_output":"","exit_code":null,"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_1","type":"command_execution","command":"bash -lc pwd","aggregated_output":"/Users/demo/project/bot\n","exit_code":0,"status":"completed"}}
+{"type":"item.completed","item":{"id":"item_2","type":"assistant_message","text":"BotMaestro is a local harness that orchestrates Codex, Cursor, and CodeBuddy bots over HTTP and SSE.","phase":"commentary"}}
+{"type":"item.completed","item":{"id":"item_3","type":"agent_message","text":"BotMaestro 是用 Harness 统一编排多引擎 CLI Bot 的本地控制面。","phase":"final_answer"}}
+{"type":"item.completed","item":{"id":"item_4","type":"file_change","changes":[{"path":"docs/M0-STATUS.md","kind":"update"}],"status":"completed"}}
+{"type":"item.started","item":{"id":"item_5","type":"mcp_tool_call","server":"github","tool":"search_issues","status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_5","type":"mcp_tool_call","server":"github","tool":"search_issues","status":"completed"}}
+{"type":"turn.completed","usage":{"input_tokens":24763,"cached_input_tokens":24448,"output_tokens":122,"reasoning_output_tokens":0}}

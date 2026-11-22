@@ -6,7 +6,7 @@
 |----|------|------|
 | pnpm workspace | ✅ | 根目录 + `packages/*`、`packages/drivers/*` |
 | `packages/protocol` | ✅ | RuntimeEvent、REST DTO、Zod、OpenAPI 草案 |
-| 三引擎 CLI 文档 | ⚠️ | `docs/engines/*`；真实 stdout 录制待 S2 |
+| 三引擎 CLI 文档 | ⚠️ | Codex 失败/成功 schema fixture + 映射表；真机成功流水待登录后覆盖 |
 | `GET /health` | ✅ | |
 | 单 Bot 发消息 | ✅ | `POST /channels/:cid/bots/:bid/messages` |
 | SSE | ✅ | `GET .../events`，15s ping，`?since=` 重放 |
@@ -35,7 +35,7 @@ open http://127.0.0.1:5173
 | UI 审批卡片 + 停止 | ✅ |
 | `GET /engines/status` | ✅ |
 | Harness 托管 `ui/dist`（`serveUi`） | ✅ `pnpm serve:prod` |
-| 真实 Codex CLI Driver | ⚠️ `CodexCliDriver` + JSONL 解析；默认 mock，`BOTMAESTRO_CODEX_DRIVER=cli` |
+| 真实 Codex CLI Driver | ⚠️ `CodexCliDriver` + `item.*` 映射 + fixture 单测；默认 mock，`BOTMAESTRO_CODEX_DRIVER=cli` |
 | `GET/PATCH /settings` | ✅ `settings.json` + 返回 `approvalRules` |
 | `allow_dir` 规则表 | ✅ `approval-rules.json` 路径前缀；命中自动放行 |
 | Channel / Bot CRUD | ✅ + `GET .../roster`（preview / teams 占位 `[]`） |
@@ -49,5 +49,7 @@ open http://127.0.0.1:5173
 | 多轮 history | ✅ transcript → `TurnContext.history`；Codex CLI 拼 prompt |
 | `botmaestro doctor` | ✅ 本机 Codex probe + 数据目录 + Harness `/health` |
 | OpenAPI 路由扩充 | ⚠️ S1–S2 核心 path 已补，全量仍见 SERVER.md |
+| M1 门禁 | ✅ `m1-gate.test.ts`：10 轮 / interrupt / 重启载 transcript |
+| SSE 重连去重 | ✅ `chat-items` + `finalizedTurnIds` |
 
 **单端口试玩**：`pnpm serve:prod` → http://127.0.0.1:8799 · 审批测试：发送「请执行审批测试」。

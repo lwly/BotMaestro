@@ -12,8 +12,13 @@ import {
   sendMessage,
   sendTeamMessage,
   teamEventsUrl,
-  type TranscriptLine,
 } from "../api.js";
+import {
+  finalizedTurnIdsFromLines,
+  linesToItems,
+  shouldSkipReplayedRuntime,
+  type ChatItem,
+} from "../chat-items.js";
 
 export type ChatContact =
   | { kind: "bot"; botId: string }
@@ -26,71 +31,7 @@ export interface PendingApproval {
   summary: string;
 }
 
-export interface ChatItem {
-  id: string;
-  role: "user" | "assistant" | "system";
-  text: string;
-  streaming?: boolean;
-  memberBotId?: string;
-  eventKind?: string;
-}
-
-
-function linesToItems(lines: TranscriptLine[]): ChatItem[] {
-  const items: ChatItem[] = [];
-  const deltaByTurn = new Map<string, string>();
-  const memberByTurn = new Map<string, string | undefined>();
-
-  for (const line of lines) {
-    if (line.kind === "message") {
-      const role =
-        line.role === "user" || line.role === "system" ? line.role : "assistant";
-      items.push({
-        id: `msg-${items.length}-${line.ts}`,
-        role,
-        text: line.text,
-      });
-      continue;
-    }
-    const ev = line.event;
-    if (ev.type === "message.delta") {
-      deltaByTurn.set(ev.turnId, (deltaByTurn.get(ev.turnId) ?? "") + ev.delta);
-      if (ev.memberBotId) memberByTurn.set(ev.turnId, ev.memberBotId);
-    }
-    if (ev.type === "turn.completed" || ev.type === "turn.failed") {
-      const text = deltaByTurn.get(ev.turnId) ?? "";
-      if (text) {
-        items.push({
-          id: `turn-${ev.turnId}`,
-          role: "assistant",
-          text,
-          memberBotId: memberByTurn.get(ev.turnId),
-        });
-        deltaByTurn.delete(ev.turnId);
-        memberByTurn.delete(ev.turnId);
-      } else if (ev.type === "turn.failed") {
-        items.push({
-          id: `turn-${ev.turnId}`,
-          role: "assistant",
-          text: ev.messageZh,
-          memberBotId: memberByTurn.get(ev.turnId),
-        });
-        memberByTurn.delete(ev.turnId);
-      }
-    }
-  }
-
-  for (const [turnId, text] of deltaByTurn) {
-    items.push({
-      id: `turn-${turnId}`,
-      role: "assistant",
-      text,
-      memberBotId: memberByTurn.get(turnId),
-    });
-  }
-
-  return items;
-}
+export type { ChatItem };
 
 export function useHarnessChat(channelId: string, contact: ChatContact) {
   const threadId =
@@ -109,8 +50,11 @@ export function useHarnessChat(channelId: string, contact: ChatContact) {
   const [activeTurnId, setActiveTurnId] = useState<string | null>(null);
   const streamRef = useRef(new Map<string, string>());
   const lastSseId = useRef<string | undefined>(undefined);
+  const finalizedTurnIds = useRef(new Set<string>());
 
   const applyRuntime = useCallback((ev: RuntimeEvent) => {
+    if (shouldSkipReplayedRuntime(ev, finalizedTurnIds.current)) return;
+
     if (ev.type === "message.delta") {
       const prev = streamRef.current.get(ev.turnId) ?? "";
       const next = prev + ev.delta;
@@ -136,6 +80,7 @@ export function useHarnessChat(channelId: string, contact: ChatContact) {
       });
     }
     if (ev.type === "turn.completed" || ev.type === "turn.failed") {
+      finalizedTurnIds.current.add(ev.turnId);
       const text = streamRef.current.get(ev.turnId) ?? "";
       streamRef.current.delete(ev.turnId);
       setItems((list) => {
@@ -210,6 +155,7 @@ export function useHarnessChat(channelId: string, contact: ChatContact) {
         const lines = await fetchTranscript(threadId);
         if (cancelled) return;
         setItems(linesToItems(lines));
+        finalizedTurnIds.current = finalizedTurnIdsFromLines(lines);
         for (const line of lines) {
           if (line.kind === "runtime") {
             const id = Number.parseInt(line.sseId, 10);
@@ -261,6 +207,7 @@ export function useHarnessChat(channelId: string, contact: ChatContact) {
   useEffect(() => {
     setItems([]);
     streamRef.current.clear();
+    finalizedTurnIds.current.clear();
     lastSseId.current = undefined;
     setPendingApproval(null);
     setActiveTurnId(null);
@@ -319,6 +266,7 @@ export function useHarnessChat(channelId: string, contact: ChatContact) {
       await clearTranscript(threadId);
       setItems([]);
       streamRef.current.clear();
+      finalizedTurnIds.current.clear();
       lastSseId.current = undefined;
     } catch (err) {
       setError(err instanceof Error ? err.message : "清空失败");
