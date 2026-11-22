@@ -1,4 +1,4 @@
-import { appendFile, readFile } from "node:fs/promises";
+import { appendFile, readFile, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import type { RuntimeEvent } from "@botmaestro/protocol";
 
@@ -56,5 +56,16 @@ export class TranscriptStore {
       }
     }
     return out;
+  }
+
+  async clear(threadId: string): Promise<void> {
+    await this.enqueue(threadId, async () => {
+      try {
+        await unlink(this.filePath(threadId));
+      } catch (err) {
+        const code = (err as NodeJS.ErrnoException).code;
+        if (code !== "ENOENT") throw err;
+      }
+    });
   }
 }

@@ -3,11 +3,15 @@ import { cors } from "hono/cors";
 import type { AppContext } from "../app-context.js";
 import { errorHandler } from "./middleware/error-handler.js";
 import { mountStaticUi } from "./middleware/static-ui.js";
+import { createBotRoutes } from "./routes/bots.js";
+import { createTeamRoutes } from "./routes/teams.js";
+import { createChannelRoutes } from "./routes/channels.js";
 import { createApprovalRoutes } from "./routes/approvals.js";
 import { createEngineRoutes } from "./routes/engines.js";
 import { createEventRoutes } from "./routes/events.js";
 import { createHealthRoutes } from "./routes/health.js";
 import { createMessageRoutes } from "./routes/messages.js";
+import { createSettingsRoutes } from "./routes/settings.js";
 import { createTurnRoutes } from "./routes/turns.js";
 
 export function createApp(ctx: AppContext): Hono {
@@ -34,11 +38,15 @@ export function createApp(ctx: AppContext): Hono {
   app.onError((err, c) => errorHandler(err, c));
 
   app.route("/", createHealthRoutes(ctx.config, ctx.driverHost));
+  app.route("/", createChannelRoutes(ctx));
+  app.route("/", createBotRoutes(ctx));
+  app.route("/", createTeamRoutes(ctx));
   app.route("/", createEngineRoutes(ctx));
   app.route("/", createMessageRoutes(ctx));
   app.route("/", createEventRoutes(ctx));
   app.route("/", createTurnRoutes(ctx));
   app.route("/", createApprovalRoutes(ctx));
+  app.route("/", createSettingsRoutes(ctx));
 
   mountStaticUi(app, ctx.config);
 

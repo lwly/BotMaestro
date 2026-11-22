@@ -1,0 +1,53 @@
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { AppContext } from "../src/app-context.js";
+import { loadConfig } from "../src/config.js";
+import { createApp } from "../src/http/server.js";
+import { ensureDataLayout } from "../src/persistence/data-dir.js";
+import { ensureSeedData } from "../src/persistence/seed.js";
+
+async function bootApp() {
+  const dataDir = await mkdtemp(join(tmpdir(), "bm-teamflow-"));
+  await ensureDataLayout(dataDir);
+  await ensureSeedData(dataDir);
+  const ctx = await AppContext.create(loadConfig({ dataDir }));
+  return createApp(ctx);
+}
+
+describe("team orchestrator (mock)", () => {
+  it("captain + one member + orchestration.completed", async () => {
+    const app = await bootApp();
+    const post = await app.request("/channels/work/teams/squad-dev/messages", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ text: "请分派成员审查代码" }),
+    });
+    expect(post.status).toBe(202);
+    const { threadId } = (await post.json()) as { threadId: string };
+
+    await new Promise((r) => setTimeout(r, 800));
+
+    const hist = await app.request(`/transcripts/${threadId}`);
+    const { lines } = (await hist.json()) as {
+      lines: { kind: string; event?: { type?: string; memberBotId?: string } }[];
+    };
+    expect(
+      lines.some((l) => l.kind === "runtime" && l.event?.type === "team.member.assigned"),
+    ).toBe(true);
+    expect(
+      lines.some(
+        (l) =>
+          l.kind === "runtime" &&
+          l.event?.type === "message.delta" &&
+          l.event?.memberBotId === "review",
+      ),
+    ).toBe(true);
+    expect(
+      lines.some(
+        (l) => l.kind === "runtime" && l.event?.type === "team.orchestration.completed",
+      ),
+    ).toBe(true);
+  });
+});

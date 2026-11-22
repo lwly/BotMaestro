@@ -1,4 +1,4 @@
-import { botThreadId } from "@botmaestro/protocol";
+import { botThreadId, teamThreadId } from "@botmaestro/protocol";
 import type { RuntimeEvent } from "@botmaestro/protocol";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -8,9 +8,16 @@ import {
   interruptTurn,
   parseRuntimeEvent,
   postApproval,
+  clearTranscript,
   sendMessage,
+  sendTeamMessage,
+  teamEventsUrl,
   type TranscriptLine,
 } from "../api.js";
+
+export type ChatContact =
+  | { kind: "bot"; botId: string }
+  | { kind: "team"; teamId: string };
 
 export interface PendingApproval {
   approvalId: string;
@@ -24,10 +31,10 @@ export interface ChatItem {
   role: "user" | "assistant" | "system";
   text: string;
   streaming?: boolean;
+  memberBotId?: string;
+  eventKind?: string;
 }
 
-const CHANNEL_ID = "work";
-const BOT_ID = "eng";
 
 function linesToItems(lines: TranscriptLine[]): ChatItem[] {
   const items: ChatItem[] = [];
@@ -62,8 +69,11 @@ function linesToItems(lines: TranscriptLine[]): ChatItem[] {
   return items;
 }
 
-export function useHarnessChat() {
-  const threadId = botThreadId(CHANNEL_ID, BOT_ID);
+export function useHarnessChat(channelId: string, contact: ChatContact) {
+  const threadId =
+    contact.kind === "bot"
+      ? botThreadId(channelId, contact.botId)
+      : teamThreadId(channelId, contact.teamId);
   const [connected, setConnected] = useState(false);
   const [version, setVersion] = useState("");
   const [items, setItems] = useState<ChatItem[]>([]);
@@ -83,12 +93,16 @@ export function useHarnessChat() {
       const next = prev + ev.delta;
       streamRef.current.set(ev.turnId, next);
       setItems((list) => {
-        const idx = list.findIndex((m) => m.id === `live-${ev.turnId}`);
+        const liveId = ev.memberBotId
+          ? `live-${ev.turnId}-${ev.memberBotId}`
+          : `live-${ev.turnId}`;
+        const idx = list.findIndex((m) => m.id === liveId);
         const row: ChatItem = {
-          id: `live-${ev.turnId}`,
+          id: liveId,
           role: "assistant",
           text: next,
           streaming: true,
+          memberBotId: ev.memberBotId,
         };
         if (idx >= 0) {
           const copy = [...list];
@@ -112,7 +126,9 @@ export function useHarnessChat() {
         }
         return withoutLive;
       });
-      setBusy(false);
+      if (contact.kind === "bot" || ev.type === "turn.failed") {
+        setBusy(false);
+      }
       setActiveTurnId(null);
     }
     if (ev.type === "approval.required") {
@@ -127,11 +143,34 @@ export function useHarnessChat() {
     if (ev.type === "approval.resolved") {
       setPendingApproval(null);
     }
+    if (ev.type === "team.member.assigned") {
+      setItems((list) => [
+        ...list,
+        {
+          id: `assign-${ev.memberBotId}-${ev.turnId}`,
+          role: "system",
+          text: `队长分派 → ${ev.memberBotId}：${ev.brief}`,
+          eventKind: ev.type,
+        },
+      ]);
+    }
+    if (ev.type === "team.orchestration.completed") {
+      setItems((list) => [
+        ...list,
+        {
+          id: `orch-done-${ev.turnId}`,
+          role: "system",
+          text: "小队本轮协调结束",
+          eventKind: ev.type,
+        },
+      ]);
+      setBusy(false);
+    }
     if (ev.type === "turn.started") {
       setBusy(true);
       setActiveTurnId(ev.turnId);
     }
-  }, []);
+  }, [contact.kind]);
 
   useEffect(() => {
     let cancelled = false;
@@ -165,11 +204,14 @@ export function useHarnessChat() {
     return () => {
       cancelled = true;
     };
-  }, [threadId]);
+  }, [threadId, channelId, contact]);
 
   useEffect(() => {
     if (!connected) return undefined;
-    const url = eventsUrl(CHANNEL_ID, BOT_ID, lastSseId.current);
+    const url =
+      contact.kind === "bot"
+        ? eventsUrl(channelId, contact.botId, lastSseId.current)
+        : teamEventsUrl(channelId, contact.teamId, lastSseId.current);
     const es = new EventSource(url);
 
     es.addEventListener("runtime", (e) => {
@@ -187,7 +229,16 @@ export function useHarnessChat() {
     };
 
     return () => es.close();
-  }, [connected, applyRuntime]);
+  }, [connected, applyRuntime, channelId, contact]);
+
+  useEffect(() => {
+    setItems([]);
+    streamRef.current.clear();
+    lastSseId.current = undefined;
+    setPendingApproval(null);
+    setActiveTurnId(null);
+    setBusy(false);
+  }, [channelId, contact]);
 
   const submit = useCallback(async () => {
     const text = draft.trim();
@@ -200,15 +251,19 @@ export function useHarnessChat() {
     ]);
     setBusy(true);
     try {
-      await sendMessage(CHANNEL_ID, BOT_ID, text);
+      if (contact.kind === "bot") {
+        await sendMessage(channelId, contact.botId, text);
+      } else {
+        await sendTeamMessage(channelId, contact.teamId, text);
+      }
     } catch (err) {
       setBusy(false);
       setError(err instanceof Error ? err.message : "发送失败");
     }
-  }, [draft, busy]);
+  }, [draft, busy, channelId, contact]);
 
   const decideApproval = useCallback(
-    async (decision: "allow_once" | "deny") => {
+    async (decision: "allow_once" | "allow_dir" | "deny") => {
       if (!pendingApproval) return;
       setError(null);
       try {
@@ -230,9 +285,20 @@ export function useHarnessChat() {
     }
   }, [activeTurnId]);
 
+  const clearSession = useCallback(async () => {
+    if (busy) return;
+    setError(null);
+    try {
+      await clearTranscript(threadId);
+      setItems([]);
+      streamRef.current.clear();
+      lastSseId.current = undefined;
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "清空失败");
+    }
+  }, [busy, threadId]);
+
   return {
-    channelId: CHANNEL_ID,
-    botId: BOT_ID,
     threadId,
     connected,
     version,
@@ -245,6 +311,7 @@ export function useHarnessChat() {
     pendingApproval,
     decideApproval,
     stop,
+    clearSession,
     activeTurnId,
   };
 }

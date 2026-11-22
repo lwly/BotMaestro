@@ -2,6 +2,7 @@ import { SendMessageRequestSchema } from "@botmaestro/protocol";
 import { buildTurnContext } from "../domain/turn-context.js";
 import type { Registry } from "../domain/registry.js";
 import type { TranscriptStore } from "../persistence/transcript-store.js";
+import type { TeamOrchestrator } from "../runtime/team-orchestrator.js";
 import type { TurnManager } from "../runtime/turn-manager.js";
 
 export class ChatService {
@@ -9,6 +10,7 @@ export class ChatService {
     private readonly registry: Registry,
     private readonly transcripts: TranscriptStore,
     private readonly turns: TurnManager,
+    private readonly orchestrator: TeamOrchestrator,
   ) {}
 
   async sendBotMessage(
@@ -30,5 +32,14 @@ export class ChatService {
 
     const { turnId, threadId } = await this.turns.startBotTurn(ctx, bot);
     return { turnId, threadId, status: "started" };
+  }
+
+  async sendTeamMessage(
+    channelId: string,
+    teamId: string,
+    body: unknown,
+  ): Promise<{ turnId: string; threadId: string; status: "started" }> {
+    const payload = SendMessageRequestSchema.parse(body);
+    return this.orchestrator.runTeamTurn(channelId, teamId, payload.text);
   }
 }

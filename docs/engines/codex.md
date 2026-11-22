@@ -41,7 +41,7 @@ codex logout
 
 ## stdout 样例（占位）
 
-M0 尚未录制真实 `exec --json` 流水；`packages/drivers/codex/fixtures/demo-turn.jsonl` 为 **Harness mock** 用简化行。S2 接入真实 Driver 时应替换为 ≥50 行录制文件 `docs/engines/fixtures/codex-exec.jsonl`。
+M1 已录制失败样例：`docs/engines/fixtures/codex-exec-failed-sample.jsonl`。Harness 默认 `BOTMAESTRO_CODEX_DRIVER=mock`；真 CLI 设 `BOTMAESTRO_CODEX_DRIVER=cli`。
 
 期望映射（草案）：
 

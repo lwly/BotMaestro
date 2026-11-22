@@ -35,6 +35,14 @@ open http://127.0.0.1:5173
 | UI 审批卡片 + 停止 | ✅ |
 | `GET /engines/status` | ✅ |
 | Harness 托管 `ui/dist`（`serveUi`） | ✅ `pnpm serve:prod` |
-| 真实 Codex CLI Driver | ❌ |
+| 真实 Codex CLI Driver | ⚠️ `CodexCliDriver` + JSONL 解析；默认 mock，`BOTMAESTRO_CODEX_DRIVER=cli` |
+| `GET/PATCH /settings` | ✅ `settings.json` + 返回 `approvalRules` |
+| `allow_dir` 规则表 | ✅ `approval-rules.json` 路径前缀；命中自动放行 |
+| Channel / Bot CRUD | ✅ + `GET .../roster`（preview / teams 占位 `[]`） |
+| UI 侧栏 | ✅ 频道 Tab + Bot 列表（Harness 真相源） |
+| Team CRUD | ✅ API + roster |
+| 小队编排 | ⚠️ `TeamOrchestrator`：队长 + 串行成员（mock 分派）；无汇总 turn |
+| `DELETE /transcripts` | ✅ |
+| UI 引擎 pill / 详情条 / 清空 | ✅ |
 
 **单端口试玩**：`pnpm serve:prod` → http://127.0.0.1:8799 · 审批测试：发送「请执行审批测试」。

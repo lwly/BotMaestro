@@ -3,14 +3,17 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { ApprovalDecision, ApprovalRequiredEvent } from "@botmaestro/protocol";
 import type { EngineDriver } from "@botmaestro/driver-core";
+import { approvalPathCandidate } from "../domain/approval-path.js";
 import type { EventHub } from "../events/event-hub.js";
 import { AppError } from "../http/middleware/error-handler.js";
+import type { ApprovalRulesStore } from "../persistence/approval-rules-store.js";
 
 interface PendingRecord {
   approvalId: string;
   threadId: string;
   turnId: string;
   driver: EngineDriver;
+  required: ApprovalRequiredEvent;
   timer: ReturnType<typeof setTimeout>;
 }
 
@@ -20,14 +23,18 @@ export class PermissionBroker {
   constructor(
     private readonly hub: EventHub,
     private readonly dataDir: string,
+    private readonly rules: ApprovalRulesStore,
     private readonly approvalTimeoutMs: number,
   ) {}
 
-  track(
-    ev: ApprovalRequiredEvent,
-    driver: EngineDriver,
-  ): void {
+  track(ev: ApprovalRequiredEvent, driver: EngineDriver): void {
     if (this.pending.has(ev.approvalId)) return;
+
+    const candidate = approvalPathCandidate(ev);
+    if (candidate && this.rules.matchesPath(candidate)) {
+      void this.finish(ev, driver, "allow_once", false);
+      return;
+    }
 
     const timer = setTimeout(() => {
       void this.resolve(ev.approvalId, "deny", true);
@@ -38,6 +45,7 @@ export class PermissionBroker {
       threadId: ev.threadId,
       turnId: ev.turnId,
       driver,
+      required: ev,
       timer,
     });
 
@@ -56,22 +64,39 @@ export class PermissionBroker {
     clearTimeout(rec.timer);
     this.pending.delete(approvalId);
 
-    await rec.driver.respondApproval(approvalId, decision);
-    await this.hub.publish(rec.threadId, {
+    let driverDecision: ApprovalDecision = decision;
+    if (decision === "allow_dir") {
+      const path = approvalPathCandidate(rec.required);
+      if (path) await this.rules.addPrefix(path);
+      driverDecision = "allow_once";
+    }
+
+    await this.finish(rec.required, rec.driver, driverDecision, fromTimeout, decision);
+  }
+
+  private async finish(
+    ev: ApprovalRequiredEvent,
+    driver: EngineDriver,
+    driverDecision: ApprovalDecision,
+    fromTimeout: boolean,
+    uiDecision?: ApprovalDecision,
+  ): Promise<void> {
+    await driver.respondApproval(ev.approvalId, driverDecision);
+    await this.hub.publish(ev.threadId, {
       v: 1,
       type: "approval.resolved",
-      threadId: rec.threadId,
-      turnId: rec.turnId,
-      approvalId,
-      decision,
+      threadId: ev.threadId,
+      turnId: ev.turnId,
+      approvalId: ev.approvalId,
+      decision: uiDecision ?? driverDecision,
     });
 
     if (fromTimeout) {
-      await this.hub.publish(rec.threadId, {
+      await this.hub.publish(ev.threadId, {
         v: 1,
         type: "turn.failed",
-        threadId: rec.threadId,
-        turnId: rec.turnId,
+        threadId: ev.threadId,
+        turnId: ev.turnId,
         code: "APPROVAL_TIMEOUT",
         messageZh: "审批超时，已自动拒绝",
       });

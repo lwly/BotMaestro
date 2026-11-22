@@ -1,4 +1,4 @@
-import { CodexMockDriver } from "@botmaestro/driver-codex";
+import { createCodexDriver } from "@botmaestro/driver-codex";
 import type { EngineDriver } from "@botmaestro/driver-core";
 import type { EngineId, ProbeResult } from "@botmaestro/protocol";
 
@@ -6,7 +6,7 @@ export class DriverHost {
   private readonly drivers: Map<EngineId, EngineDriver>;
 
   constructor() {
-    const codex = new CodexMockDriver();
+    const codex = createCodexDriver();
     this.drivers = new Map<EngineId, EngineDriver>([
       ["codex", codex],
     ]);

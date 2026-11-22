@@ -23,5 +23,22 @@ export function createMessageRoutes(ctx: AppContext): Hono {
     }
   });
 
+  app.post("/channels/:channelId/teams/:teamId/messages", async (c) => {
+    try {
+      const result = await ctx.chat.sendTeamMessage(
+        c.req.param("channelId"),
+        c.req.param("teamId"),
+        await c.req.json(),
+      );
+      return c.json(result, 202);
+    } catch (err) {
+      if (err instanceof AppError) throw err;
+      if (err instanceof ZodError) {
+        throw new AppError("VALIDATION", "请求体无效", 400);
+      }
+      throw err;
+    }
+  });
+
   return app;
 }

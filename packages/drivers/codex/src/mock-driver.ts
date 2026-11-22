@@ -48,6 +48,8 @@ export class CodexMockDriver implements EngineDriver {
     const run = async () => {
       const needsApproval =
         ctx.userMessage.includes("审批") || ctx.userMessage.includes("approval");
+      const needsPathApproval =
+        ctx.userMessage.includes("目录审批") || ctx.userMessage.includes("allow_dir");
       let approvalDone = false;
 
       for (const line of raw.split("\n")) {
@@ -62,10 +64,11 @@ export class CodexMockDriver implements EngineDriver {
             threadId: ctx.threadId,
             turnId,
             delta: row.delta,
+            memberBotId: ctx.role === "member" ? ctx.botId : undefined,
           });
           await sleep(30);
 
-          if (needsApproval && !approvalDone && !cancelled) {
+          if ((needsApproval || needsPathApproval) && !approvalDone && !cancelled) {
             approvalDone = true;
             const approvalId = randomUUID();
             sink({
@@ -74,8 +77,10 @@ export class CodexMockDriver implements EngineDriver {
               threadId: ctx.threadId,
               turnId,
               approvalId,
-              kind: "command",
-              payload: { cmd: "pnpm test", cwd: ctx.cwd },
+              kind: needsPathApproval ? "path" : "command",
+              payload: needsPathApproval
+                ? { path: ctx.cwd, cwd: ctx.cwd }
+                : { cmd: "pnpm test", cwd: ctx.cwd },
             });
             sink({
               v: 1,
@@ -102,6 +107,28 @@ export class CodexMockDriver implements EngineDriver {
         }
       }
       if (!cancelled) {
+        if (
+          ctx.role === "captain" &&
+          (ctx.userMessage.includes("分派") ||
+            ctx.userMessage.includes("assign"))
+        ) {
+          const block = JSON.stringify(
+            {
+              version: 1,
+              assignments: [{ memberBotId: "review", brief: "只读审查最近改动" }],
+              summarize: false,
+            },
+            null,
+            2,
+          );
+          sink({
+            v: 1,
+            type: "message.delta",
+            threadId: ctx.threadId,
+            turnId,
+            delta: `\n\n计划已就绪。\n\`\`\`botmaestro-assignments\n${block}\n\`\`\`\n`,
+          });
+        }
         sink({
           v: 1,
           type: "turn.completed",

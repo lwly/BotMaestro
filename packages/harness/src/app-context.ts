@@ -1,20 +1,31 @@
 import type { HarnessConfig } from "./config.js";
 import { Registry } from "./domain/registry.js";
 import { EventHub } from "./events/event-hub.js";
+import { ApprovalRulesStore } from "./persistence/approval-rules-store.js";
 import { TranscriptStore } from "./persistence/transcript-store.js";
 import { DriverHost } from "./runtime/driver-host.js";
 import { PermissionBroker } from "./runtime/permission-broker.js";
+import { TeamOrchestrator } from "./runtime/team-orchestrator.js";
 import { TurnManager } from "./runtime/turn-manager.js";
+import { BotService } from "./services/bot-service.js";
+import { ChannelService } from "./services/channel-service.js";
+import { TeamService } from "./services/team-service.js";
 import { ChatService } from "./services/chat-service.js";
+import { SettingsService } from "./services/settings-service.js";
 
 export class AppContext {
   readonly registry: Registry;
   readonly transcripts: TranscriptStore;
   readonly hub: EventHub;
   readonly driverHost: DriverHost;
+  readonly approvalRules: ApprovalRulesStore;
   readonly broker: PermissionBroker;
   readonly turns: TurnManager;
   readonly chat: ChatService;
+  readonly settings: SettingsService;
+  readonly channels: ChannelService;
+  readonly bots: BotService;
+  readonly teams: TeamService;
 
   private constructor(
     readonly config: HarnessConfig,
@@ -22,17 +33,27 @@ export class AppContext {
     transcripts: TranscriptStore,
     hub: EventHub,
     driverHost: DriverHost,
+    approvalRules: ApprovalRulesStore,
     broker: PermissionBroker,
     turns: TurnManager,
     chat: ChatService,
+    settings: SettingsService,
+    channels: ChannelService,
+    bots: BotService,
+    teams: TeamService,
   ) {
     this.registry = registry;
     this.transcripts = transcripts;
     this.hub = hub;
     this.driverHost = driverHost;
+    this.approvalRules = approvalRules;
     this.broker = broker;
     this.turns = turns;
     this.chat = chat;
+    this.settings = settings;
+    this.channels = channels;
+    this.bots = bots;
+    this.teams = teams;
   }
 
   static async create(config: HarnessConfig): Promise<AppContext> {
@@ -40,22 +61,40 @@ export class AppContext {
     const transcripts = new TranscriptStore(config.dataDir);
     const hub = new EventHub(transcripts);
     const driverHost = new DriverHost();
+    const approvalRules = new ApprovalRulesStore(config.dataDir);
+    await approvalRules.load();
     const broker = new PermissionBroker(
       hub,
       config.dataDir,
+      approvalRules,
       config.approvalTimeoutMs,
     );
     const turns = new TurnManager(driverHost, hub, broker);
-    const chat = new ChatService(registry, transcripts, turns);
+    const orchestrator = new TeamOrchestrator(
+      registry,
+      transcripts,
+      turns,
+      hub,
+    );
+    const chat = new ChatService(registry, transcripts, turns, orchestrator);
+    const settings = new SettingsService(config, approvalRules);
+    const channels = new ChannelService(registry, config.dataDir, transcripts);
+    const bots = new BotService(registry, config.dataDir);
+    const teams = new TeamService(registry, config.dataDir);
     return new AppContext(
       config,
       registry,
       transcripts,
       hub,
       driverHost,
+      approvalRules,
       broker,
       turns,
       chat,
+      settings,
+      channels,
+      bots,
+      teams,
     );
   }
 }
