@@ -48,7 +48,7 @@ open http://127.0.0.1:5173
 | 小队停止级联 | ✅ interrupt + `abortThread` 取消成员阶段 |
 | 多轮 history | ✅ transcript → `TurnContext.history`；Codex CLI 拼 prompt |
 | `botmaestro doctor` | ✅ 本机 Codex probe + 数据目录 + Harness `/health` |
-| OpenAPI 路由扩充 | ⚠️ S1–S2 核心 path 已补，全量仍见 SERVER.md |
+| OpenAPI 路由扩充 | ✅ 全量 path + Zod 对齐测试；`GET /openapi.json` |
 | M1 门禁 | ✅ `m1-gate.test.ts`：10 轮 / interrupt / 重启载 transcript |
 | SSE 重连去重 | ✅ `chat-items` + `finalizedTurnIds` |
 

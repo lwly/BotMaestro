@@ -270,6 +270,7 @@ sequenceDiagram
 
 | 分组 | Method | Path | Handler 归属 |
 |------|--------|------|----------------|
+| 契约 | GET | `/openapi.json` | `health.ts`（`@botmaestro/protocol` 同源） |
 | 健康 | GET | `/health` | `health.ts` |
 | 频道 | GET/POST | `/channels` | `channel-service` |
 | | GET/PATCH/DELETE | `/channels/:channelId` | |

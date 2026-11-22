@@ -1,0 +1,121 @@
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import { type ZodTypeAny, z } from "zod";
+import { zodToJsonSchema } from "zod-to-json-schema";
+import {
+  ApprovalRequestSchema,
+  BotMetaSchema,
+  ChannelSchema,
+  HealthResponseSchema,
+  ProbeResultSchema,
+  SendMessageRequestSchema,
+  SendMessageResponseSchema,
+  TeamMetaSchema,
+  TranscriptMessageLineSchema,
+  TranscriptRuntimeLineSchema,
+} from "../src/api.js";
+import { ApiErrorBodySchema, AppErrorCodeSchema } from "../src/errors.js";
+import {
+  BotPatchSchema,
+  ChannelPatchSchema,
+  ChannelRosterSchema,
+  RosterBotEntrySchema,
+  RosterTeamEntrySchema,
+  TeamPatchSchema,
+} from "../src/resources.js";
+import {
+  ApprovalRulesSchema,
+  UserSettingsPatchSchema,
+  UserSettingsSchema,
+} from "../src/settings-store.js";
+
+type JsonSchemaObject = {
+  required?: string[];
+  properties?: Record<string, unknown>;
+  enum?: unknown[];
+};
+
+type OpenApiSpec = {
+  components: {
+    schemas: Record<string, JsonSchemaObject>;
+  };
+};
+
+const ZOD_TO_OPENAPI: Array<{ schema: ZodTypeAny; openApiName: string }> = [
+  { schema: ProbeResultSchema, openApiName: "ProbeResult" },
+  { schema: HealthResponseSchema, openApiName: "HealthResponse" },
+  { schema: SendMessageRequestSchema, openApiName: "SendMessageRequest" },
+  { schema: SendMessageResponseSchema, openApiName: "MessageAccepted" },
+  { schema: ApprovalRequestSchema, openApiName: "ApprovalRequest" },
+  { schema: ChannelSchema, openApiName: "Channel" },
+  { schema: ChannelPatchSchema, openApiName: "ChannelPatch" },
+  { schema: BotMetaSchema, openApiName: "BotMeta" },
+  { schema: BotPatchSchema, openApiName: "BotPatch" },
+  { schema: TeamMetaSchema, openApiName: "TeamMeta" },
+  { schema: TeamPatchSchema, openApiName: "TeamPatch" },
+  { schema: RosterBotEntrySchema, openApiName: "RosterBotEntry" },
+  { schema: RosterTeamEntrySchema, openApiName: "RosterTeamEntry" },
+  { schema: ChannelRosterSchema, openApiName: "ChannelRoster" },
+  { schema: TranscriptRuntimeLineSchema, openApiName: "TranscriptRuntimeLine" },
+  { schema: TranscriptMessageLineSchema, openApiName: "TranscriptMessageLine" },
+  { schema: UserSettingsSchema, openApiName: "UserSettings" },
+  { schema: UserSettingsPatchSchema, openApiName: "UserSettingsPatch" },
+  { schema: ApprovalRulesSchema, openApiName: "ApprovalRules" },
+  { schema: ApiErrorBodySchema, openApiName: "ApiError" },
+];
+
+function sorted(arr: string[] | undefined): string[] {
+  return [...(arr ?? [])].sort();
+}
+
+function zodJsonSchema(schema: ZodTypeAny): JsonSchemaObject {
+  const out = zodToJsonSchema(schema, {
+    $refStrategy: "none",
+    target: "openApi3",
+  });
+  return out as JsonSchemaObject;
+}
+
+describe("openapi.json vs Zod DTOs", () => {
+  const dir = dirname(fileURLToPath(import.meta.url));
+  const spec = JSON.parse(
+    readFileSync(join(dir, "openapi.json"), "utf8"),
+  ) as OpenApiSpec;
+
+  for (const { schema, openApiName } of ZOD_TO_OPENAPI) {
+    it(`${openApiName} matches required fields and property keys`, () => {
+      const fromZod = zodJsonSchema(schema);
+      const manual = spec.components.schemas[openApiName];
+      expect(manual, `missing schema ${openApiName}`).toBeDefined();
+
+      for (const key of fromZod.required ?? []) {
+        expect(manual.required ?? [], `${openApiName}.required`).toContain(key);
+      }
+
+      const zodKeys = Object.keys(fromZod.properties ?? {}).sort();
+      const manualKeys = Object.keys(manual.properties ?? {}).sort();
+      for (const key of zodKeys) {
+        expect(manualKeys, `${openApiName}.${key}`).toContain(key);
+      }
+    });
+  }
+
+  it("AppErrorCode enum matches Zod", () => {
+    const fromZod = zodJsonSchema(AppErrorCodeSchema);
+    const manual = spec.components.schemas.AppErrorCode;
+    expect(sorted(manual.enum as string[] | undefined)).toEqual(
+      sorted((fromZod.enum as string[] | undefined) ?? []),
+    );
+  });
+
+  it("ApprovalRequest decision enum matches Zod", () => {
+    const decision = ApprovalRequestSchema.shape.decision;
+    expect(decision).toBeInstanceOf(z.ZodEnum);
+    const fromZod = zodJsonSchema(decision);
+    const manual =
+      spec.components.schemas.ApprovalRequest.properties?.decision as JsonSchemaObject;
+    expect(manual.enum).toEqual(fromZod.enum);
+  });
+});

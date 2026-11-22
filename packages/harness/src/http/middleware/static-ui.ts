@@ -19,6 +19,7 @@ export function mountStaticUi(app: { use: Function }, config: HarnessConfig): vo
 
   app.use("/*", async (c: Context, next: Next) => {
     const path = c.req.path;
+    if (path === "/openapi.json") return next();
     if (path.startsWith("/channels") || path.startsWith("/health")) return next();
     if (path.startsWith("/transcripts")) return next();
     if (path.startsWith("/approvals")) return next();

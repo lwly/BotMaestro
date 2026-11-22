@@ -3,12 +3,45 @@
   "info": {
     "title": "BotMaestro Harness API",
     "version": "0.0.1",
-    "description": "M0 草案。完整路由见 docs/SERVER.md §6.1。"
+    "description": "M1 契约，与 `packages/harness` HTTP 路由及 `packages/protocol` Zod DTO 对齐。权威路由表见 docs/SERVER.md §6.1；SSE 信封见 TECH.md §6.1。"
   },
   "servers": [{ "url": "http://127.0.0.1:8799" }],
+  "tags": [
+    { "name": "Health" },
+    { "name": "Channels" },
+    { "name": "Bots" },
+    { "name": "Teams" },
+    { "name": "Chat" },
+    { "name": "Events" },
+    { "name": "Transcripts" },
+    { "name": "Turns" },
+    { "name": "Approvals" },
+    { "name": "Settings" },
+    { "name": "Engines" }
+  ],
   "paths": {
+    "/openapi.json": {
+      "get": {
+        "tags": ["Health"],
+        "operationId": "getOpenApiDocument",
+        "summary": "返回本 OpenAPI 文档（与 npm 包导出一致）",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "OpenAPI 3.1 文档对象"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/health": {
       "get": {
+        "tags": ["Health"],
         "operationId": "getHealth",
         "summary": "服务健康与引擎探测",
         "responses": {
@@ -23,24 +56,399 @@
         }
       }
     },
-    "/settings": {
+    "/channels": {
       "get": {
-        "operationId": "getSettings",
+        "tags": ["Channels"],
+        "operationId": "listChannels",
         "responses": {
           "200": {
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/Settings" }
+                "schema": { "$ref": "#/components/schemas/ChannelList" }
               }
             }
           }
+        }
+      },
+      "post": {
+        "tags": ["Channels"],
+        "operationId": "createChannel",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/Channel" }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Channel" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/ValidationError" }
+        }
+      }
+    },
+    "/channels/{channelId}": {
+      "get": {
+        "tags": ["Channels"],
+        "operationId": "getChannel",
+        "parameters": [{ "$ref": "#/components/parameters/channelId" }],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Channel" }
+              }
+            }
+          },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      },
+      "patch": {
+        "tags": ["Channels"],
+        "operationId": "patchChannel",
+        "parameters": [{ "$ref": "#/components/parameters/channelId" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/ChannelPatch" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Channel" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/ValidationError" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      },
+      "delete": {
+        "tags": ["Channels"],
+        "operationId": "deleteChannel",
+        "parameters": [{ "$ref": "#/components/parameters/channelId" }],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Ok" }
+              }
+            }
+          },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": { "$ref": "#/components/responses/LastChannel" }
+        }
+      }
+    },
+    "/channels/{channelId}/roster": {
+      "get": {
+        "tags": ["Channels"],
+        "operationId": "getChannelRoster",
+        "parameters": [{ "$ref": "#/components/parameters/channelId" }],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ChannelRoster" }
+              }
+            }
+          },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/channels/{channelId}/bots/{botId}": {
+      "post": {
+        "tags": ["Channels"],
+        "operationId": "addBotToChannel",
+        "summary": "将 Bot 加入频道",
+        "parameters": [
+          { "$ref": "#/components/parameters/channelId" },
+          { "$ref": "#/components/parameters/botId" }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Channel" }
+              }
+            }
+          },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      },
+      "delete": {
+        "tags": ["Channels"],
+        "operationId": "removeBotFromChannel",
+        "parameters": [
+          { "$ref": "#/components/parameters/channelId" },
+          { "$ref": "#/components/parameters/botId" }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Channel" }
+              }
+            }
+          },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/channels/{channelId}/teams/{teamId}": {
+      "post": {
+        "tags": ["Teams"],
+        "operationId": "addTeamToChannel",
+        "summary": "将小队加入频道",
+        "parameters": [
+          { "$ref": "#/components/parameters/channelId" },
+          { "$ref": "#/components/parameters/teamId" }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Channel" }
+              }
+            }
+          },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      },
+      "delete": {
+        "tags": ["Teams"],
+        "operationId": "removeTeamFromChannel",
+        "parameters": [
+          { "$ref": "#/components/parameters/channelId" },
+          { "$ref": "#/components/parameters/teamId" }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Channel" }
+              }
+            }
+          },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/bots": {
+      "get": {
+        "tags": ["Bots"],
+        "operationId": "listBots",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/BotList" }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": ["Bots"],
+        "operationId": "createBot",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/BotMeta" }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/BotMeta" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/ValidationError" }
+        }
+      }
+    },
+    "/bots/{botId}": {
+      "get": {
+        "tags": ["Bots"],
+        "operationId": "getBot",
+        "parameters": [{ "$ref": "#/components/parameters/botId" }],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/BotMeta" }
+              }
+            }
+          },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      },
+      "patch": {
+        "tags": ["Bots"],
+        "operationId": "patchBot",
+        "parameters": [{ "$ref": "#/components/parameters/botId" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/BotPatch" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/BotMeta" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/ValidationError" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      },
+      "delete": {
+        "tags": ["Bots"],
+        "operationId": "deleteBot",
+        "parameters": [{ "$ref": "#/components/parameters/botId" }],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Ok" }
+              }
+            }
+          },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": { "$ref": "#/components/responses/Referenced" }
+        }
+      }
+    },
+    "/teams": {
+      "get": {
+        "tags": ["Teams"],
+        "operationId": "listTeams",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/TeamList" }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": ["Teams"],
+        "operationId": "createTeam",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/TeamMeta" }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/TeamMeta" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/ValidationError" }
+        }
+      }
+    },
+    "/teams/{teamId}": {
+      "get": {
+        "tags": ["Teams"],
+        "operationId": "getTeam",
+        "parameters": [{ "$ref": "#/components/parameters/teamId" }],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/TeamMeta" }
+              }
+            }
+          },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      },
+      "patch": {
+        "tags": ["Teams"],
+        "operationId": "patchTeam",
+        "parameters": [{ "$ref": "#/components/parameters/teamId" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/TeamPatch" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/TeamMeta" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/ValidationError" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      },
+      "delete": {
+        "tags": ["Teams"],
+        "operationId": "deleteTeam",
+        "parameters": [{ "$ref": "#/components/parameters/teamId" }],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Ok" }
+              }
+            }
+          },
+          "404": { "$ref": "#/components/responses/NotFound" }
         }
       }
     },
     "/channels/{channelId}/bots/{botId}/messages": {
       "post": {
+        "tags": ["Chat"],
         "operationId": "postBotMessage",
         "summary": "Bot 对话",
+        "parameters": [
+          { "$ref": "#/components/parameters/channelId" },
+          { "$ref": "#/components/parameters/botId" }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/SendMessageRequest" }
+            }
+          }
+        },
         "responses": {
           "202": {
             "description": "Turn 已启动",
@@ -50,14 +458,30 @@
               }
             }
           },
-          "409": { "description": "THREAD_BUSY" }
+          "400": { "$ref": "#/components/responses/ValidationError" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": { "$ref": "#/components/responses/ThreadBusy" },
+          "429": { "$ref": "#/components/responses/TooManyTurns" }
         }
       }
     },
     "/channels/{channelId}/teams/{teamId}/messages": {
       "post": {
+        "tags": ["Chat"],
         "operationId": "postTeamMessage",
         "summary": "小队对话（队长接单）",
+        "parameters": [
+          { "$ref": "#/components/parameters/channelId" },
+          { "$ref": "#/components/parameters/teamId" }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/SendMessageRequest" }
+            }
+          }
+        },
         "responses": {
           "202": {
             "content": {
@@ -65,37 +489,284 @@
                 "schema": { "$ref": "#/components/schemas/MessageAccepted" }
               }
             }
-          }
+          },
+          "400": { "$ref": "#/components/responses/ValidationError" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": { "$ref": "#/components/responses/ThreadBusy" },
+          "429": { "$ref": "#/components/responses/TooManyTurns" }
+        }
+      }
+    },
+    "/channels/{channelId}/bots/{botId}/events": {
+      "get": {
+        "tags": ["Events"],
+        "operationId": "subscribeBotEvents",
+        "summary": "Bot 线程 SSE",
+        "parameters": [
+          { "$ref": "#/components/parameters/channelId" },
+          { "$ref": "#/components/parameters/botId" },
+          { "$ref": "#/components/parameters/since" }
+        ],
+        "responses": {
+          "200": {
+            "description": "text/event-stream；`event: runtime` 载荷为 RuntimeEvent JSON，`event: ping` 心跳",
+            "content": {
+              "text/event-stream": {
+                "schema": { "type": "string" }
+              }
+            }
+          },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/channels/{channelId}/teams/{teamId}/events": {
+      "get": {
+        "tags": ["Events"],
+        "operationId": "subscribeTeamEvents",
+        "summary": "小队线程 SSE",
+        "parameters": [
+          { "$ref": "#/components/parameters/channelId" },
+          { "$ref": "#/components/parameters/teamId" },
+          { "$ref": "#/components/parameters/since" }
+        ],
+        "responses": {
+          "200": {
+            "description": "text/event-stream",
+            "content": {
+              "text/event-stream": {
+                "schema": { "type": "string" }
+              }
+            }
+          },
+          "404": { "$ref": "#/components/responses/NotFound" }
         }
       }
     },
     "/transcripts/{threadId}": {
       "get": {
+        "tags": ["Transcripts"],
         "operationId": "getTranscript",
-        "responses": { "200": { "description": "NDJSON 行数组" } }
+        "parameters": [{ "$ref": "#/components/parameters/threadId" }],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/TranscriptResponse" }
+              }
+            }
+          }
+        }
       },
-      "delete": { "operationId": "deleteTranscript", "responses": { "200": { "description": "已清空" } } }
+      "delete": {
+        "tags": ["Transcripts"],
+        "operationId": "deleteTranscript",
+        "summary": "清空会话",
+        "parameters": [{ "$ref": "#/components/parameters/threadId" }],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/TranscriptCleared" }
+              }
+            }
+          }
+        }
+      }
     },
     "/turns/{turnId}/interrupt": {
       "post": {
+        "tags": ["Turns"],
         "operationId": "interruptTurn",
-        "responses": { "200": { "description": "已中断" } }
+        "parameters": [{ "$ref": "#/components/parameters/turnId" }],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/InterruptResponse" }
+              }
+            }
+          },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
       }
     },
     "/approvals/{approvalId}": {
       "post": {
+        "tags": ["Approvals"],
         "operationId": "postApproval",
-        "responses": { "200": { "description": "审批已提交" } }
+        "parameters": [{ "$ref": "#/components/parameters/approvalId" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/ApprovalRequest" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Ok" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/ValidationError" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/settings": {
+      "get": {
+        "tags": ["Settings"],
+        "operationId": "getSettings",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/SettingsBundle" }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": ["Settings"],
+        "operationId": "patchSettings",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/UserSettingsPatch" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/UserSettingsEnvelope" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/ValidationError" }
+        }
       }
     },
     "/engines/status": {
       "get": {
+        "tags": ["Engines"],
         "operationId": "getEnginesStatus",
-        "responses": { "200": { "description": "三引擎探测" } }
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/EnginesStatus" }
+              }
+            }
+          }
+        }
       }
     }
   },
   "components": {
+    "parameters": {
+      "channelId": {
+        "name": "channelId",
+        "in": "path",
+        "required": true,
+        "schema": { "type": "string", "minLength": 1 }
+      },
+      "botId": {
+        "name": "botId",
+        "in": "path",
+        "required": true,
+        "schema": { "type": "string", "minLength": 1 }
+      },
+      "teamId": {
+        "name": "teamId",
+        "in": "path",
+        "required": true,
+        "schema": { "type": "string", "minLength": 1 }
+      },
+      "threadId": {
+        "name": "threadId",
+        "in": "path",
+        "required": true,
+        "schema": { "type": "string", "minLength": 1 },
+        "description": "如 `work:eng` 或 `team:work:squad`"
+      },
+      "turnId": {
+        "name": "turnId",
+        "in": "path",
+        "required": true,
+        "schema": { "type": "string", "minLength": 1 }
+      },
+      "approvalId": {
+        "name": "approvalId",
+        "in": "path",
+        "required": true,
+        "schema": { "type": "string", "minLength": 1 }
+      },
+      "since": {
+        "name": "since",
+        "in": "query",
+        "required": false,
+        "schema": { "type": "string" },
+        "description": "SSE 断线重放起始 sseId"
+      }
+    },
+    "responses": {
+      "ValidationError": {
+        "description": "VALIDATION",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/ApiError" }
+          }
+        }
+      },
+      "NotFound": {
+        "description": "NOT_FOUND",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/ApiError" }
+          }
+        }
+      },
+      "ThreadBusy": {
+        "description": "THREAD_BUSY",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/ApiError" }
+          }
+        }
+      },
+      "TooManyTurns": {
+        "description": "TOO_MANY_TURNS",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/ApiError" }
+          }
+        }
+      },
+      "Referenced": {
+        "description": "REFERENCED",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/ApiError" }
+          }
+        }
+      },
+      "LastChannel": {
+        "description": "LAST_CHANNEL",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/ApiError" }
+          }
+        }
+      }
+    },
     "schemas": {
       "HealthResponse": {
         "type": "object",
@@ -114,20 +785,203 @@
         "type": "object",
         "required": ["engine", "installed", "version", "loggedIn"],
         "properties": {
-          "engine": { "type": "string", "enum": ["cursor", "codex", "codebuddy"] },
+          "engine": {
+            "type": "string",
+            "enum": ["cursor", "codex", "codebuddy"]
+          },
           "installed": { "type": "boolean" },
           "version": { "type": ["string", "null"] },
           "loggedIn": { "type": ["boolean", "null"] },
           "detail": { "type": "string" }
         }
       },
-      "Settings": {
+      "EnginesStatus": {
+        "type": "object",
+        "required": ["engines"],
+        "properties": {
+          "engines": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/ProbeResult" }
+          }
+        }
+      },
+      "Channel": {
+        "type": "object",
+        "required": ["id", "name", "botIds", "teamIds"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "name": { "type": "string", "minLength": 1 },
+          "sharedPrompt": { "type": "string" },
+          "cwd": { "type": "string" },
+          "botIds": { "type": "array", "items": { "type": "string" } },
+          "teamIds": { "type": "array", "items": { "type": "string" } }
+        }
+      },
+      "ChannelPatch": {
         "type": "object",
         "properties": {
-          "host": { "type": "string", "default": "127.0.0.1" },
-          "port": { "type": "integer", "default": 8799 },
-          "dataDir": { "type": "string" },
-          "logLevel": { "type": "string", "enum": ["debug", "info", "warn", "error"] }
+          "name": { "type": "string", "minLength": 1 },
+          "sharedPrompt": { "type": "string" },
+          "cwd": { "type": "string" },
+          "botIds": { "type": "array", "items": { "type": "string" } },
+          "teamIds": { "type": "array", "items": { "type": "string" } }
+        }
+      },
+      "ChannelList": {
+        "type": "object",
+        "required": ["channels"],
+        "properties": {
+          "channels": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/Channel" }
+          }
+        }
+      },
+      "BotMeta": {
+        "type": "object",
+        "required": ["id", "name", "engine"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "name": { "type": "string", "minLength": 1 },
+          "engine": {
+            "type": "string",
+            "enum": ["cursor", "codex", "codebuddy"]
+          },
+          "model": { "type": "string" },
+          "prompt": { "type": "string" },
+          "cwd": { "type": "string" },
+          "avatar": { "type": "string" }
+        }
+      },
+      "BotPatch": {
+        "type": "object",
+        "properties": {
+          "name": { "type": "string", "minLength": 1 },
+          "engine": {
+            "type": "string",
+            "enum": ["cursor", "codex", "codebuddy"]
+          },
+          "model": { "type": "string" },
+          "prompt": { "type": "string" },
+          "cwd": { "type": "string" },
+          "avatar": { "type": "string" }
+        }
+      },
+      "BotList": {
+        "type": "object",
+        "required": ["bots"],
+        "properties": {
+          "bots": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/BotMeta" }
+          }
+        }
+      },
+      "TeamMeta": {
+        "type": "object",
+        "required": ["id", "name", "captainBotId", "memberBotIds"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "name": { "type": "string", "minLength": 1 },
+          "captainBotId": { "type": "string", "minLength": 1 },
+          "memberBotIds": {
+            "type": "array",
+            "items": { "type": "string", "minLength": 1 }
+          }
+        }
+      },
+      "TeamPatch": {
+        "type": "object",
+        "properties": {
+          "name": { "type": "string", "minLength": 1 },
+          "captainBotId": { "type": "string", "minLength": 1 },
+          "memberBotIds": {
+            "type": "array",
+            "items": { "type": "string", "minLength": 1 }
+          }
+        }
+      },
+      "TeamList": {
+        "type": "object",
+        "required": ["teams"],
+        "properties": {
+          "teams": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/TeamMeta" }
+          }
+        }
+      },
+      "RosterBotEntry": {
+        "type": "object",
+        "required": [
+          "bot",
+          "threadId",
+          "preview",
+          "unread",
+          "pinned",
+          "approvalPending"
+        ],
+        "properties": {
+          "bot": { "$ref": "#/components/schemas/BotMeta" },
+          "threadId": { "type": "string" },
+          "preview": { "type": ["string", "null"] },
+          "unread": { "type": "integer", "minimum": 0 },
+          "pinned": { "type": "boolean" },
+          "approvalPending": { "type": "boolean" }
+        }
+      },
+      "RosterTeamEntry": {
+        "type": "object",
+        "required": [
+          "team",
+          "threadId",
+          "preview",
+          "unread",
+          "pinned",
+          "approvalPending"
+        ],
+        "properties": {
+          "team": { "$ref": "#/components/schemas/TeamMeta" },
+          "threadId": { "type": "string" },
+          "preview": { "type": ["string", "null"] },
+          "unread": { "type": "integer", "minimum": 0 },
+          "pinned": { "type": "boolean" },
+          "approvalPending": { "type": "boolean" }
+        }
+      },
+      "ChannelRoster": {
+        "type": "object",
+        "required": ["channelId", "channel", "bots", "teams"],
+        "properties": {
+          "channelId": { "type": "string" },
+          "channel": { "$ref": "#/components/schemas/Channel" },
+          "bots": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/RosterBotEntry" }
+          },
+          "teams": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/RosterTeamEntry" }
+          }
+        }
+      },
+      "ImageAttachment": {
+        "type": "object",
+        "required": ["mime", "base64"],
+        "properties": {
+          "mime": { "type": "string", "minLength": 1 },
+          "base64": { "type": "string", "minLength": 1 }
+        }
+      },
+      "SendMessageRequest": {
+        "type": "object",
+        "required": ["text"],
+        "properties": {
+          "text": { "type": "string", "minLength": 1, "maxLength": 1048576 },
+          "images": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/ImageAttachment" }
+          }
         }
       },
       "MessageAccepted": {
@@ -139,23 +993,214 @@
           "status": { "type": "string", "const": "started" }
         }
       },
-      "ApiError": {
+      "ApprovalRequest": {
         "type": "object",
+        "required": ["decision"],
         "properties": {
-          "error": {
-            "type": "object",
-            "properties": {
-              "code": { "type": "string" },
-              "message": { "type": "string" }
-            }
+          "decision": {
+            "type": "string",
+            "enum": ["allow_once", "allow_dir", "deny"]
           }
         }
       },
       "RuntimeEvent": {
-        "description": "见 packages/protocol RuntimeEventSchema；SSE event=runtime",
+        "description": "与 RuntimeEventSchema 一致；SSE data 为无 sseId 的载荷。",
+        "type": "object",
+        "required": ["v", "type"],
+        "properties": {
+          "v": { "const": 1 },
+          "type": {
+            "type": "string",
+            "enum": [
+              "turn.started",
+              "message.delta",
+              "tool.invoked",
+              "approval.required",
+              "approval.resolved",
+              "turn.completed",
+              "turn.failed",
+              "engine.unavailable",
+              "team.member.assigned",
+              "team.member.started",
+              "team.member.completed",
+              "team.orchestration.completed"
+            ]
+          }
+        },
+        "additionalProperties": true
+      },
+      "TranscriptRuntimeLine": {
+        "type": "object",
+        "required": ["kind", "sseId"],
+        "properties": {
+          "kind": { "const": "runtime" },
+          "sseId": { "type": "string" },
+          "event": { "$ref": "#/components/schemas/RuntimeEvent" }
+        }
+      },
+      "TranscriptMessageLine": {
+        "type": "object",
+        "required": ["kind", "role", "text", "ts"],
+        "properties": {
+          "kind": { "const": "message" },
+          "role": { "type": "string", "enum": ["user", "assistant", "system"] },
+          "text": { "type": "string" },
+          "ts": { "type": "string" }
+        }
+      },
+      "TranscriptLine": {
         "oneOf": [
-          { "type": "object", "properties": { "type": { "const": "message.delta" } } }
+          { "$ref": "#/components/schemas/TranscriptRuntimeLine" },
+          { "$ref": "#/components/schemas/TranscriptMessageLine" }
         ]
+      },
+      "TranscriptResponse": {
+        "type": "object",
+        "required": ["threadId", "lines"],
+        "properties": {
+          "threadId": { "type": "string" },
+          "lines": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/TranscriptLine" }
+          }
+        }
+      },
+      "TranscriptCleared": {
+        "type": "object",
+        "required": ["ok", "threadId"],
+        "properties": {
+          "ok": { "const": true },
+          "threadId": { "type": "string" }
+        }
+      },
+      "InterruptResponse": {
+        "type": "object",
+        "required": ["ok", "threadId"],
+        "properties": {
+          "ok": { "const": true },
+          "threadId": { "type": "string" }
+        }
+      },
+      "Ok": {
+        "type": "object",
+        "required": ["ok"],
+        "properties": {
+          "ok": { "const": true }
+        }
+      },
+      "UserSettings": {
+        "type": "object",
+        "properties": {
+          "globalCwd": { "type": "string" },
+          "theme": {
+            "type": "string",
+            "enum": ["dark", "light", "system"],
+            "default": "dark"
+          },
+          "enginePaths": {
+            "type": "object",
+            "properties": {
+              "cursor": { "type": ["string", "null"] },
+              "codex": { "type": ["string", "null"] },
+              "codebuddy": { "type": ["string", "null"] }
+            }
+          },
+          "maxGlobalActiveTurns": { "type": "integer", "minimum": 1 },
+          "approvalTimeoutMs": { "type": "integer", "minimum": 1 },
+          "logLevel": {
+            "type": "string",
+            "enum": ["debug", "info", "warn", "error"]
+          }
+        }
+      },
+      "EffectiveSettings": {
+        "allOf": [
+          { "$ref": "#/components/schemas/UserSettings" },
+          {
+            "type": "object",
+            "required": ["dataDir", "host", "port"],
+            "properties": {
+              "dataDir": { "type": "string" },
+              "host": { "type": "string" },
+              "port": { "type": "integer", "minimum": 1 }
+            }
+          }
+        ]
+      },
+      "UserSettingsPatch": {
+        "type": "object",
+        "properties": {
+          "globalCwd": { "type": "string" },
+          "theme": {
+            "type": "string",
+            "enum": ["dark", "light", "system"]
+          },
+          "enginePaths": {
+            "type": "object",
+            "properties": {
+              "cursor": { "type": ["string", "null"] },
+              "codex": { "type": ["string", "null"] },
+              "codebuddy": { "type": ["string", "null"] }
+            }
+          },
+          "maxGlobalActiveTurns": { "type": "integer", "minimum": 1 },
+          "approvalTimeoutMs": { "type": "integer", "minimum": 1 },
+          "logLevel": {
+            "type": "string",
+            "enum": ["debug", "info", "warn", "error"]
+          }
+        }
+      },
+      "ApprovalRules": {
+        "type": "object",
+        "properties": {
+          "pathPrefixes": {
+            "type": "array",
+            "items": { "type": "string", "minLength": 1 }
+          }
+        }
+      },
+      "SettingsBundle": {
+        "type": "object",
+        "required": ["settings", "approvalRules"],
+        "properties": {
+          "settings": { "$ref": "#/components/schemas/EffectiveSettings" },
+          "approvalRules": { "$ref": "#/components/schemas/ApprovalRules" }
+        }
+      },
+      "UserSettingsEnvelope": {
+        "type": "object",
+        "required": ["settings"],
+        "properties": {
+          "settings": { "$ref": "#/components/schemas/UserSettings" }
+        }
+      },
+      "AppErrorCode": {
+        "type": "string",
+        "enum": [
+          "NOT_FOUND",
+          "VALIDATION",
+          "THREAD_BUSY",
+          "ENGINE_UNAVAILABLE",
+          "REFERENCED",
+          "LAST_CHANNEL",
+          "TOO_MANY_TURNS",
+          "INTERNAL"
+        ]
+      },
+      "ApiError": {
+        "type": "object",
+        "required": ["error"],
+        "properties": {
+          "error": {
+            "type": "object",
+            "required": ["code", "message"],
+            "properties": {
+              "code": { "$ref": "#/components/schemas/AppErrorCode" },
+              "message": { "type": "string" }
+            }
+          }
+        }
       }
     }
   }
