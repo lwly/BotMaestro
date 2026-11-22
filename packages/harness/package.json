@@ -15,7 +15,8 @@
     "@botmaestro/driver-core": "workspace:*",
     "@botmaestro/protocol": "workspace:*",
     "@hono/node-server": "^1.13.7",
-    "hono": "^4.6.12"
+    "hono": "^4.6.12",
+    "zod": "^3.24.1"
   },
   "devDependencies": {
     "@types/node": "^22.10.1",

@@ -1,0 +1,19 @@
+{
+  "name": "@botmaestro/cli",
+  "version": "0.0.1",
+  "type": "module",
+  "bin": {
+    "botmaestro": "./dist/cli.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@botmaestro/harness": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.1",
+    "typescript": "^5.7.2"
+  }
+}

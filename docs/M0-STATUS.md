@@ -1,0 +1,40 @@
+# M0 就绪度对照（2026-11-22）
+
+与「建议的进入方式」逐项对齐。
+
+| 项 | 状态 | 说明 |
+|----|------|------|
+| pnpm workspace | ✅ | 根目录 + `packages/*`、`packages/drivers/*` |
+| `packages/protocol` | ✅ | RuntimeEvent、REST DTO、Zod、OpenAPI 草案 |
+| 三引擎 CLI 文档 | ⚠️ | `docs/engines/*`；真实 stdout 录制待 S2 |
+| `GET /health` | ✅ | |
+| 单 Bot 发消息 | ✅ | `POST /channels/:cid/bots/:bid/messages` |
+| SSE | ✅ | `GET .../events`，15s ping，`?since=` 重放 |
+| mock Driver | ✅ | `CodexMockDriver` + NDJSON 持久化 |
+| 最小 React UI | ✅ | `packages/ui`（单频道 work · eng，SSE + POST） |
+| 小队编排 | ⏸️ | 刻意延后至 M2 |
+| CI | ✅ | `.github/workflows/ci.yml` |
+| CLI `botmaestro` | ✅ | `packages/cli`：`serve` / `doctor` |
+| Electron | ❌ | M3 |
+
+**本地验证**
+
+```bash
+export BOTMAESTRO_DATA_DIR=/tmp/botmaestro-dev
+pnpm dev:web          # Harness :8799 + Vite :5173
+open http://127.0.0.1:5173
+```
+
+## M1 进展（2026-11-22）
+
+| 项 | 状态 |
+|----|------|
+| PermissionBroker + `POST /approvals` | ✅ |
+| `POST /turns/:id/interrupt` | ✅ |
+| Mock 审批（消息含「审批」） | ✅ |
+| UI 审批卡片 + 停止 | ✅ |
+| `GET /engines/status` | ✅ |
+| Harness 托管 `ui/dist`（`serveUi`） | ✅ `pnpm serve:prod` |
+| 真实 Codex CLI Driver | ❌ |
+
+**单端口试玩**：`pnpm serve:prod` → http://127.0.0.1:8799 · 审批测试：发送「请执行审批测试」。

@@ -7,9 +7,13 @@ import type { ApprovalDecision, ProbeResult, RuntimeEvent } from "@botmaestro/pr
 
 const __dir = dirname(fileURLToPath(import.meta.url));
 
-/** M0：不 spawn CLI，按 fixture 回放 JSONL 并映射为 RuntimeEvent。 */
+/** M0/M1：不 spawn CLI，按 fixture 回放 JSONL 并映射为 RuntimeEvent。 */
 export class CodexMockDriver implements EngineDriver {
   readonly engine = "codex" as const;
+  private readonly approvalGates = new Map<
+    string,
+    { resolve: (d: ApprovalDecision) => void }
+  >();
 
   async probe(): Promise<ProbeResult> {
     return {
@@ -42,6 +46,10 @@ export class CodexMockDriver implements EngineDriver {
     const raw = await readFile(fixturePath, "utf8");
 
     const run = async () => {
+      const needsApproval =
+        ctx.userMessage.includes("审批") || ctx.userMessage.includes("approval");
+      let approvalDone = false;
+
       for (const line of raw.split("\n")) {
         if (cancelled) break;
         const trimmed = line.trim();
@@ -56,6 +64,41 @@ export class CodexMockDriver implements EngineDriver {
             delta: row.delta,
           });
           await sleep(30);
+
+          if (needsApproval && !approvalDone && !cancelled) {
+            approvalDone = true;
+            const approvalId = randomUUID();
+            sink({
+              v: 1,
+              type: "approval.required",
+              threadId: ctx.threadId,
+              turnId,
+              approvalId,
+              kind: "command",
+              payload: { cmd: "pnpm test", cwd: ctx.cwd },
+            });
+            sink({
+              v: 1,
+              type: "tool.invoked",
+              threadId: ctx.threadId,
+              turnId,
+              toolName: "Bash",
+              summary: "pnpm test",
+            });
+
+            const decision = await waitApproval(this.approvalGates, approvalId);
+            if (decision === "deny" || cancelled) {
+              sink({
+                v: 1,
+                type: "turn.failed",
+                threadId: ctx.threadId,
+                turnId,
+                code: "APPROVAL_DENIED",
+                messageZh: "用户拒绝了命令执行",
+              });
+              return;
+            }
+          }
         }
       }
       if (!cancelled) {
@@ -74,6 +117,14 @@ export class CodexMockDriver implements EngineDriver {
       turnId,
       interrupt: async () => {
         cancelled = true;
+        sink({
+          v: 1,
+          type: "turn.failed",
+          threadId: ctx.threadId,
+          turnId,
+          code: "INTERRUPTED",
+          messageZh: "用户已停止生成",
+        });
       },
     };
   }
@@ -83,13 +134,24 @@ export class CodexMockDriver implements EngineDriver {
   }
 
   async respondApproval(
-    _approvalId: string,
-    _decision: ApprovalDecision,
+    approvalId: string,
+    decision: ApprovalDecision,
   ): Promise<void> {
-    /* noop in mock */
+    const gate = this.approvalGates.get(approvalId);
+    gate?.resolve(decision);
+    this.approvalGates.delete(approvalId);
   }
 }
 
 function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
+}
+
+function waitApproval(
+  gates: Map<string, { resolve: (d: ApprovalDecision) => void }>,
+  approvalId: string,
+): Promise<ApprovalDecision> {
+  return new Promise((resolve) => {
+    gates.set(approvalId, { resolve });
+  });
 }
