@@ -115,6 +115,20 @@ export function useHarnessChat(channelId: string, contact: ChatContact) {
     if (ev.type === "approval.resolved") {
       setPendingApproval(null);
     }
+    if (ev.type === "engine.unavailable") {
+      setItems((list) => [
+        ...list,
+        {
+          id: `unavailable-${ev.turnId ?? ev.engine}-${Date.now()}`,
+          role: "system",
+          text: ev.reason,
+          eventKind: ev.type,
+        },
+      ]);
+      setBusy(false);
+      setActiveTurnId(null);
+      setError(ev.reason);
+    }
     if (ev.type === "team.member.assigned") {
       setItems((list) => [
         ...list,

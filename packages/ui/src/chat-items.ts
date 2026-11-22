@@ -57,6 +57,14 @@ export function linesToItems(lines: TranscriptLine[]): ChatItem[] {
       deltaByTurn.set(ev.turnId, (deltaByTurn.get(ev.turnId) ?? "") + ev.delta);
       if (ev.memberBotId) memberByTurn.set(ev.turnId, ev.memberBotId);
     }
+    if (ev.type === "engine.unavailable") {
+      items.push({
+        id: `unavailable-${ev.turnId ?? ev.engine}-${items.length}`,
+        role: "system",
+        text: ev.reason,
+        eventKind: ev.type,
+      });
+    }
     if (ev.type === "turn.completed" || ev.type === "turn.failed") {
       const text = deltaByTurn.get(ev.turnId) ?? "";
       if (text) {

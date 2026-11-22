@@ -1,13 +1,23 @@
 import type {
+  BotMeta,
   Channel,
   ChannelRoster,
   HealthResponse,
+  ProbeResult,
   RuntimeEvent,
+  TeamMeta,
 } from "@botmaestro/protocol";
 import { RuntimeEventSchema } from "@botmaestro/protocol";
 
 /** 开发态走 Vite proxy；生产态与 Harness 同端口直连。 */
 const API = import.meta.env.DEV ? "/api" : "";
+
+async function readError(res: Response, fallback: string): Promise<string> {
+  const err = (await res.json().catch(() => null)) as {
+    error?: { message?: string };
+  } | null;
+  return err?.error?.message ?? fallback;
+}
 
 export async function fetchChannels(): Promise<Channel[]> {
   const res = await fetch(`${API}/channels`);
@@ -16,16 +26,104 @@ export async function fetchChannels(): Promise<Channel[]> {
   return body.channels;
 }
 
+export async function createChannel(channel: Channel): Promise<Channel> {
+  const res = await fetch(`${API}/channels`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(channel),
+  });
+  if (!res.ok) throw new Error(await readError(res, "创建频道失败"));
+  return res.json() as Promise<Channel>;
+}
+
+export async function patchChannel(
+  channelId: string,
+  patch: Partial<Omit<Channel, "id">>,
+): Promise<Channel> {
+  const res = await fetch(`${API}/channels/${encodeURIComponent(channelId)}`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(patch),
+  });
+  if (!res.ok) throw new Error(await readError(res, "更新频道失败"));
+  return res.json() as Promise<Channel>;
+}
+
 export async function fetchRoster(channelId: string): Promise<ChannelRoster> {
   const res = await fetch(`${API}/channels/${channelId}/roster`);
   if (!res.ok) throw new Error("加载 roster 失败");
   return res.json() as Promise<ChannelRoster>;
 }
 
+export async function fetchBots(): Promise<BotMeta[]> {
+  const res = await fetch(`${API}/bots`);
+  if (!res.ok) throw new Error("加载 Bot 失败");
+  const body = (await res.json()) as { bots: BotMeta[] };
+  return body.bots;
+}
+
+export async function createBot(bot: BotMeta): Promise<BotMeta> {
+  const res = await fetch(`${API}/bots`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(bot),
+  });
+  if (!res.ok) throw new Error(await readError(res, "创建 Bot 失败"));
+  return res.json() as Promise<BotMeta>;
+}
+
+export async function attachBotToChannel(
+  channelId: string,
+  botId: string,
+): Promise<Channel> {
+  const res = await fetch(
+    `${API}/channels/${encodeURIComponent(channelId)}/bots/${encodeURIComponent(botId)}`,
+    { method: "POST" },
+  );
+  if (!res.ok) throw new Error(await readError(res, "加入频道失败"));
+  return res.json() as Promise<Channel>;
+}
+
+export async function fetchTeams(): Promise<TeamMeta[]> {
+  const res = await fetch(`${API}/teams`);
+  if (!res.ok) throw new Error("加载小队失败");
+  const body = (await res.json()) as { teams: TeamMeta[] };
+  return body.teams;
+}
+
+export async function createTeam(team: TeamMeta): Promise<TeamMeta> {
+  const res = await fetch(`${API}/teams`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(team),
+  });
+  if (!res.ok) throw new Error(await readError(res, "创建小队失败"));
+  return res.json() as Promise<TeamMeta>;
+}
+
+export async function attachTeamToChannel(
+  channelId: string,
+  teamId: string,
+): Promise<Channel> {
+  const res = await fetch(
+    `${API}/channels/${encodeURIComponent(channelId)}/teams/${encodeURIComponent(teamId)}`,
+    { method: "POST" },
+  );
+  if (!res.ok) throw new Error(await readError(res, "小队加入频道失败"));
+  return res.json() as Promise<Channel>;
+}
+
 export async function fetchHealth(): Promise<HealthResponse> {
   const res = await fetch(`${API}/health`);
   if (!res.ok) throw new Error("Harness 未连接");
   return res.json() as Promise<HealthResponse>;
+}
+
+export async function fetchEnginesStatus(): Promise<ProbeResult[]> {
+  const res = await fetch(`${API}/engines/status`);
+  if (!res.ok) throw new Error("加载引擎状态失败");
+  const body = (await res.json()) as { engines: ProbeResult[] };
+  return body.engines;
 }
 
 export type TranscriptLine =

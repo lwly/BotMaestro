@@ -41,7 +41,8 @@ open http://127.0.0.1:5173
 | `GET/PATCH /settings` | ✅ `settings.json` + 返回 `approvalRules` |
 | `allow_dir` 规则表 | ✅ `approval-rules.json` 路径前缀；命中自动放行 |
 | Channel / Bot CRUD | ✅ + `GET .../roster`（preview / teams 占位 `[]`） |
-| UI 侧栏 | ✅ 频道 Tab + Bot 列表（Harness 真相源） |
+| UI 侧栏 | ✅ 频道 Tab + 小队/Bot 列表 + 管理/新建入口（Harness 真相源） |
+| UI 三栏轻量对齐 | ✅ 详情栏引擎状态、频道管理、Bot/小队创建、unavailable pill |
 | Team CRUD | ✅ API + roster |
 | 小队编排 | ✅ 队长 + 串行成员；成员失败跳过；`summarize` 队长汇总 turn |
 | `DELETE /transcripts` | ✅ |

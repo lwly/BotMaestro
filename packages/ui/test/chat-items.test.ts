@@ -44,6 +44,28 @@ describe("chat-items", () => {
     expect(items[1]?.text).toBe("Hello");
   });
 
+  it("surfaces engine.unavailable as system item", () => {
+    const lines: TranscriptLine[] = [
+      {
+        kind: "runtime",
+        sseId: "3",
+        event: {
+          v: 1,
+          type: "engine.unavailable",
+          engine: "cursor",
+          reason: "未找到 Cursor Agent CLI",
+          threadId: "work:eng",
+          turnId: "t2",
+        },
+      },
+    ];
+    const items = linesToItems(lines);
+    expect(items).toHaveLength(1);
+    expect(items[0]?.role).toBe("system");
+    expect(items[0]?.eventKind).toBe("engine.unavailable");
+    expect(items[0]?.text).toContain("Cursor Agent");
+  });
+
   it("skips SSE replay for finalized turns", () => {
     const lines: TranscriptLine[] = [
       {
