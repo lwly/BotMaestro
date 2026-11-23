@@ -1,4 +1,10 @@
-import { app, BrowserWindow, safeStorage } from "electron";
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  safeStorage,
+  type MessageBoxOptions,
+} from "electron";
 import type { ChildProcess } from "node:child_process";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,6 +17,12 @@ import { registerSecretsIpc } from "./ipc-secrets.js";
 import { buildAppMenu } from "./menu.js";
 import { defaultHarnessUrl, resolveRuntimePaths } from "./paths.js";
 import { SecretStore } from "./secret-store.js";
+import {
+  createAppTray,
+  isWinTrayEnabled,
+  type AppTray,
+  type HarnessCoarseStatus,
+} from "./tray.js";
 
 const __dirname = fileURLToPath(new URL(".", import.meta.url));
 
@@ -19,6 +31,10 @@ let harnessChild: ChildProcess | undefined;
 let stopping = false;
 let secretStore: SecretStore | undefined;
 let unregisterSecretsIpc: (() => void) | undefined;
+/** True when the user chose Quit (tray / menu); allows Win close-to-tray. */
+let appQuitting = false;
+let appTray: AppTray | null = null;
+let harnessStatus: HarnessCoarseStatus = "exited";
 
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
@@ -50,12 +66,16 @@ if (!gotLock) {
       return;
     }
 
+    ensureTray();
+
     app.on("activate", () => {
       if (BrowserWindow.getAllWindows().length === 0) {
-        void startHarnessAndWindow().catch((e) => {
-          console.error(e);
-          app.quit();
-        });
+        void startHarnessAndWindow()
+          .then(() => ensureTray())
+          .catch((e) => {
+            console.error(e);
+            app.quit();
+          });
       } else {
         focusMainWindow();
       }
@@ -64,12 +84,14 @@ if (!gotLock) {
 }
 
 app.on("window-all-closed", () => {
-  if (process.platform !== "darwin") {
-    app.quit();
-  }
+  // Win tray keeps the process alive after the window is hidden/closed-to-tray.
+  if (process.platform === "darwin") return;
+  if (isWinTrayEnabled() && appTray && !appQuitting) return;
+  app.quit();
 });
 
 app.on("before-quit", (event) => {
+  appQuitting = true;
   if (stopping) return;
   if (!harnessChild || harnessChild.exitCode !== null) {
     unregisterSecretsIpc?.();
@@ -80,9 +102,20 @@ app.on("before-quit", (event) => {
   void stopHarness(harnessChild).finally(() => {
     harnessChild = undefined;
     unregisterSecretsIpc?.();
+    setHarnessStatus("exited");
     app.quit();
   });
 });
+
+app.on("will-quit", () => {
+  appTray?.destroy();
+  appTray = null;
+});
+
+function setHarnessStatus(status: HarnessCoarseStatus): void {
+  harnessStatus = status;
+  appTray?.setHarnessStatus(status);
+}
 
 function focusMainWindow(): void {
   if (!mainWindow) return;
@@ -91,7 +124,36 @@ function focusMainWindow(): void {
   mainWindow.focus();
 }
 
-async function startHarnessAndWindow(): Promise<void> {
+function ensureTray(): void {
+  if (appTray || !isWinTrayEnabled()) return;
+  appTray = createAppTray({
+    getMainWindow: () => mainWindow,
+    getHarnessStatus: () => harnessStatus,
+    onRestartHarness: () => {
+      void restartHarnessFromTray();
+    },
+    onQuit: () => {
+      appQuitting = true;
+      app.quit();
+    },
+  });
+  appTray?.setHarnessStatus(harnessStatus);
+}
+
+function attachWindowCloseToTray(win: BrowserWindow): void {
+  if (!isWinTrayEnabled()) return;
+  win.on("close", (event) => {
+    if (appQuitting || stopping) return;
+    event.preventDefault();
+    win.hide();
+  });
+  win.on("minimize", () => {
+    if (appQuitting) return;
+    win.hide();
+  });
+}
+
+async function spawnOrReuseHarness(): Promise<string> {
   const url = defaultHarnessUrl();
   const { harnessEntry, uiDistDir } = resolveRuntimePaths({
     resourcesPath: process.resourcesPath,
@@ -106,13 +168,81 @@ async function startHarnessAndWindow(): Promise<void> {
       uiDistDir,
       env: secretEnv,
     });
+    setHarnessStatus("running");
     harnessChild.on("exit", (code, signal) => {
       console.info(`Harness exited code=${code} signal=${signal}`);
-      // P1 (F-DESK-04 / TECH §11.2): tray or dialog + one-click restart.
+      harnessChild = undefined;
+      setHarnessStatus("exited");
+      if (!stopping && !appQuitting) {
+        void notifyHarnessExited();
+      }
     });
   }
 
   await waitForHealth({ url });
+  return url;
+}
+
+function harnessExitDialogOptions(forTray: boolean): MessageBoxOptions {
+  return forTray
+    ? {
+        type: "warning",
+        title: "BotMaestro",
+        message: "Harness 已退出",
+        detail: "可从托盘菜单或下方按钮一键重启子进程。",
+        buttons: ["重启 Harness", "稍后"],
+        defaultId: 0,
+        cancelId: 1,
+        noLink: true,
+      }
+    : {
+        type: "warning",
+        title: "BotMaestro",
+        message: "Harness 已退出",
+        detail: "是否立即重启 Harness 子进程？",
+        buttons: ["重启", "取消"],
+        defaultId: 0,
+        cancelId: 1,
+      };
+}
+
+async function notifyHarnessExited(): Promise<void> {
+  // Tray already shows 「已退出」; offer one-click restart (TECH §11.2).
+  const forTray = isWinTrayEnabled() && !!appTray;
+  const opts = harnessExitDialogOptions(forTray);
+  const win = mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined;
+  const { response } = win
+    ? await dialog.showMessageBox(win, opts)
+    : await dialog.showMessageBox(opts);
+  if (response === 0) {
+    await restartHarnessFromTray();
+  }
+}
+
+async function restartHarnessFromTray(): Promise<void> {
+  if (stopping) return;
+  try {
+    await stopHarness(harnessChild);
+    harnessChild = undefined;
+    setHarnessStatus("exited");
+    const url = await spawnOrReuseHarness();
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      await mainWindow.loadURL(url);
+    }
+  } catch (err) {
+    console.error("Failed to restart Harness:", err);
+    setHarnessStatus("exited");
+    await dialog.showMessageBox({
+      type: "error",
+      title: "BotMaestro",
+      message: "重启 Harness 失败",
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+}
+
+async function startHarnessAndWindow(): Promise<void> {
+  const url = await spawnOrReuseHarness();
 
   if (mainWindow && !mainWindow.isDestroyed()) {
     await mainWindow.loadURL(url);
@@ -131,6 +261,8 @@ async function startHarnessAndWindow(): Promise<void> {
       webSecurity: true,
     },
   });
+
+  attachWindowCloseToTray(mainWindow);
 
   mainWindow.once("ready-to-show", () => {
     mainWindow?.show();
