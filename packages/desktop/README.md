@@ -1,6 +1,6 @@
 # @botmaestro/desktop
 
-Electron 壳（F-DESK-01/02/03）：主进程 spawn Harness，`waitForHealth` 后加载与 Web 相同的 UI（`packages/ui` 构建产物，由 Harness 静态托管）。
+Electron 壳（F-DESK-01/02/03/04）：主进程 spawn Harness，`waitForHealth` 后加载与 Web 相同的 UI（`packages/ui` 构建产物，由 Harness 静态托管）。
 
 ## 本地启动
 
@@ -29,10 +29,23 @@ pnpm --filter @botmaestro/desktop start
 ## 单实例 / 菜单 / 退出
 
 - `requestSingleInstanceLock()`：二次启动 focus 已有窗口
-- mac：About / 标准 Edit / Quit（F-DESK-03）
+- mac：About / 标准 Edit / Quit（F-DESK-03）；**不强制托盘**，菜单栏行为与 Desktop 一致
 - `before-quit`：对 Harness 子进程 `SIGTERM`，超时后 `SIGKILL`
 
-非目标：钥匙串（M3-Keychain）、Win 托盘（M3-Tray P1）。
+## Win 托盘（F-DESK-04 / M3-Tray P1）
+
+平台守卫：`isWinTrayEnabled()` 仅在 `win32` 创建 `Tray`（见 `src/tray.ts`）。本机为 mac/Linux 时不会挂托盘，单实例与 mac 菜单不受影响。
+
+| 行为 | 说明 |
+|------|------|
+| 最小化 / 关闭主窗口 | 隐藏到托盘（不退出进程）；托盘「退出」或菜单 Quit 才真正退出 |
+| 托盘菜单 | 粗状态「Harness：运行中 / 已退出」；显示/隐藏主窗口；一键重启 Harness；退出 |
+| 双击托盘图标 | 切换显示/隐藏主窗口 |
+| Harness 崩溃 | 状态切到「已退出」+ 对话框一键重启（对齐 TECH §11.2） |
+
+图标：`assets/tray-icon.png`（随 `electron-builder` `files` 打进包）。无 Win 环境时以单元测试 + 平台守卫为准验收；真机请在 Windows 10/11 上跑 `pnpm desktop:dev` / 安装包验证托盘。
+
+非目标：自动更新（F-DESK-05 P2）；钥匙串（M3-Keychain）。
 
 ## 本机打包
 
