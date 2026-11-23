@@ -1,0 +1,60 @@
+{
+  "name": "@botmaestro/desktop",
+  "version": "0.0.1",
+  "private": true,
+  "description": "BotMaestro Electron shell — spawn Harness and load shared UI",
+  "type": "module",
+  "main": "./dist/main.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "dev": "pnpm build && electron .",
+    "start": "electron .",
+    "pack:dir": "pnpm build && electron-builder --dir",
+    "dist:app": "pnpm build && electron-builder"
+  },
+  "dependencies": {
+    "@botmaestro/harness": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.1",
+    "electron": "^33.2.1",
+    "electron-builder": "^25.1.8",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8"
+  },
+  "build": {
+    "appId": "com.botmaestro.app",
+    "productName": "BotMaestro",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "../harness/dist",
+        "to": "harness",
+        "filter": ["**/*"]
+      },
+      {
+        "from": "../ui/dist",
+        "to": "ui",
+        "filter": ["**/*"]
+      }
+    ],
+    "mac": {
+      "category": "public.app-category.developer-tools",
+      "target": ["dir", "dmg"]
+    },
+    "win": {
+      "target": ["dir", "nsis"]
+    },
+    "linux": {
+      "target": ["dir"]
+    }
+  }
+}

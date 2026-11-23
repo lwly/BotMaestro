@@ -1,0 +1,59 @@
+# @botmaestro/desktop
+
+Electron 壳（F-DESK-01/02/03）：主进程 spawn Harness，`waitForHealth` 后加载与 Web 相同的 UI（`packages/ui` 构建产物，由 Harness 静态托管）。
+
+## 本地启动
+
+先构建 UI + Harness，再开桌面壳：
+
+```bash
+# 仓库根目录（Node >= 20）
+pnpm install
+pnpm --filter @botmaestro/ui build
+pnpm --filter @botmaestro/harness build
+pnpm --filter @botmaestro/desktop build
+pnpm --filter @botmaestro/desktop start
+# 或：pnpm desktop:dev
+```
+
+默认打开 `http://127.0.0.1:8799`。环境变量与 CLI 一致：
+
+| 变量 | 含义 |
+|------|------|
+| `BOTMAESTRO_HOST` / `BOTMAESTRO_PORT` | Harness 绑定（默认 `127.0.0.1:8799`） |
+| `BOTMAESTRO_DATA_DIR` | 数据目录 |
+| `BOTMAESTRO_HARNESS_ENTRY` | 覆盖 Harness 入口 `main.js` |
+| `BOTMAESTRO_UI_DIST` | 覆盖 UI 静态目录 |
+| `BOTMAESTRO_NODE_BIN` | 覆盖用于 spawn 的 `node` |
+
+## 单实例 / 菜单 / 退出
+
+- `requestSingleInstanceLock()`：二次启动 focus 已有窗口
+- mac：About / 标准 Edit / Quit（F-DESK-03）
+- `before-quit`：对 Harness 子进程 `SIGTERM`，超时后 `SIGKILL`
+
+非目标：钥匙串（M3-Keychain）、Win 托盘（M3-Tray P1）。
+
+## 本机打包
+
+```bash
+pnpm desktop:pack
+# 等价：构建 ui/harness/desktop 后 electron-builder --dir
+# （脚本名 pack:dir，避免与 pnpm pack 冲突）
+```
+
+产物目录（相对本包）：
+
+- macOS：`packages/desktop/release/mac` 或 `mac-arm64` / `mac-x64`
+- Windows：`packages/desktop/release/win-unpacked`
+- 安装包（`pnpm --filter @botmaestro/desktop run dist:app`）：同目录下的 `.dmg` / `.exe`
+
+`extraResources` 会带上 `harness/dist` 与 `ui/dist`。开发机上的 `--dir` 产物仍优先用 monorepo 内已安装依赖的 Harness（避免 resources 内缺 `node_modules`）。完整离线自包含 Harness（含 drivers 依赖树）可作为后续加固项。
+
+## Win / mac 交叉构建注意点
+
+- **在目标 OS 上打对应包最稳**：mac 上打 `.dmg`、Windows 上打 NSIS。
+- **mac → win**：可装 wine 后让 electron-builder 打 win 目标，但签名/驱动与原生模块风险高；CI 建议用 `windows-latest` runner。
+- **win → mac**：无法可靠交叉出可签名的 macOS `.app`；需 macOS runner 或本机 Mac。
+- **Apple 公证 / Windows 代码签名**：未在本包默认开启；发正式版前自行配置 `CSC_LINK` 等。
+- Electron 与原生依赖版本需与目标 arch（arm64 / x64）一致；Apple Silicon 上打 x64 需显式 `--x64`。

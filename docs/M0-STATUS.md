@@ -15,7 +15,7 @@
 | 小队编排 | ✅ | TeamOrchestrator + UI 小队 Tab |
 | CI | ✅ | `.github/workflows/ci.yml` |
 | CLI `botmaestro` | ✅ | `packages/cli`：`serve` / `doctor` |
-| Electron | ❌ | M3 |
+| Electron | ✅ | M3：`packages/desktop` spawn Harness + 单实例 + mac 菜单；`pnpm desktop:dev` / `desktop:pack` |
 
 **本地验证**
 
@@ -56,6 +56,24 @@ open http://127.0.0.1:5173
 | SSE 重连去重 | ✅ `chat-items` + `finalizedTurnIds` |
 
 **单端口试玩**：`pnpm serve:prod` → http://127.0.0.1:8799 · 审批测试：发送「请执行审批测试」。
+
+## M3 桌面（Electron）
+
+| 项 | 状态 |
+|----|------|
+| `packages/desktop` 主进程 + preload | ✅ F-DESK-01 spawn Harness → `waitForHealth` → `loadURL` |
+| 单实例 | ✅ F-DESK-02 `requestSingleInstanceLock` |
+| mac 菜单 | ✅ F-DESK-03 About / Edit / Quit |
+| 本机打包 | ✅ `pnpm desktop:pack`（`pack:dir`）→ `packages/desktop/release/` |
+| 钥匙串 / Win 托盘 | ❌ M3-Keychain / M3-Tray（非本包） |
+
+```bash
+pnpm desktop:dev    # 构建 UI+Harness 后启动 Electron
+pnpm desktop:pack   # electron-builder --dir（本机平台）
+```
+
+详见 `packages/desktop/README.md`。
+
 ## M2 门禁（PRD §10 / TECH §15）
 
 可重复跑：`pnpm --filter @botmaestro/harness test -- test/m2-gate.test.ts`

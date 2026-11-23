@@ -8,3 +8,4 @@ coverage/
 .turbo/
 .pnpm-debug.log
 .workbuddy/
+packages/desktop/release/

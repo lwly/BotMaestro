@@ -8,6 +8,8 @@
     "dev": "pnpm --filter @botmaestro/harness dev",
     "dev:ui": "pnpm --filter @botmaestro/ui dev",
     "dev:web": "pnpm exec concurrently -k -n harness,ui -c blue,green \"pnpm dev\" \"pnpm dev:ui\"",
+    "desktop:dev": "pnpm --filter @botmaestro/ui build && pnpm --filter @botmaestro/harness build && pnpm --filter @botmaestro/desktop dev",
+    "desktop:pack": "pnpm --filter @botmaestro/ui build && pnpm --filter @botmaestro/harness build && pnpm --filter @botmaestro/desktop run pack:dir",
     "serve:prod": "pnpm build && BOTMAESTRO_SERVE_UI=true node packages/cli/dist/cli.js serve",
     "test": "pnpm -r run test",
     "typecheck": "pnpm -r run typecheck"
