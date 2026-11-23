@@ -2,6 +2,8 @@ import type {
   BotMeta,
   Channel,
   ChannelRoster,
+  EngineApiKeys,
+  EngineSecretsStatus,
   HealthResponse,
   ProbeResult,
   RuntimeEvent,
@@ -117,6 +119,35 @@ export async function fetchHealth(): Promise<HealthResponse> {
   const res = await fetch(`${API}/health`);
   if (!res.ok) throw new Error("Harness 未连接");
   return res.json() as Promise<HealthResponse>;
+}
+
+export type SettingsPayload = {
+  theme?: string;
+  dataDir?: string;
+  host?: string;
+  port?: number;
+  engineSecrets?: EngineSecretsStatus;
+};
+
+export async function fetchSettings(): Promise<SettingsPayload> {
+  const res = await fetch(`${API}/settings`);
+  if (!res.ok) throw new Error("加载设置失败");
+  const body = (await res.json()) as { settings: SettingsPayload };
+  return body.settings;
+}
+
+/** Session-only engine keys — Harness must not persist these to settings.json. */
+export async function patchEngineApiKeys(
+  engineApiKeys: EngineApiKeys,
+): Promise<SettingsPayload> {
+  const res = await fetch(`${API}/settings`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ engineApiKeys }),
+  });
+  if (!res.ok) throw new Error(await readError(res, "保存密钥失败"));
+  const body = (await res.json()) as { settings: SettingsPayload };
+  return body.settings;
 }
 
 export async function fetchEnginesStatus(): Promise<ProbeResult[]> {

@@ -1113,6 +1113,18 @@
           }
         }
       },
+      "EngineApiKeys": {
+        "type": "object",
+        "properties": {
+          "cursor": { "type": ["string", "null"] }
+        }
+      },
+      "EngineSecretsStatus": {
+        "type": "object",
+        "properties": {
+          "cursor": { "type": "boolean" }
+        }
+      },
       "EffectiveSettings": {
         "allOf": [
           { "$ref": "#/components/schemas/UserSettings" },
@@ -1122,7 +1134,8 @@
             "properties": {
               "dataDir": { "type": "string" },
               "host": { "type": "string" },
-              "port": { "type": "integer", "minimum": 1 }
+              "port": { "type": "integer", "minimum": 1 },
+              "engineSecrets": { "$ref": "#/components/schemas/EngineSecretsStatus" }
             }
           }
         ]
@@ -1148,7 +1161,8 @@
           "logLevel": {
             "type": "string",
             "enum": ["debug", "info", "warn", "error"]
-          }
+          },
+          "engineApiKeys": { "$ref": "#/components/schemas/EngineApiKeys" }
         }
       },
       "ApprovalRules": {

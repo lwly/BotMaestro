@@ -505,6 +505,25 @@ button.secondary {
   padding: 4px 0;
 }
 
+.form-hint {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+
+.form-ok {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--codex);
+}
+
+.form-error {
+  margin: 0;
+  font-size: 0.85rem;
+  color: #f87171;
+}
+
 .modal-actions {
   display: flex;
   gap: 8px;

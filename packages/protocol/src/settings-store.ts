@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-/** 持久化于 `~/.botmaestro/settings.json`（用户可编辑项）。 */
+/** 持久化于 `~/.botmaestro/settings.json`（用户可编辑项；不含明文密钥）。 */
 export const UserSettingsSchema = z.object({
   globalCwd: z.string().optional(),
   theme: z.enum(["dark", "light", "system"]).default("dark"),
@@ -17,7 +17,25 @@ export const UserSettingsSchema = z.object({
 });
 export type UserSettings = z.infer<typeof UserSettingsSchema>;
 
-export const UserSettingsPatchSchema = UserSettingsSchema.partial();
+/** 引擎 API Key：仅会话内 / 桌面钥匙串；禁止写入 settings.json。 */
+export const EngineApiKeysSchema = z.object({
+  cursor: z.string().nullable().optional(),
+});
+export type EngineApiKeys = z.infer<typeof EngineApiKeysSchema>;
+
+/** GET /settings 仅返回是否已配置，永不回传明文。 */
+export const EngineSecretsStatusSchema = z.object({
+  cursor: z.boolean().optional(),
+});
+export type EngineSecretsStatus = z.infer<typeof EngineSecretsStatusSchema>;
+
+/**
+ * PATCH /settings 体：可含 `engineApiKeys`（写时密钥，内存生效）。
+ * 持久化路径仍只接受 UserSettings 字段。
+ */
+export const UserSettingsPatchSchema = UserSettingsSchema.partial().extend({
+  engineApiKeys: EngineApiKeysSchema.optional(),
+});
 export type UserSettingsPatch = z.infer<typeof UserSettingsPatchSchema>;
 
 export const ApprovalRulesSchema = z.object({

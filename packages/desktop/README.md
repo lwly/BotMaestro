@@ -32,7 +32,14 @@ pnpm --filter @botmaestro/desktop start
 - mac：About / 标准 Edit / Quit（F-DESK-03）
 - `before-quit`：对 Harness 子进程 `SIGTERM`，超时后 `SIGKILL`
 
-非目标：钥匙串（M3-Keychain）、Win 托盘（M3-Tray P1）。
+## 密钥（F-SET-05 / M3-Keychain）
+
+- 主进程用 Electron `safeStorage` 加密引擎 API Key，落盘文件为 `userData/engine-secrets.enc.json`（仅密文）。
+- Preload 仅暴露 `botmaestroDesktop.secrets.{isAvailable,status,set,clear}`（allowlist：`cursor` → `CURSOR_API_KEY`）；无任意文件/shell IPC。
+- Spawn Harness 时注入解密后的 env；设置页同时 `PATCH /settings` 的 `engineApiKeys` 对齐会话内注入（Harness **不**把密钥写入 `settings.json`）。
+- **降级**：`safeStorage.isEncryptionAvailable() === false` 时拒绝持久化（不明文落盘），UI 回退为会话内注入并提示。
+
+非目标：云同步密钥；Win 托盘（M3-Tray P1）。
 
 ## 本机打包
 

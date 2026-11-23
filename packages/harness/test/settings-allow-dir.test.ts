@@ -34,6 +34,46 @@ describe("settings + allow_dir", () => {
     expect(body.settings.theme).toBe("light");
   });
 
+  it("engineApiKeys stay session-only (not written to settings.json)", async () => {
+    const dataDir = await mkdtemp(join(tmpdir(), "bm-secrets-"));
+    const prev = process.env.CURSOR_API_KEY;
+    delete process.env.CURSOR_API_KEY;
+    try {
+      const app = await bootApp(dataDir);
+      const patch = await app.request("/settings", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          theme: "dark",
+          engineApiKeys: { cursor: "sk-session-only" },
+        }),
+      });
+      expect(patch.status).toBe(200);
+      const body = (await patch.json()) as {
+        settings: { engineSecrets?: { cursor?: boolean }; theme?: string };
+      };
+      expect(body.settings.engineSecrets?.cursor).toBe(true);
+      expect(process.env.CURSOR_API_KEY).toBe("sk-session-only");
+
+      const { readFile } = await import("node:fs/promises");
+      const raw = await readFile(join(dataDir, "settings.json"), "utf8");
+      expect(raw).not.toContain("sk-session-only");
+      expect(raw).not.toContain("engineApiKeys");
+      expect(JSON.parse(raw).theme).toBe("dark");
+
+      const clear = await app.request("/settings", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ engineApiKeys: { cursor: null } }),
+      });
+      expect(clear.status).toBe(200);
+      expect(process.env.CURSOR_API_KEY).toBeUndefined();
+    } finally {
+      if (prev === undefined) delete process.env.CURSOR_API_KEY;
+      else process.env.CURSOR_API_KEY = prev;
+    }
+  });
+
   it("allow_dir then auto-approves same cwd prefix", async () => {
     const dataDir = await mkdtemp(join(tmpdir(), "bm-allowdir-"));
     const app = await bootApp(dataDir);

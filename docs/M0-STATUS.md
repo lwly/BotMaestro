@@ -65,7 +65,8 @@ open http://127.0.0.1:5173
 | 单实例 | ✅ F-DESK-02 `requestSingleInstanceLock` |
 | mac 菜单 | ✅ F-DESK-03 About / Edit / Quit |
 | 本机打包 | ✅ `pnpm desktop:pack`（`pack:dir`）→ `packages/desktop/release/` |
-| 钥匙串 / Win 托盘 | ❌ M3-Keychain / M3-Tray（非本包） |
+| 钥匙串（safeStorage） | ✅ M3-Keychain：IPC + 密文 vault；会话 PATCH 不落盘 |
+| Win 托盘 | ❌ M3-Tray（P1） |
 
 ```bash
 pnpm desktop:dev    # 构建 UI+Harness 后启动 Electron

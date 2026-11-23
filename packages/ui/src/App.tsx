@@ -3,6 +3,7 @@ import { engineLabel } from "./api.js";
 import { BotModal } from "./components/BotModal.js";
 import { ChannelModal } from "./components/ChannelModal.js";
 import { DetailPanel } from "./components/DetailPanel.js";
+import { SettingsModal } from "./components/SettingsModal.js";
 import { TeamModal } from "./components/TeamModal.js";
 import { useHarnessChat } from "./hooks/useHarnessChat.js";
 import { useWorkspace } from "./hooks/useWorkspace.js";
@@ -20,6 +21,7 @@ export function App() {
   );
   const [botModal, setBotModal] = useState(false);
   const [teamModal, setTeamModal] = useState(false);
+  const [settingsModal, setSettingsModal] = useState(false);
 
   const title =
     ws.contact.kind === "team"
@@ -137,6 +139,14 @@ export function App() {
         </ul>
 
         <footer className="sidebar-footer">
+          <button
+            type="button"
+            className="secondary"
+            onClick={() => setSettingsModal(true)}
+            disabled={!ws.connected}
+          >
+            设置
+          </button>
           <button
             type="button"
             onClick={() => setTeamModal(true)}
@@ -354,6 +364,10 @@ export function App() {
         onSave={async (draft) => {
           await ws.saveTeam(draft);
         }}
+      />
+      <SettingsModal
+        open={settingsModal}
+        onClose={() => setSettingsModal(false)}
       />
     </div>
   );

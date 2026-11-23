@@ -1,4 +1,4 @@
-import { app, BrowserWindow } from "electron";
+import { app, BrowserWindow, safeStorage } from "electron";
 import type { ChildProcess } from "node:child_process";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -7,14 +7,18 @@ import {
   stopHarness,
   waitForHealth,
 } from "./harness-process.js";
+import { registerSecretsIpc } from "./ipc-secrets.js";
 import { buildAppMenu } from "./menu.js";
 import { defaultHarnessUrl, resolveRuntimePaths } from "./paths.js";
+import { SecretStore } from "./secret-store.js";
 
 const __dirname = fileURLToPath(new URL(".", import.meta.url));
 
 let mainWindow: BrowserWindow | null = null;
 let harnessChild: ChildProcess | undefined;
 let stopping = false;
+let secretStore: SecretStore | undefined;
+let unregisterSecretsIpc: (() => void) | undefined;
 
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
@@ -25,6 +29,16 @@ if (!gotLock) {
   });
 
   void app.whenReady().then(async () => {
+    secretStore = new SecretStore(
+      join(app.getPath("userData"), "engine-secrets.enc.json"),
+      {
+        isEncryptionAvailable: () => safeStorage.isEncryptionAvailable(),
+        encryptString: (plain) => safeStorage.encryptString(plain),
+        decryptString: (buf) => safeStorage.decryptString(buf),
+      },
+    );
+    unregisterSecretsIpc = registerSecretsIpc(secretStore);
+
     const { Menu } = await import("electron");
     Menu.setApplicationMenu(buildAppMenu(() => mainWindow));
 
@@ -57,11 +71,15 @@ app.on("window-all-closed", () => {
 
 app.on("before-quit", (event) => {
   if (stopping) return;
-  if (!harnessChild || harnessChild.exitCode !== null) return;
+  if (!harnessChild || harnessChild.exitCode !== null) {
+    unregisterSecretsIpc?.();
+    return;
+  }
   event.preventDefault();
   stopping = true;
   void stopHarness(harnessChild).finally(() => {
     harnessChild = undefined;
+    unregisterSecretsIpc?.();
     app.quit();
   });
 });
@@ -79,9 +97,15 @@ async function startHarnessAndWindow(): Promise<void> {
     resourcesPath: process.resourcesPath,
   });
 
+  const secretEnv = secretStore?.loadEnv() ?? {};
+
   if (!harnessChild || harnessChild.exitCode !== null) {
     console.info(`Spawning Harness: ${harnessEntry}`);
-    harnessChild = spawnHarness({ harnessEntry, uiDistDir });
+    harnessChild = spawnHarness({
+      harnessEntry,
+      uiDistDir,
+      env: secretEnv,
+    });
     harnessChild.on("exit", (code, signal) => {
       console.info(`Harness exited code=${code} signal=${signal}`);
       // P1 (F-DESK-04 / TECH §11.2): tray or dialog + one-click restart.
