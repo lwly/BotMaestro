@@ -2,6 +2,8 @@
 
 Electron 壳（F-DESK-01/02/03/04）：主进程 spawn Harness，`waitForHealth` 后加载与 Web 相同的 UI（`packages/ui` 构建产物，由 Harness 静态托管）。
 
+本机安装、Web 上手与端口说明见仓库根 [README.md](../../README.md)；内测清单见 [docs/INTERNAL-TEST.md](../../docs/INTERNAL-TEST.md)；UI 包见 [../ui/README.md](../ui/README.md)。
+
 ## 本地启动
 
 先构建 UI + Harness，再开桌面壳：
@@ -9,11 +11,8 @@ Electron 壳（F-DESK-01/02/03/04）：主进程 spawn Harness，`waitForHealth`
 ```bash
 # 仓库根目录（Node >= 20）
 pnpm install
-pnpm --filter @botmaestro/ui build
-pnpm --filter @botmaestro/harness build
-pnpm --filter @botmaestro/desktop build
-pnpm --filter @botmaestro/desktop start
-# 或：pnpm desktop:dev
+pnpm desktop:dev
+# 等价：分别 build ui / harness / desktop 后 start
 ```
 
 默认打开 `http://127.0.0.1:8799`。环境变量与 CLI 一致：

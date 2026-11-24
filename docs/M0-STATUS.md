@@ -95,3 +95,12 @@ pnpm desktop:pack   # electron-builder --dir（本机平台）
 | （v1.x）多设备同步 | — | 非 M2 |
 
 \* CI 默认走 fixture stub，保证「Harness → Driver → turn.completed」通路可重复；真机登录成功流水仍为人工/可选 live。
+
+## M4 文档与上手
+
+| 项 | 状态 | 说明 |
+|----|------|------|
+| 根 `README.md` | ✅ | 安装、`dev:web` / `serve:prod` / `desktop:dev` / `doctor`、端口与数据目录、10 分钟对话路径 |
+| `docs/INTERNAL-TEST.md` | ✅ | 对齐 PRD §10；标清 `m1-gate` / `m2-gate` vs 人工；v1.x 同步项延期 |
+| 包级 README 交叉链接 | ✅ | `packages/cli`、`packages/ui`、`packages/desktop` → 根 README，避免重复长文 |
+| 引擎文档 | 链到既有 | 缺口与探测见 [engines/README.md](engines/README.md)，本里程碑不扩写 |
