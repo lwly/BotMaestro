@@ -441,7 +441,7 @@ Renderer
 | 网络暴露 | `host: 127.0.0.1` 绑定；拒绝 `0.0.0.0` 默认 |
 | 路径穿越 | cwd、审批路径 `realpath` + 白名单工作区（可选设置） |
 | 命令注入 | 审批展示原文；Broker 不传 shell 拼接给用户不可见通道 |
-| CSP | 禁止 inline script（Vite 构建哈希）；Electron `webSecurity: true` |
+| CSP | Vite 生产构建为模块化哈希资源、无 inline script；UI 首屏不拉第三方字体/脚本。Electron `webSecurity: true`（`contextIsolation` / 无 `nodeIntegration`）。完整 meta CSP 头未强制下发（M4 仅对齐既有加固，不做大重构） |
 | 依赖 | `pnpm audit` CI；Driver 子进程无 shell: true（`spawn(cmd, args, { shell: false })`） |
 
 ---

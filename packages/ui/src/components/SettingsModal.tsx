@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useDialogEscape } from "../hooks/useDialogEscape.js";
 import {
   isDesktopShell,
   loadEngineSecretsStatus,
@@ -33,6 +34,8 @@ export function SettingsModal({ open, onClose }: Props) {
         setError(err instanceof Error ? err.message : "加载设置失败");
       });
   }, [open]);
+
+  useDialogEscape(open, onClose);
 
   if (!open) return null;
 

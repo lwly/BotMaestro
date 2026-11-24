@@ -8,11 +8,23 @@
   --accent: #6366f1;
   --codex: #10b981;
   --radius: 12px;
-  --font: "Noto Sans SC", system-ui, sans-serif;
+  --font: system-ui, "Segoe UI", "PingFang SC", "Hiragino Sans GB",
+    "Microsoft YaHei", sans-serif;
+  --focus-ring: 0 0 0 2px var(--bg-app), 0 0 0 4px rgba(99, 102, 241, 0.85);
 }
 
 * {
   box-sizing: border-box;
+}
+
+/* PRD §8：主要可交互控件可见焦点环（键盘导航） */
+:focus {
+  outline: none;
+}
+
+:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
 }
 
 body {
@@ -760,4 +772,14 @@ h1 {
 
 .approval-actions button.deny {
   background: #7f1d1d;
+}
+
+.disconnect-banner {
+  margin: 0;
+  padding: 10px 20px;
+  font-size: 0.85rem;
+  line-height: 1.4;
+  color: #fecaca;
+  background: rgba(127, 29, 29, 0.45);
+  border-bottom: 1px solid rgba(248, 113, 113, 0.35);
 }

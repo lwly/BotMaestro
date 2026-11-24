@@ -19,6 +19,10 @@ import {
   shouldSkipReplayedRuntime,
   type ChatItem,
 } from "../chat-items.js";
+import {
+  HEALTH_RECONNECT_MS,
+  isHarnessReachable,
+} from "../util/health-poll.js";
 
 export type ChatContact =
   | { kind: "bot"; botId: string }
@@ -51,6 +55,8 @@ export function useHarnessChat(channelId: string, contact: ChatContact) {
   const streamRef = useRef(new Map<string, string>());
   const lastSseId = useRef<string | undefined>(undefined);
   const finalizedTurnIds = useRef(new Set<string>());
+  /** True after a successful transcript snapshot for the current contact. */
+  const bootstrappedRef = useRef(false);
 
   const applyRuntime = useCallback((ev: RuntimeEvent) => {
     if (shouldSkipReplayedRuntime(ev, finalizedTurnIds.current)) return;
@@ -164,8 +170,12 @@ export function useHarnessChat(channelId: string, contact: ChatContact) {
       try {
         const health = await fetchHealth();
         if (cancelled) return;
-        setConnected(health.ok);
+        setConnected(isHarnessReachable(health));
         setVersion(health.version);
+        if (!isHarnessReachable(health)) {
+          setError("无法连接 Harness，请先运行 pnpm dev");
+          return;
+        }
         const lines = await fetchTranscript(threadId);
         if (cancelled) return;
         setItems(linesToItems(lines));
@@ -181,8 +191,11 @@ export function useHarnessChat(channelId: string, contact: ChatContact) {
             }
           }
         }
+        bootstrappedRef.current = true;
+        setError(null);
       } catch {
         if (!cancelled) {
+          bootstrappedRef.current = false;
           setConnected(false);
           setError("无法连接 Harness，请先运行 pnpm dev");
         }
@@ -192,6 +205,47 @@ export function useHarnessChat(channelId: string, contact: ChatContact) {
       cancelled = true;
     };
   }, [threadId, channelId, contact]);
+
+  /** When down, poll /health until up again, then re-open SSE with Last-Event-ID. */
+  useEffect(() => {
+    if (connected) return undefined;
+    let cancelled = false;
+    const tick = async () => {
+      try {
+        const health = await fetchHealth();
+        if (cancelled || !isHarnessReachable(health)) return;
+        setVersion(health.version);
+        if (!bootstrappedRef.current) {
+          const lines = await fetchTranscript(threadId);
+          if (cancelled) return;
+          setItems(linesToItems(lines));
+          finalizedTurnIds.current = finalizedTurnIdsFromLines(lines);
+          for (const line of lines) {
+            if (line.kind === "runtime") {
+              const id = Number.parseInt(line.sseId, 10);
+              const last = lastSseId.current
+                ? Number.parseInt(lastSseId.current, 10)
+                : 0;
+              if (Number.isFinite(id) && id > last) {
+                lastSseId.current = line.sseId;
+              }
+            }
+          }
+          bootstrappedRef.current = true;
+        }
+        setConnected(true);
+        setError(null);
+      } catch {
+        /* stay disconnected */
+      }
+    };
+    void tick();
+    const timer = window.setInterval(() => void tick(), HEALTH_RECONNECT_MS);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [connected, threadId]);
 
   useEffect(() => {
     if (!connected) return undefined;
@@ -223,6 +277,7 @@ export function useHarnessChat(channelId: string, contact: ChatContact) {
     streamRef.current.clear();
     finalizedTurnIds.current.clear();
     lastSseId.current = undefined;
+    bootstrappedRef.current = false;
     setPendingApproval(null);
     setActiveTurnId(null);
     setBusy(false);

@@ -1,6 +1,7 @@
 import type { EngineId, ProbeResult } from "@botmaestro/protocol";
 import { useEffect, useState } from "react";
 import { engineLabel } from "../api.js";
+import { useDialogEscape } from "../hooks/useDialogEscape.js";
 import type { BotDraft } from "../hooks/useWorkspace.js";
 import {
   engineStatusLabel,
@@ -32,6 +33,8 @@ export function BotModal({ open, engines, onClose, onSave }: Props) {
     setPrompt("");
     setBusy(false);
   }, [open]);
+
+  useDialogEscape(open, onClose);
 
   if (!open) return null;
 

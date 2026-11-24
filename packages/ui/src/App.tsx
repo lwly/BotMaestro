@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { engineLabel } from "./api.js";
+import { ApprovalCard } from "./components/ApprovalCard.js";
 import { BotModal } from "./components/BotModal.js";
 import { ChannelModal } from "./components/ChannelModal.js";
 import { DetailPanel } from "./components/DetailPanel.js";
@@ -32,13 +33,17 @@ export function App() {
   const engineUnavailable = engineProbe ? !engineProbe.installed : false;
   const emptyRoster =
     (ws.roster?.bots.length ?? 0) === 0 && (ws.roster?.teams.length ?? 0) === 0;
+  const harnessConnected = ws.connected && chat.connected;
 
   return (
     <div className="layout">
       <aside className="sidebar">
         <div className="sidebar-head">
           <strong>BotMaestro</strong>
-          <span className={`dot ${ws.connected ? "on" : ""}`} title={ws.version} />
+          <span
+            className={`dot ${harnessConnected ? "on" : ""}`}
+            title={harnessConnected ? ws.version || chat.version : "未连接"}
+          />
         </div>
 
         <div className="section-label row">
@@ -143,21 +148,21 @@ export function App() {
             type="button"
             className="secondary"
             onClick={() => setSettingsModal(true)}
-            disabled={!ws.connected}
+            disabled={!harnessConnected}
           >
             设置
           </button>
           <button
             type="button"
             onClick={() => setTeamModal(true)}
-            disabled={!ws.connected || ws.allBots.length === 0}
+            disabled={!harnessConnected || ws.allBots.length === 0}
           >
             新建小队
           </button>
           <button
             type="button"
             onClick={() => setBotModal(true)}
-            disabled={!ws.connected}
+            disabled={!harnessConnected}
           >
             新建 Bot
           </button>
@@ -200,13 +205,25 @@ export function App() {
               清空会话
             </button>
             <div
-              className={`status ${chat.connected ? "ok" : "bad"}`}
-              title={chat.version ? `Harness ${chat.version}` : "未连接"}
+              className={`status ${harnessConnected ? "ok" : "bad"}`}
+              title={
+                harnessConnected
+                  ? `Harness ${chat.version || ws.version}`
+                  : "未连接"
+              }
+              role="status"
+              aria-live="polite"
             >
-              {chat.connected ? "已连接" : "未连接"}
+              {harnessConnected ? "已连接" : "未连接"}
             </div>
           </div>
         </header>
+
+        {!harnessConnected && (
+          <div className="disconnect-banner" role="alert">
+            未连接 Harness（/health 失败或 SSE 中断）。请确认本机服务已启动，将自动重试连接…
+          </div>
+        )}
 
         {activeChannel && (
           <div className="detail-strip">
@@ -256,33 +273,10 @@ export function App() {
         </main>
 
         {chat.pendingApproval && (
-          <div className="approval">
-            <p className="approval-title">
-              需要审批 · {chat.pendingApproval.kind}
-            </p>
-            <code>{chat.pendingApproval.summary}</code>
-            <div className="approval-actions">
-              <button
-                type="button"
-                onClick={() => void chat.decideApproval("allow_once")}
-              >
-                允许一次
-              </button>
-              <button
-                type="button"
-                onClick={() => void chat.decideApproval("allow_dir")}
-              >
-                允许目录
-              </button>
-              <button
-                type="button"
-                className="deny"
-                onClick={() => void chat.decideApproval("deny")}
-              >
-                拒绝
-              </button>
-            </div>
-          </div>
+          <ApprovalCard
+            pending={chat.pendingApproval}
+            onDecide={(decision) => void chat.decideApproval(decision)}
+          />
         )}
 
         {(chat.error || ws.error) && (

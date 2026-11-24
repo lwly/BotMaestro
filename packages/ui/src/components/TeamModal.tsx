@@ -1,5 +1,6 @@
 import type { BotMeta } from "@botmaestro/protocol";
 import { useEffect, useState } from "react";
+import { useDialogEscape } from "../hooks/useDialogEscape.js";
 import type { TeamDraft } from "../hooks/useWorkspace.js";
 
 type Props = {
@@ -23,6 +24,8 @@ export function TeamModal({ open, bots, onClose, onSave }: Props) {
     setMemberBotIds(bots.slice(1, 2).map((b) => b.id));
     setBusy(false);
   }, [open, bots]);
+
+  useDialogEscape(open, onClose);
 
   if (!open) return null;
 

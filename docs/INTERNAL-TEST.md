@@ -50,11 +50,12 @@ BOTMAESTRO_M2_LIVE_ENGINES=1 pnpm --filter @botmaestro/harness test -- test/m2-g
 
 1. `pnpm install` → `pnpm typecheck` → `pnpm test`（含 m1/m2-gate）
 2. `pnpm dev:web` 或 `pnpm serve:prod` → 完成 §10 #1 首个对话
-3. `botmaestro doctor` + 停 Harness 核对 UI 未连接（#8）
+3. `botmaestro doctor` + 停 Harness 核对 UI 未连接横幅与状态点（#8）；恢复服务后应自动重连
 4. 审批消息「请执行审批测试」+ 按需补写文件/shell 用例（#3）
-5. 改频道 cwd 后发一轮，核对工作目录（#5）
-6. （可选）装齐并登录三引擎 CLI，跑 live 10 轮（#2）
-7. （可选）`pnpm desktop:dev` 冒烟 Electron 壳
+5. **a11y（PRD §8）**：出现审批卡片后，Tab 在「允许一次 / 允许目录 / 拒绝」间移动，Enter 激活当前按钮；主要按钮/输入框键盘聚焦可见焦点环；对话框（新建 Bot/频道等）按 Esc 关闭
+6. 改频道 cwd 后发一轮，核对工作目录（#5）
+7. （可选）装齐并登录三引擎 CLI，跑 live 10 轮（#2）
+8. （可选）`pnpm desktop:dev` 冒烟 Electron 壳
 
 ## 非目标（本清单不验收）
 

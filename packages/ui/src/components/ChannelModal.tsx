@@ -1,5 +1,6 @@
 import type { BotMeta, Channel, TeamMeta } from "@botmaestro/protocol";
 import { useEffect, useState } from "react";
+import { useDialogEscape } from "../hooks/useDialogEscape.js";
 import type { ChannelDraft } from "../hooks/useWorkspace.js";
 
 type Props = {
@@ -45,6 +46,8 @@ export function ChannelModal({
     }
     setBusy(false);
   }, [open, mode, channel]);
+
+  useDialogEscape(open, onClose);
 
   if (!open) return null;
 

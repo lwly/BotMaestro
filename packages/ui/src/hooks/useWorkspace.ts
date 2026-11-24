@@ -22,6 +22,10 @@ import {
   patchChannel,
 } from "../api.js";
 import { newEntityId } from "../util/ids.js";
+import {
+  HEALTH_RECONNECT_MS,
+  isHarnessReachable,
+} from "../util/health-poll.js";
 import type { ChatContact } from "./useHarnessChat.js";
 
 export type ChannelDraft = {
@@ -87,9 +91,13 @@ export function useWorkspace() {
     void (async () => {
       try {
         const health = await fetchHealth();
-        setConnected(health.ok);
+        setConnected(isHarnessReachable(health));
         setVersion(health.version);
         setEngines(health.engines);
+        if (!isHarnessReachable(health)) {
+          setError("无法连接 Harness");
+          return;
+        }
         const list = await fetchChannels();
         setChannels(list);
         await refreshLists();
@@ -100,12 +108,56 @@ export function useWorkspace() {
           setRoster(r);
           setContact(pickDefaultContact(r));
         }
+        setError(null);
       } catch {
         setConnected(false);
         setError("无法连接 Harness");
       }
     })();
   }, [pickDefaultContact, refreshLists]);
+
+  useEffect(() => {
+    if (connected) return undefined;
+    let cancelled = false;
+    const tick = async () => {
+      try {
+        const health = await fetchHealth();
+        if (cancelled || !isHarnessReachable(health)) return;
+        setVersion(health.version);
+        setEngines(health.engines);
+        const list = await fetchChannels();
+        if (cancelled) return;
+        setChannels(list);
+        await refreshLists();
+        const initial =
+          list.find((c) => c.id === channelId) ??
+          list.find((c) => c.id === "work") ??
+          list[0];
+        if (initial) {
+          setChannelId(initial.id);
+          const r = await fetchRoster(initial.id);
+          if (cancelled) return;
+          setRoster(r);
+          setContact(pickDefaultContact(r));
+        }
+        setConnected(true);
+        setError(null);
+      } catch {
+        /* stay disconnected */
+      }
+    };
+    void tick();
+    const timer = window.setInterval(() => void tick(), HEALTH_RECONNECT_MS);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [
+    connected,
+    channelId,
+    pickDefaultContact,
+    refreshLists,
+  ]);
 
   const selectChannel = useCallback(
     async (id: string) => {
