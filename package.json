@@ -12,7 +12,8 @@
     "desktop:pack": "pnpm --filter @botmaestro/ui build && pnpm --filter @botmaestro/harness build && pnpm --filter @botmaestro/desktop run pack:dir",
     "serve:prod": "pnpm build && BOTMAESTRO_SERVE_UI=true node packages/cli/dist/cli.js serve",
     "test": "pnpm -r run test",
-    "typecheck": "pnpm -r run typecheck"
+    "typecheck": "pnpm -r run typecheck",
+    "m4:internal": "node scripts/m4-internal.mjs"
   },
   "devDependencies": {
     "concurrently": "^9.1.0"

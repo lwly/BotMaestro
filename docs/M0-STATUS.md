@@ -96,11 +96,16 @@ pnpm desktop:pack   # electron-builder --dir（本机平台）
 
 \* CI 默认走 fixture stub，保证「Harness → Driver → turn.completed」通路可重复；真机登录成功流水仍为人工/可选 live。
 
-## M4 文档与上手
+## M4 收尾（文档 / a11y / 内测）
 
 | 项 | 状态 | 说明 |
 |----|------|------|
 | 根 `README.md` | ✅ | 安装、`dev:web` / `serve:prod` / `desktop:dev` / `doctor`、端口与数据目录、10 分钟对话路径 |
-| `docs/INTERNAL-TEST.md` | ✅ | 对齐 PRD §10；标清 `m1-gate` / `m2-gate` vs 人工；v1.x 同步项延期 |
+| `docs/INTERNAL-TEST.md` | ✅ | 对齐 PRD §10；标清 `m1-gate` / `m2-gate` / `m4:internal` vs 人工；v1.x 同步项延期 |
 | 包级 README 交叉链接 | ✅ | `packages/cli`、`packages/ui`、`packages/desktop` → 根 README，避免重复长文 |
+| a11y / 连接态（M4-Polish） | ✅ | 焦点环、审批 Tab/Enter、断线横幅；`packages/ui` |
+| 内测入口 `pnpm m4:internal` | ✅ | `scripts/m4-internal.mjs`：编排 typecheck + m1-gate + m2-gate，**不**复制门禁用例 |
+| Playwright 全量 E2E | — | TECH §14 可选；本里程碑用 `m4:internal` + 人工清单作冒烟等价，不引入浏览器套件 |
 | 引擎文档 | 链到既有 | 缺口与探测见 [engines/README.md](engines/README.md)，本里程碑不扩写 |
+| 三引擎各 10 次真机 turn | 人工 | 非自动化强制；见 INTERNAL-TEST #2 |
+| M5 同步指标 | — | 非 M4 |
