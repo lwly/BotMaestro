@@ -539,7 +539,7 @@ Turn 上下文构造规则仍见 §4.3.4 文末代码块；协议类型与错误
 其他设备 Harness + 同一 userId
 ```
 
-详设见 [TECH.md](./TECH.md)（v1.x 章，待补）、[SERVER.md](./SERVER.md) 扩展 Sync Client。
+详设见 [TECH.md §19](./TECH.md)、[SERVER.md §6.4](./SERVER.md)（Sync Client 草案路由）。
 
 ---
 

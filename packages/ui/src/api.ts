@@ -5,11 +5,18 @@ import type {
   EngineApiKeys,
   EngineSecretsStatus,
   HealthResponse,
+  LoginRequest,
   ProbeResult,
   RuntimeEvent,
+  SessionStatus,
+  SyncPolicy,
+  SyncPolicyPatch,
+  SyncStatus,
   TeamMeta,
 } from "@botmaestro/protocol";
-import { RuntimeEventSchema } from "@botmaestro/protocol";
+import { RuntimeEventSchema, SyncPolicySchema } from "@botmaestro/protocol";
+
+export type { LoginRequest, SessionStatus, SyncPolicy, SyncStatus };
 
 /** 开发态走 Vite proxy；生产态与 Harness 同端口直连。 */
 const API = import.meta.env.DEV ? "/api" : "";
@@ -155,6 +162,43 @@ export async function fetchEnginesStatus(): Promise<ProbeResult[]> {
   if (!res.ok) throw new Error("加载引擎状态失败");
   const body = (await res.json()) as { engines: ProbeResult[] };
   return body.engines;
+}
+
+/**
+ * M5 Account/Sync 客户端形状预留（TECH §19 / SERVER §6.4）。
+ * 当前不发起真实 HTTP；未登录路径与本机模式一致。
+ * 落地后改为 `GET /account/session`、`GET /sync/status` 等。
+ */
+export const ACCOUNT_SYNC_COMING_SOON = true;
+
+const PLACEHOLDER_POLICY: SyncPolicy = SyncPolicySchema.parse({});
+
+export async function fetchSessionStatus(): Promise<SessionStatus> {
+  return { authenticated: false, session: null };
+}
+
+export async function loginAccount(_body: LoginRequest): Promise<never> {
+  throw new Error("账号登录即将推出");
+}
+
+export async function logoutAccount(): Promise<never> {
+  throw new Error("账号登录即将推出");
+}
+
+export async function fetchSyncStatus(): Promise<SyncStatus> {
+  return {
+    phase: "logged_out",
+    lastSyncedAt: null,
+    lastError: null,
+    policy: PLACEHOLDER_POLICY,
+    backend: { mode: "mock" },
+  };
+}
+
+export async function patchSyncPolicy(
+  _patch: SyncPolicyPatch,
+): Promise<SyncStatus> {
+  throw new Error("云端同步即将推出");
 }
 
 export type TranscriptLine =

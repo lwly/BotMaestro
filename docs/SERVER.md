@@ -318,6 +318,23 @@ sequenceDiagram
 - 心跳：每 15s `event: ping`。
 - 连接与 `threadId` 绑定；切换会话由客户端关闭旧连接。
 
+### 6.4 Account / Sync 草案（v1.x · M5，尚未挂载 Harness）
+
+对齐 [TECH.md §19](./TECH.md) 与 PRD §4.10。下列路径为 **OpenAPI / DTO 形状预留**，M5 前 **不** 计入 Harness 已实现路由表；schemas 已在 `@botmaestro/protocol` 的 `openapi.json` `components.schemas`。
+
+| 分组 | Method | Path | 说明 |
+|------|--------|------|------|
+| Account | POST | `/account/register` | 邮箱+密码（OQ-9）；可选验证码占位 |
+| | POST | `/account/login` | 返回 `Session`（access / refresh） |
+| | POST | `/account/logout` | 清除本机会话 |
+| | GET | `/account/session` | 当前登录态；未登录 401 |
+| Sync | GET | `/sync/status` | `SyncStatus`：上次同步、暂停、错误 |
+| | GET/PATCH | `/sync/policy` | `SyncPolicy`：transcript 范围、暂停 |
+| | POST | `/sync/run` | 触发一次推拉（后台） |
+| | POST | `/sync/cloud-data/delete` | 删除云端副本（可保留本机） |
+
+实现落点：Harness 内 **Sync Client** 模块（见 TECH §19.1）；云端可为 mock/local 或外部 BaaS（OQ-12）。**禁止**经 Sync 上传引擎密钥与审批审计。
+
 **Hub 实现要点**：
 
 ```typescript
@@ -533,9 +550,9 @@ requestId → logger → cors → errorHandler → routes → notFound
 
 | 文档 | 内容 |
 |------|------|
-| **TECH.md** | 全栈选型、前后端协同、Electron、风险 |
-| **SERVER.md（本文）** | Harness 模块、路由、时序、存储、分期任务 |
-| **PRD.md** | 产品需求与验收 |
+| **TECH.md** | 全栈选型、前后端协同、Electron、风险；**§19 账号/同步（v1.x）** |
+| **SERVER.md（本文）** | Harness 模块、路由、时序、存储、分期任务；**§6.4 Sync 草案** |
+| **PRD.md** | 产品需求与验收（§4.10） |
 
 服务端 API 或存储 breaking change 时：**先改 `protocol`**，再改 Harness，最后改 UI。
 

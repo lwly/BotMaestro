@@ -26,6 +26,19 @@ import {
   TeamPatchSchema,
 } from "../src/resources.js";
 import {
+  DeleteCloudDataRequestSchema,
+  DeleteCloudDataResponseSchema,
+  LoginRequestSchema,
+  RegisterRequestSchema,
+  SessionSchema,
+  SessionStatusSchema,
+  SyncPolicyPatchSchema,
+  SyncPolicySchema,
+  SyncRunRequestSchema,
+  SyncRunResponseSchema,
+  SyncStatusSchema,
+} from "../src/account-sync.js";
+import {
   ApprovalRulesSchema,
   UserSettingsPatchSchema,
   UserSettingsSchema,
@@ -64,6 +77,21 @@ const ZOD_TO_OPENAPI: Array<{ schema: ZodTypeAny; openApiName: string }> = [
   { schema: UserSettingsPatchSchema, openApiName: "UserSettingsPatch" },
   { schema: ApprovalRulesSchema, openApiName: "ApprovalRules" },
   { schema: ApiErrorBodySchema, openApiName: "ApiError" },
+  // M5 Account / Sync draft (schemas only; paths not yet on Harness)
+  { schema: LoginRequestSchema, openApiName: "LoginRequest" },
+  { schema: RegisterRequestSchema, openApiName: "RegisterRequest" },
+  { schema: SessionSchema, openApiName: "Session" },
+  { schema: SessionStatusSchema, openApiName: "SessionStatus" },
+  { schema: SyncPolicySchema, openApiName: "SyncPolicy" },
+  { schema: SyncPolicyPatchSchema, openApiName: "SyncPolicyPatch" },
+  { schema: SyncStatusSchema, openApiName: "SyncStatus" },
+  { schema: SyncRunRequestSchema, openApiName: "SyncRunRequest" },
+  { schema: SyncRunResponseSchema, openApiName: "SyncRunResponse" },
+  { schema: DeleteCloudDataRequestSchema, openApiName: "DeleteCloudDataRequest" },
+  {
+    schema: DeleteCloudDataResponseSchema,
+    openApiName: "DeleteCloudDataResponse",
+  },
 ];
 
 function sorted(arr: string[] | undefined): string[] {

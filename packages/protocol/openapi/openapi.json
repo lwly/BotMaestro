@@ -3,7 +3,7 @@
   "info": {
     "title": "BotMaestro Harness API",
     "version": "0.0.1",
-    "description": "M1 契约，与 `packages/harness` HTTP 路由及 `packages/protocol` Zod DTO 对齐。权威路由表见 docs/SERVER.md §6.1；SSE 信封见 TECH.md §6.1。"
+    "description": "Harness HTTP 契约（M1+）与 `packages/protocol` Zod DTO 对齐。权威路由表见 docs/SERVER.md §6.1；Account/Sync 草案 schemas 见 components（路径见 SERVER.md §6.4，尚未挂载）。SSE 信封见 TECH.md §6.1。"
   },
   "servers": [{ "url": "http://127.0.0.1:8799" }],
   "tags": [
@@ -1214,6 +1214,136 @@
               "message": { "type": "string" }
             }
           }
+        }
+      },
+      "LoginRequest": {
+        "type": "object",
+        "description": "M5 草案 · OQ-9 邮箱+密码；code 为验证码占位",
+        "required": ["email", "password"],
+        "properties": {
+          "email": { "type": "string", "format": "email" },
+          "password": { "type": "string", "minLength": 8, "maxLength": 128 },
+          "code": { "type": "string", "minLength": 4, "maxLength": 12 }
+        }
+      },
+      "RegisterRequest": {
+        "type": "object",
+        "description": "M5 草案 · 注册",
+        "required": ["email", "password"],
+        "properties": {
+          "email": { "type": "string", "format": "email" },
+          "password": { "type": "string", "minLength": 8, "maxLength": 128 },
+          "code": { "type": "string", "minLength": 4, "maxLength": 12 },
+          "displayName": { "type": "string", "minLength": 1, "maxLength": 64 }
+        }
+      },
+      "Session": {
+        "type": "object",
+        "description": "M5 草案 · 登录会话令牌",
+        "required": ["userId", "email", "accessToken", "refreshToken", "expiresAt"],
+        "properties": {
+          "userId": { "type": "string", "minLength": 1 },
+          "email": { "type": "string", "format": "email" },
+          "displayName": { "type": "string" },
+          "accessToken": { "type": "string", "minLength": 1 },
+          "refreshToken": { "type": "string", "minLength": 1 },
+          "expiresAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "SessionStatus": {
+        "type": "object",
+        "description": "M5 草案 · 当前登录态",
+        "required": ["authenticated", "session"],
+        "properties": {
+          "authenticated": { "type": "boolean" },
+          "session": {
+            "oneOf": [
+              { "$ref": "#/components/schemas/Session" },
+              { "type": "null" }
+            ]
+          }
+        }
+      },
+      "SyncPolicy": {
+        "type": "object",
+        "description": "M5 草案 · 同步策略；transcript 默认 off；clientEncryptTranscript 默认 false（OQ-11）",
+        "properties": {
+          "paused": { "type": "boolean", "default": false },
+          "syncWorkspaceMeta": { "type": "boolean", "default": true },
+          "transcript": {
+            "type": "string",
+            "enum": ["off", "selected", "all"],
+            "default": "off"
+          },
+          "clientEncryptTranscript": { "type": "boolean", "default": false }
+        }
+      },
+      "SyncPolicyPatch": {
+        "type": "object",
+        "description": "M5 草案 · 部分更新同步策略",
+        "properties": {
+          "paused": { "type": "boolean" },
+          "syncWorkspaceMeta": { "type": "boolean" },
+          "transcript": { "type": "string", "enum": ["off", "selected", "all"] },
+          "clientEncryptTranscript": { "type": "boolean" }
+        }
+      },
+      "SyncStatus": {
+        "type": "object",
+        "description": "M5 草案 · 同步状态",
+        "required": ["phase", "lastSyncedAt", "lastError", "policy"],
+        "properties": {
+          "phase": {
+            "type": "string",
+            "enum": ["idle", "syncing", "error", "paused", "logged_out"]
+          },
+          "lastSyncedAt": { "type": ["string", "null"], "format": "date-time" },
+          "lastError": { "type": ["string", "null"] },
+          "policy": { "$ref": "#/components/schemas/SyncPolicy" },
+          "backend": {
+            "type": "object",
+            "properties": {
+              "mode": { "type": "string", "enum": ["mock", "remote"] },
+              "baseUrl": { "type": "string" }
+            }
+          }
+        }
+      },
+      "SyncRunRequest": {
+        "type": "object",
+        "description": "M5 草案 · 触发一次同步",
+        "properties": {
+          "direction": {
+            "type": "string",
+            "enum": ["push", "pull", "both"],
+            "default": "both"
+          }
+        }
+      },
+      "SyncRunResponse": {
+        "type": "object",
+        "required": ["accepted", "phase"],
+        "properties": {
+          "accepted": { "type": "boolean", "enum": [true] },
+          "phase": {
+            "type": "string",
+            "enum": ["idle", "syncing", "error", "paused", "logged_out"]
+          }
+        }
+      },
+      "DeleteCloudDataRequest": {
+        "type": "object",
+        "description": "M5 草案 · 删除云端数据",
+        "properties": {
+          "keepLocal": { "type": "boolean", "default": true }
+        }
+      },
+      "DeleteCloudDataResponse": {
+        "type": "object",
+        "required": ["deleted", "keepLocal"],
+        "properties": {
+          "deleted": { "type": "boolean", "enum": [true] },
+          "keepLocal": { "type": "boolean" }
         }
       }
     }

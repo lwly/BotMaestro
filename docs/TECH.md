@@ -2,11 +2,11 @@
 
 | 字段 | 内容 |
 |------|------|
-| 版本 | v0.1 |
-| 日期 | 2026-11-22 |
-| 状态 | 草案 · 对齐 [PRD.md](./PRD.md) v0.3 |
+| 版本 | v0.2 |
+| 日期 | 2026-11-24 |
+| 状态 | 草案 · 对齐 [PRD.md](./PRD.md)；含 v1.x 账号/同步章 §19 |
 | 读者 | 研发、架构评审 |
-| 服务端详设 | [SERVER.md](./SERVER.md)（Harness 模块、路由、时序、分期） |
+| 服务端详设 | [SERVER.md](./SERVER.md)（Harness 模块、路由、时序、分期；Sync 见 §6.4） |
 
 ---
 
@@ -503,6 +503,15 @@ Renderer
 
 文档、内测、性能与 a11y 扫尾。
 
+### M5（3–4 周）— 账号与云端同步（G9–G11）
+
+1. Account 服务 + Harness Sync Client（见 §19）
+2. 可同步元数据增量推拉；冲突 LWW
+3. 设置页登录 / 同步策略 / 删除云端数据
+4. 双设备验收（PRD §10 v1.x 项）
+
+**门禁**：同账号第二台设备 5 分钟内阵容一致；transcript 按策略可拉；关闭同步后本机不受影响。
+
 ---
 
 ## 16. 风险与缓解
@@ -526,6 +535,10 @@ Renderer
 | OQ-6 | 采用 `botmaestro-assignments` JSON fenced block（§8.2） |
 | OQ-7 | 成员失败跳过 + 标注；用户停止级联中断 |
 | OQ-8 | v1 强制串行；配置项 `maxParallelMemberTurns` 默认 1，M3 再开并行 |
+| OQ-9 | **默认**：邮箱 + 密码（验证码流程可占位）；OAuth / 手机号标后续迭代（§19.3） |
+| OQ-10 | **默认**：冲突 **LWW**（按实体 `updatedAt` / 版本号取较新者）；不做手动三方合并 |
+| OQ-11 | **默认**：传输 TLS；transcript **可选**客户端加密，**默认关**（§19.5） |
+| OQ-12 | **默认**：本机可替换的 mock / local Sync 后端，或文档化 BaaS 接口形状；**不绑死厂商**（§19.6） |
 
 ---
 
@@ -537,7 +550,9 @@ Renderer
 
 ### 18.2 相关文档
 
-- [PRD.md](./PRD.md)
+- [PRD.md](./PRD.md)（§4.10 账号与同步）
+- [SERVER.md](./SERVER.md)（§6.4 Sync Client 草案路由）
+- [M0-STATUS.md](./M0-STATUS.md)
 - [prototype/README.md](../prototype/README.md)
 
 ### 18.3 队长编排 Prompt 占位（Harness 内置）
@@ -550,6 +565,84 @@ Renderer
 职责：理解用户任务 → 拆解 → 用 botmaestro-assignments JSON 块分派 → 汇总成员结果后回复用户。
 约束：遵守频道共享指令；执行命令与写文件遵守审批规则。
 ```
+
+---
+
+## 19. 账号与云端同步（v1.x · G9–G11）
+
+对齐 PRD §1.4 G9–G11、§4.10。本章指导 M5 实现；v1.0 仅预留 DTO 与设置页占位（未登录路径与今日本机模式一致）。
+
+### 19.1 进程边界
+
+```
+┌──────────────────────────────┐     TLS      ┌─────────────────────────────┐
+│ 本机 Harness（对话真相源）      │────────────▶│ Account + Sync 后端           │
+│  · Chat / Turn / Driver CLI  │  Sync Client │  · 注册/登录/会话令牌         │
+│  · PermissionBroker（本机）  │◀────────────│  · Workspace 元数据 / 可选    │
+│  · 密钥、审批审计（禁上云）    │   pull/push │    transcript 对象存储       │
+└──────────────────────────────┘              └─────────────────────────────┘
+```
+
+| 进程 / 组件 | 职责 | 不负责 |
+|-------------|------|--------|
+| **Harness** | 对话、CLI、审批；内嵌 **Sync Client**（登录后后台推拉） | 公网多租户认证实现细节；替代云端存储 |
+| **UI** | 登录 / 同步策略 / 状态展示；调用 Harness 暴露的 Account/Sync 代理或直连 Account API | 自行持有云端写路径绕过 Harness |
+| **Account + Sync 后端** | 用户账号、设备会话、可同步实体的版本化存储 | 引擎执行、审批、本机路径访问 |
+
+原则：
+
+1. **Harness 仍是对话真相源**；同步为后台任务，不阻塞 `POST .../messages`。
+2. 未登录 / 暂停同步时，行为与 v1.0 本机模式完全一致。
+3. Driver、小队编排、审批审计逻辑 **不因 M5 改动**；仅增加 Sync Client 旁路读/写磁盘上的可同步文件。
+
+DTO / OpenAPI 草案字段见 `@botmaestro/protocol`（`LoginRequest`、`Session`、`SyncStatus`、`SyncPolicy` 等）；Harness 路由落地前 schemas 已入 `openapi.json`，路径表见 [SERVER.md](./SERVER.md) §6.4。
+
+### 19.2 数据分类
+
+| 分类 | 内容（示例） | 默认同步 |
+|------|--------------|----------|
+| **可同步** | `channels.json`、Bot/Team `meta.json`、thread 索引（未读/置顶） | 是 |
+| **可选同步** | 会话 transcript（NDJSON） | 按用户 `SyncPolicy.transcript`（`off` / `selected` / `all`） |
+| **禁止同步** | 引擎 API Key / Keychain、CLI 路径、`approval` 审计、本机绝对路径敏感扩展、Harness 进程配置中的密钥 | **永不** |
+
+首登新设备：拉取云端可同步元数据，与本机合并；冲突走 §19.4。用户可在设置中暂停同步、全量导出、删除云端数据（保留本机副本）。
+
+### 19.3 账号（OQ-9）
+
+| 项 | v1.x 默认 |
+|----|-----------|
+| 注册 / 登录 | **邮箱 + 密码**；验证码流程可先占位（同一 DTO 预留 `code` 字段） |
+| 会话 | access + refresh token；退出清除本机会话令牌 |
+| 后续 | OAuth、手机号登录标 P2，不挡 M5 门禁 |
+| 离线 | 未登录可用本机 Workspace（G9 兼容） |
+
+### 19.4 冲突（OQ-10）
+
+- **默认：最后写入胜（LWW）**：按实体 `updatedAt`（或单调 `revision`）取较新副本整实体覆盖。
+- 不做字段级三方合并、不做手动冲突 UI（M5 范围外）。
+- Sync Client 推送前带条件版本；若云端更新，先 pull 再决定 push。
+
+### 19.5 传输与加密（OQ-11）
+
+| 层 | 默认 |
+|----|------|
+| 传输 | **TLS 1.2+**（生产）；本机 mock 后端可用明文 loopback，文档标明仅开发 |
+| 服务端静态加密 | 后端职责（密钥管理由部署方配置） |
+| transcript 客户端加密 | **可选，默认关闭**；开启后仅密文上云，密钥由本机派生/保管，丢密钥则无法在他机解密 |
+
+### 19.6 部署（OQ-12）
+
+M5 **不绑死**某一 BaaS 厂商。默认交付路径二选一（实现期择一，接口形状保持一致）：
+
+1. **本机可替换的 mock / local Sync 后端**（同机或局域网进程，实现 Account + Sync OpenAPI 子集，便于双设备/双 dataDir 验收）；
+2. **文档化 HTTP 接口**（与 `protocol` Zod / OpenAPI schemas 对齐），由自建或托管 BaaS 适配。
+
+Harness 通过配置项（如 `sync.baseUrl`、`sync.mode=mock|remote`）切换；UI 与 Sync Client 只依赖稳定 DTO。
+
+### 19.7 设置页与未登录路径
+
+- 设置页展示「账号登录」「同步」入口；M5 落地前可灰置或标「即将推出」，但控件与后续 API 形状对齐（见 UI `SettingsModal`）。
+- 未登录：不发起 Sync；频道 / Bot / 对话路径不变。
 
 ---
 
