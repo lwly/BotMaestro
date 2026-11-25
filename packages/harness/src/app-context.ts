@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import type { HarnessConfig } from "./config.js";
 import { Registry } from "./domain/registry.js";
 import { EventHub } from "./events/event-hub.js";
@@ -94,7 +95,13 @@ export class AppContext {
     );
     const chat = new ChatService(registry, transcripts, turns, orchestrator);
     const settings = new SettingsService(config, approvalRules);
-    const account = await AccountService.create(config.dataDir);
+    const sharedUsersDir =
+      config.syncMode === "mock"
+        ? join(config.syncMockDir, "account")
+        : undefined;
+    const account = await AccountService.create(config.dataDir, {
+      sharedUsersDir,
+    });
     const sync = await SyncClient.create(
       {
         dataDir: config.dataDir,

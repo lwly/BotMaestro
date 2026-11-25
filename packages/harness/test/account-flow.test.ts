@@ -12,9 +12,10 @@ import { ensureSeedData } from "../src/persistence/seed.js";
 
 async function setup() {
   const dataDir = await mkdtemp(join(tmpdir(), "bm-account-"));
+  const syncMockDir = await mkdtemp(join(tmpdir(), "bm-account-mock-"));
   await ensureDataLayout(dataDir);
   await ensureSeedData(dataDir);
-  const config = loadConfig({ dataDir });
+  const config = loadConfig({ dataDir, syncMode: "mock", syncMockDir });
   const ctx = await AppContext.create(config);
   const app = createApp(ctx);
   return { dataDir, ctx, app };

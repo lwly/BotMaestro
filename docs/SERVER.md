@@ -336,7 +336,18 @@ sequenceDiagram
 
 账号令牌：AES-GCM 加密落在 `account/session.enc`（**不**写入 `settings.json`）；`AccountService.getAccessToken()` 供 Sync Client 注入（remote 预留）。未登录时频道/对话路径与 v1.0 一致。
 
-实现落点：Harness 内 **AccountService** + **SyncClient**（`services/sync/`）；默认 `sync.mode=mock`，云端目录 `BOTMAESTRO_SYNC_MOCK_DIR`（默认 `~/.botmaestro-sync-mock`，可跨 dataDir 共享）。冲突 **LWW**（实体 `updatedAt` / `revision`）。**禁止**经 Sync 上传引擎密钥、CLI 路径、`cwd`、审批审计（`sanitize` + 单测锁死）。
+实现落点：Harness 内 **AccountService** + **SyncClient**（`services/sync/`）；默认 `sync.mode=mock`，云端目录 `BOTMAESTRO_SYNC_MOCK_DIR`（默认 `~/.botmaestro-sync-mock`，可跨 dataDir 共享）。mock 模式下账号 `users.json` 亦落在该共享根下的 `account/`，使设备 B 可用同邮箱登录得到同一 `userId`。冲突 **LWW**（实体 `updatedAt` / `revision`）。**禁止**经 Sync 上传引擎密钥、CLI 路径、`cwd`、审批审计（`sanitize` + 单测锁死）。
+
+**传输 / 存储加密（G11 · F-SYNC-06/07）**：
+
+| 项 | 要求 |
+|----|------|
+| 生产 remote | **TLS 1.2+**（`BOTMAESTRO_SYNC_BASE_URL` 使用 `https://`）；禁止明文公网 |
+| 本机 mock | 共享目录 / loopback **仅开发**；不提供 TLS 终结（标明非生产） |
+| 服务端静态加密 | 真实后端职责；mock 文件 `0600` 仅为本机权限收紧 |
+| transcript 客户端加密 | `PATCH /sync/policy` → `clientEncryptTranscript`；默认关；密文包见 `transcript-crypto` |
+
+**可控性（F-SYNC-08/09）**：设置页展示上次同步时间、失败时「失败重试」（`POST /sync/run`）、暂停同步、删除云端数据（`keepLocal` 默认 true）。门禁：`pnpm m5:gate`。
 
 **Hub 实现要点**：
 

@@ -111,31 +111,18 @@ describe("Sync Client metadata push/pull", () => {
     expect(pushed.phase).toBe("idle");
     expect(pushed.lastSyncedAt).toBeTruthy();
 
-    // Mock Account is per-dataDir; copy A's cloud blob under B's userId
-    // to simulate same-account sync across two dataDirs.
-    await register(b.app, "sync-b@example.com");
-    const aStatus = a.ctx.account.getSessionStatus();
-    const bStatus = b.ctx.account.getSessionStatus();
-    expect(aStatus.session?.userId).toBeTruthy();
-    expect(bStatus.session?.userId).toBeTruthy();
-
-    // Copy cloud blob from A user → B user so pull finds it (simulates same account).
-    const aUser = aStatus.session!.userId.replace(/[^a-zA-Z0-9_-]/g, "_");
-    const bUser = bStatus.session!.userId.replace(/[^a-zA-Z0-9_-]/g, "_");
-    const cloudRaw = await readFile(
-      join(mockDir, aUser, "workspace.json"),
-      "utf8",
-    );
-    await mkdir(join(mockDir, bUser), { recursive: true });
-    const rewritten = JSON.parse(cloudRaw) as {
-      userId: string;
-      entities: unknown[];
-    };
-    rewritten.userId = bStatus.session!.userId;
-    await writeFile(
-      join(mockDir, bUser, "workspace.json"),
-      `${JSON.stringify(rewritten, null, 2)}\n`,
-      "utf8",
+    // Shared mock account dir: B logs in with same email → same userId.
+    const login = await b.app.request("/account/login", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        email: "sync-a@example.com",
+        password: "password1",
+      }),
+    });
+    expect(login.status).toBe(200);
+    expect(b.ctx.account.getSessionStatus().session?.userId).toBe(
+      a.ctx.account.getSessionStatus().session?.userId,
     );
 
     const beforeName = b.ctx.registry.getBot(bot.id)?.name;

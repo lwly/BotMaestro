@@ -13,7 +13,8 @@
     "serve:prod": "pnpm build && BOTMAESTRO_SERVE_UI=true node packages/cli/dist/cli.js serve",
     "test": "pnpm -r run test",
     "typecheck": "pnpm -r run typecheck",
-    "m4:internal": "node scripts/m4-internal.mjs"
+    "m4:internal": "node scripts/m4-internal.mjs",
+    "m5:gate": "node scripts/m5-gate.mjs"
   },
   "devDependencies": {
     "concurrently": "^9.1.0"

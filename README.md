@@ -60,10 +60,13 @@ curl -s http://127.0.0.1:8799/health
 | `pnpm desktop:pack` | 本机平台打包到 `packages/desktop/release/` |
 | `pnpm typecheck` / `pnpm test` | 类型检查 / 全仓测试 |
 | `pnpm m4:internal` | M4 内测入口：typecheck + `m1-gate` + `m2-gate`（编排既有门禁，不重复实现） |
+| `pnpm m5:gate` | M5 安全/双设备门禁：typecheck + `m5-gate` + `sync-flow` |
 | `botmaestro doctor` | 本机引擎 probe、数据目录可写、Harness `/health` |
 | `botmaestro serve` | 仅启动 Harness（同 CLI 默认命令） |
 
-门禁与内测勾选：见 [docs/INTERNAL-TEST.md](docs/INTERNAL-TEST.md)（`pnpm m4:internal`；与 `m1-gate` / `m2-gate` 边界表）。
+门禁与内测勾选：见 [docs/INTERNAL-TEST.md](docs/INTERNAL-TEST.md)（`pnpm m4:internal` / `pnpm m5:gate`；与 `m1`/`m2`/`m5-gate` 边界表）。
+
+账号同步（mock）：两 dataDir 共用 `BOTMAESTRO_SYNC_MOCK_DIR` 即可模拟双设备；生产 remote 须 TLS 1.2+（[TECH §19.5](docs/TECH.md)）。
 
 ## 端口与数据目录
 
@@ -95,7 +98,7 @@ curl -s http://127.0.0.1:8799/health
 - [docs/INTERNAL-TEST.md](docs/INTERNAL-TEST.md) — 内测清单
 - [docs/engines/](docs/engines/README.md) — 引擎 CLI 探测与 fixture（缺口仅链到此目录，不在本 README 展开）
 
-## 非目标（M4 收尾）
+## 非目标
 
-- 不改业务逻辑；不引入 Playwright 全量 E2E（冒烟见 `pnpm m4:internal` + 内测人工项）
-- 账号与云端同步属 **M5 / v1.x**，见内测清单延期项
+- 不引入 Playwright 全量 E2E（冒烟见 `pnpm m4:internal` / `m5:gate` + 内测人工项）
+- 公网生产账号实名、远程 VM（M5 双设备用本机两 dataDir / 两 Harness）

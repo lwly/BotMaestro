@@ -626,23 +626,32 @@ DTO / OpenAPI 草案字段见 `@botmaestro/protocol`（`LoginRequest`、`Session
 
 | 层 | 默认 |
 |----|------|
-| 传输 | **TLS 1.2+**（生产）；本机 mock 后端可用明文 loopback，文档标明仅开发 |
-| 服务端静态加密 | 后端职责（密钥管理由部署方配置） |
-| transcript 客户端加密 | **可选，默认关闭**；开启后仅密文上云，密钥由本机派生/保管，丢密钥则无法在他机解密 |
+| 传输 | **TLS 1.2+**（生产 / `sync.mode=remote`）；本机 **mock** 后端走共享目录或明文 loopback，**仅开发与双 dataDir 验收**，不得当作生产传输 |
+| 服务端静态加密 | 后端职责（密钥管理由部署方配置；mock 落盘 `workspace.json` mode `0600`，不替代生产 KMS） |
+| transcript 客户端加密 | **可选，默认关闭**（`SyncPolicy.clientEncryptTranscript`）；开启后仅 AES-256-GCM 密文上云；密钥本机 `dataDir/sync/client-encrypt.key`（或 `BOTMAESTRO_SYNC_CLIENT_ENCRYPT_KEY` 供双设备同钥验收）；丢密钥 / 钥不一致则他机无法解密 |
+
+验收门禁：`pnpm m5:gate`（双 dataDir 阵容一致、暂停/删云端、transcript 开+加密路径）。人工步骤见 [INTERNAL-TEST.md](./INTERNAL-TEST.md)「M5 双设备」。
 
 ### 19.6 部署（OQ-12）
 
 M5 **不绑死**某一 BaaS 厂商。默认交付路径二选一（实现期择一，接口形状保持一致）：
 
-1. **本机可替换的 mock / local Sync 后端**（同机或局域网进程，实现 Account + Sync OpenAPI 子集，便于双设备/双 dataDir 验收）；
-2. **文档化 HTTP 接口**（与 `protocol` Zod / OpenAPI schemas 对齐），由自建或托管 BaaS 适配。
+1. **本机可替换的 mock / local Sync 后端**（同机共享 `BOTMAESTRO_SYNC_MOCK_DIR`，实现 Account + Sync OpenAPI 子集；账号 `users.json` 与云端 workspace 同根，便于双设备/双 dataDir 验收）；
+2. **文档化 HTTP 接口**（与 `protocol` Zod / OpenAPI schemas 对齐），由自建或托管 BaaS 适配；**生产必须 HTTPS / TLS 1.2+**。
 
 Harness 通过配置项（如 `sync.baseUrl`、`sync.mode=mock|remote`）切换；UI 与 Sync Client 只依赖稳定 DTO。
 
+| 环境变量 | 说明 |
+|----------|------|
+| `BOTMAESTRO_SYNC_MODE` | `mock`（默认）或 `remote` |
+| `BOTMAESTRO_SYNC_MOCK_DIR` | mock 云端根（默认 `~/.botmaestro-sync-mock`）；两 dataDir 共用即可模拟设备 A/B |
+| `BOTMAESTRO_SYNC_BASE_URL` | remote 预留；须为 `https://`（TLS） |
+| `BOTMAESTRO_SYNC_CLIENT_ENCRYPT_KEY` | 可选；32 字节 key 的 base64/hex，双设备同钥拉密文 transcript |
+
 ### 19.7 设置页与未登录路径
 
-- 设置页展示「账号登录」「同步」入口；M5 落地前可灰置或标「即将推出」，但控件与后续 API 形状对齐（见 UI `SettingsModal`）。
-- 未登录：不发起 Sync；频道 / Bot / 对话路径不变。
+- 设置页展示「账号登录」「同步」：上次同步时间、失败重试、暂停同步、删除云端数据（保留本机）；控件对齐 `SettingsModal`。
+- 未登录 / 暂停同步：不发起 Sync；频道 / Bot / 对话路径与 v1.0 一致。
 
 ---
 

@@ -46,19 +46,34 @@ interface UsersFile {
   users: StoredUser[];
 }
 
+export interface AccountServiceOptions {
+  /**
+   * Shared mock account directory (users.json) so two dataDirs can login
+   * as the same userId — dual-device acceptance (G11). Session vault stays
+   * per-dataDir under `dataDir/account/`.
+   */
+  sharedUsersDir?: string;
+}
+
 export class AccountService {
   private users: StoredUser[] = [];
   private session: Session | null = null;
   private vaultKey: Buffer | null = null;
   private readonly accountDir: string;
+  private readonly usersDir: string;
 
-  private constructor(dataDir: string) {
+  private constructor(dataDir: string, sharedUsersDir?: string) {
     this.accountDir = join(dataDir, "account");
+    this.usersDir = sharedUsersDir ?? this.accountDir;
   }
 
-  static async create(dataDir: string): Promise<AccountService> {
-    const svc = new AccountService(dataDir);
+  static async create(
+    dataDir: string,
+    opts: AccountServiceOptions = {},
+  ): Promise<AccountService> {
+    const svc = new AccountService(dataDir, opts.sharedUsersDir);
     await mkdir(svc.accountDir, { recursive: true });
+    await mkdir(svc.usersDir, { recursive: true });
     await svc.loadUsers();
     await svc.loadVaultKey();
     await svc.loadSession();
@@ -91,6 +106,7 @@ export class AccountService {
     } catch {
       throw new AppError("VALIDATION", "邮箱或密码格式无效（密码至少 8 位）", 400);
     }
+    await this.loadUsers();
     const email = normalizeEmail(req.email);
     if (this.users.some((u) => u.email === email)) {
       throw new AppError("CONFLICT", "该邮箱已注册", 409);
@@ -115,6 +131,7 @@ export class AccountService {
     } catch {
       throw new AppError("VALIDATION", "邮箱或密码格式无效（密码至少 8 位）", 400);
     }
+    await this.loadUsers();
     const email = normalizeEmail(req.email);
     const user = this.users.find((u) => u.email === email);
     if (!user || !(await verifyPassword(req.password, user.passwordHash))) {
@@ -139,6 +156,7 @@ export class AccountService {
     if (!this.session || this.session.refreshToken !== req.refreshToken) {
       throw new AppError("UNAUTHORIZED", "登录已失效，请重新登录", 401);
     }
+    await this.loadUsers();
     const user = this.users.find((u) => u.userId === this.session!.userId);
     if (!user) {
       await this.logout();
@@ -163,7 +181,7 @@ export class AccountService {
 
   private async loadUsers(): Promise<void> {
     try {
-      const raw = await readFile(join(this.accountDir, USERS_FILE), "utf8");
+      const raw = await readFile(join(this.usersDir, USERS_FILE), "utf8");
       const parsed = JSON.parse(raw) as UsersFile;
       if (parsed?.version === 1 && Array.isArray(parsed.users)) {
         this.users = parsed.users;
@@ -176,7 +194,7 @@ export class AccountService {
 
   private async saveUsers(): Promise<void> {
     const file: UsersFile = { version: 1, users: this.users };
-    const path = join(this.accountDir, USERS_FILE);
+    const path = join(this.usersDir, USERS_FILE);
     await writeFile(path, `${JSON.stringify(file, null, 2)}\n`, {
       encoding: "utf8",
       mode: 0o600,

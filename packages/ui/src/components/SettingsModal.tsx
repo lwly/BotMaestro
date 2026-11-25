@@ -23,6 +23,16 @@ type Props = {
   onClose: () => void;
 };
 
+function formatSyncTime(iso: string): string {
+  const t = Date.parse(iso);
+  if (!Number.isFinite(t)) return iso;
+  try {
+    return new Date(t).toLocaleString();
+  } catch {
+    return iso;
+  }
+}
+
 export function SettingsModal({ open, onClose }: Props) {
   const [cursorKey, setCursorKey] = useState("");
   const [configured, setConfigured] = useState(false);
@@ -267,7 +277,7 @@ export function SettingsModal({ open, onClose }: Props) {
           <p className="form-hint">
             状态：{syncPhase}
             {sync?.lastSyncedAt
-              ? ` · 上次 ${sync.lastSyncedAt}`
+              ? ` · 上次同步 ${formatSyncTime(sync.lastSyncedAt)}`
               : " · 尚未同步"}
             。默认同步频道 / Bot / 小队元数据；transcript 默认关闭。
             {!loggedIn ? " 登录后可推拉。" : ""}
@@ -316,7 +326,7 @@ export function SettingsModal({ open, onClose }: Props) {
                   })
                 }
               />
-              Transcript 客户端加密后上传
+              Transcript 客户端加密后上传（默认关；密钥仅本机）
             </label>
             <div className="modal-actions">
               <button
@@ -331,7 +341,9 @@ export function SettingsModal({ open, onClose }: Props) {
                     .then(() => fetchSyncStatus())
                     .then((next) => {
                       setSync(next);
-                      setSyncMessage("已触发同步");
+                      setSyncMessage(
+                        syncPhase === "error" ? "已触发失败重试" : "已触发同步",
+                      );
                     })
                     .catch((err: unknown) => {
                       setSyncError(
@@ -341,7 +353,11 @@ export function SettingsModal({ open, onClose }: Props) {
                     .finally(() => setSyncBusy(false));
                 }}
               >
-                {syncBusy ? "处理中…" : "立即同步"}
+                {syncBusy
+                  ? "处理中…"
+                  : syncPhase === "error"
+                    ? "失败重试"
+                    : "立即同步"}
               </button>
               <button
                 type="button"
@@ -351,7 +367,7 @@ export function SettingsModal({ open, onClose }: Props) {
                   if (!syncEnabled || syncBusy) return;
                   if (
                     !window.confirm(
-                      "确定删除云端同步副本？本机数据默认保留。",
+                      "确定删除云端同步副本？本机 Workspace 默认保留。",
                     )
                   ) {
                     return;

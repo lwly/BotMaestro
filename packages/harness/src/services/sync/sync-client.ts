@@ -4,6 +4,7 @@
  */
 import { createHash } from "node:crypto";
 import {
+  DeleteCloudDataRequestSchema,
   SyncPolicyPatchSchema,
   SyncPolicySchema,
   SyncRunRequestSchema,
@@ -35,6 +36,12 @@ import {
   sanitizeChannel,
   sanitizeTeam,
 } from "./sanitize.js";
+import {
+  decryptTranscriptLines,
+  encryptTranscriptLines,
+  isEncryptedTranscriptPayload,
+  loadOrCreateClientEncryptKey,
+} from "./transcript-crypto.js";
 import {
   entityKey,
   type LocalRevision,
@@ -168,19 +175,14 @@ export class SyncClient {
     deleted: true;
     keepLocal: boolean;
   }> {
-    const keepLocal =
-      body &&
-      typeof body === "object" &&
-      "keepLocal" in body &&
-      (body as { keepLocal?: boolean }).keepLocal === false
-        ? false
-        : true;
+    const parsed = DeleteCloudDataRequestSchema.parse(body ?? {});
+    const keepLocal = parsed.keepLocal;
     const userId = this.requireUserId();
     await this.backend.delete(userId);
-    if (!keepLocal) {
-      // M5 scope: keep local is default; wipe-local left for Secure-Accept.
-    }
+    // keepLocal=false is reserved; v1.x always retains local Workspace (F-SYNC-08).
+    void keepLocal;
     this.state.lastError = null;
+    this.state.lastSyncedAt = null;
     await this.persistState();
     return { deleted: true, keepLocal };
   }
@@ -340,10 +342,18 @@ export class SyncClient {
       out.push(this.stamp("thread_index", "default", index, opts.forPush));
     }
     if (this.state.policy.transcript === "all") {
+      const encrypt = this.state.policy.clientEncryptTranscript;
+      const key = encrypt
+        ? await loadOrCreateClientEncryptKey(this.opts.dataDir)
+        : null;
       for (const threadId of this.listKnownThreadIds()) {
         const lines = await this.transcripts.readAll(threadId);
         // Transcripts never embed approval audit files; lines are chat/runtime only.
-        out.push(this.stamp("transcript", threadId, { lines }, opts.forPush));
+        const data =
+          encrypt && key
+            ? encryptTranscriptLines(lines, key)
+            : { lines };
+        out.push(this.stamp("transcript", threadId, data, opts.forPush));
       }
     }
     return out;
@@ -452,8 +462,20 @@ export class SyncClient {
       }
       case "transcript": {
         if (this.state.policy.transcript === "off") break;
-        const payload = entity.data as { lines?: unknown[] };
-        const lines = Array.isArray(payload.lines) ? payload.lines : [];
+        let lines: unknown[] = [];
+        if (isEncryptedTranscriptPayload(entity.data)) {
+          const key = await loadOrCreateClientEncryptKey(this.opts.dataDir);
+          try {
+            lines = decryptTranscriptLines(entity.data, key);
+          } catch {
+            throw new Error(
+              "无法解密云端 transcript（缺少或密钥不匹配；见 BOTMAESTRO_SYNC_CLIENT_ENCRYPT_KEY）",
+            );
+          }
+        } else {
+          const payload = entity.data as { lines?: unknown[] };
+          lines = Array.isArray(payload.lines) ? payload.lines : [];
+        }
         await this.transcripts.clear(entity.id);
         for (const line of lines) {
           await this.transcripts.append(
