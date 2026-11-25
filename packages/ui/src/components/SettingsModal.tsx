@@ -1,9 +1,12 @@
 import { useEffect, useState } from "react";
 import type { SessionStatus, SyncStatus } from "../api.js";
 import {
-  ACCOUNT_SYNC_COMING_SOON,
+  SYNC_COMING_SOON,
   fetchSessionStatus,
   fetchSyncStatus,
+  loginAccount,
+  logoutAccount,
+  registerAccount,
 } from "../api.js";
 import { useDialogEscape } from "../hooks/useDialogEscape.js";
 import {
@@ -26,6 +29,11 @@ export function SettingsModal({ open, onClose }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [session, setSession] = useState<SessionStatus | null>(null);
   const [sync, setSync] = useState<SyncStatus | null>(null);
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [accountBusy, setAccountBusy] = useState(false);
+  const [accountError, setAccountError] = useState<string | null>(null);
+  const [accountMessage, setAccountMessage] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -33,6 +41,11 @@ export function SettingsModal({ open, onClose }: Props) {
     setMessage(null);
     setError(null);
     setBusy(false);
+    setEmail("");
+    setPassword("");
+    setAccountError(null);
+    setAccountMessage(null);
+    setAccountBusy(false);
     void loadEngineSecretsStatus()
       .then(({ engineSecrets, desktopKeychain }) => {
         setConfigured(Boolean(engineSecrets.cursor));
@@ -66,6 +79,57 @@ export function SettingsModal({ open, onClose }: Props) {
   const loggedIn = Boolean(session?.authenticated);
   const syncPhase = sync?.phase ?? "logged_out";
 
+  const runAccount = (
+    action: "login" | "register" | "logout",
+  ): void => {
+    if (accountBusy) return;
+    setAccountBusy(true);
+    setAccountError(null);
+    setAccountMessage(null);
+
+    const done = (next: SessionStatus, msg: string) => {
+      setSession(next);
+      setAccountMessage(msg);
+      setPassword("");
+      setAccountBusy(false);
+    };
+    const fail = (err: unknown) => {
+      setAccountError(err instanceof Error ? err.message : "账号操作失败");
+      setAccountBusy(false);
+    };
+
+    if (action === "logout") {
+      void logoutAccount()
+        .then(() =>
+          done({ authenticated: false, session: null }, "已退出登录"),
+        )
+        .catch(fail);
+      return;
+    }
+
+    const body = { email: email.trim(), password };
+    if (action === "login") {
+      void loginAccount(body)
+        .then((s) =>
+          done(
+            { authenticated: true, session: s },
+            `已登录：${s.email}`,
+          ),
+        )
+        .catch(fail);
+      return;
+    }
+
+    void registerAccount(body)
+      .then((s) =>
+        done(
+          { authenticated: true, session: s },
+          `注册成功并已登录：${s.email}`,
+        ),
+      )
+      .catch(fail);
+  };
+
   return (
     <div className="modal" role="dialog" aria-modal="true">
       <button
@@ -85,56 +149,78 @@ export function SettingsModal({ open, onClose }: Props) {
         <section className="settings-section" aria-labelledby="settings-account">
           <div className="settings-section-head">
             <h3 id="settings-account">账号</h3>
-            {ACCOUNT_SYNC_COMING_SOON && (
-              <span className="coming-soon-badge">即将推出</span>
-            )}
           </div>
           <p className="form-hint">
             {loggedIn
               ? `已登录：${session?.session?.email ?? ""}`
               : "未登录 · 本机离线模式（与 v1.0 一致）"}
           </p>
-          <div className="form-grid settings-placeholder">
-            <label>
-              邮箱
-              <input
-                type="email"
-                autoComplete="username"
-                placeholder="you@example.com"
-                disabled
-                aria-disabled="true"
-              />
-            </label>
-            <label>
-              密码
-              <input
-                type="password"
-                autoComplete="current-password"
-                placeholder="至少 8 位"
-                disabled
-                aria-disabled="true"
-              />
-            </label>
-            <div className="modal-actions">
-              <button type="button" disabled title="账号登录即将推出">
-                登录
-              </button>
-              <button
-                type="button"
-                className="secondary"
-                disabled
-                title="账号登录即将推出"
-              >
-                注册
-              </button>
+          {loggedIn ? (
+            <div className="form-grid">
+              {accountMessage && <p className="form-ok">{accountMessage}</p>}
+              {accountError && <p className="form-error">{accountError}</p>}
+              <div className="modal-actions">
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={accountBusy}
+                  onClick={() => runAccount("logout")}
+                >
+                  {accountBusy ? "处理中…" : "退出登录"}
+                </button>
+              </div>
             </div>
-          </div>
+          ) : (
+            <div className="form-grid">
+              <label>
+                邮箱
+                <input
+                  type="email"
+                  autoComplete="username"
+                  placeholder="you@example.com"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  disabled={accountBusy}
+                />
+              </label>
+              <label>
+                密码
+                <input
+                  type="password"
+                  autoComplete="current-password"
+                  placeholder="至少 8 位"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  disabled={accountBusy}
+                />
+              </label>
+              {accountMessage && <p className="form-ok">{accountMessage}</p>}
+              {accountError && <p className="form-error">{accountError}</p>}
+              <div className="modal-actions">
+                <button
+                  type="button"
+                  disabled={accountBusy || !email.trim() || password.length < 8}
+                  onClick={() => runAccount("login")}
+                >
+                  {accountBusy ? "处理中…" : "登录"}
+                </button>
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={accountBusy || !email.trim() || password.length < 8}
+                  onClick={() => runAccount("register")}
+                >
+                  注册
+                </button>
+              </div>
+            </div>
+          )}
         </section>
 
         <section className="settings-section" aria-labelledby="settings-sync">
           <div className="settings-section-head">
             <h3 id="settings-sync">同步</h3>
-            {ACCOUNT_SYNC_COMING_SOON && (
+            {SYNC_COMING_SOON && (
               <span className="coming-soon-badge">即将推出</span>
             )}
           </div>

@@ -31,6 +31,12 @@ export const SessionStatusSchema = z.object({
 });
 export type SessionStatus = z.infer<typeof SessionStatusSchema>;
 
+/** 用 refresh token 换发新会话（access + refresh 轮换）。 */
+export const RefreshRequestSchema = z.object({
+  refreshToken: z.string().min(1),
+});
+export type RefreshRequest = z.infer<typeof RefreshRequestSchema>;
+
 /** transcript 同步范围（OQ-11 客户端加密另见 SyncPolicy.clientEncryptTranscript）。 */
 export const TranscriptSyncModeSchema = z.enum(["off", "selected", "all"]);
 export type TranscriptSyncMode = z.infer<typeof TranscriptSyncModeSchema>;

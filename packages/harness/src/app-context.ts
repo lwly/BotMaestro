@@ -7,6 +7,7 @@ import { DriverHost } from "./runtime/driver-host.js";
 import { PermissionBroker } from "./runtime/permission-broker.js";
 import { TeamOrchestrator } from "./runtime/team-orchestrator.js";
 import { TurnManager } from "./runtime/turn-manager.js";
+import { AccountService } from "./services/account-service.js";
 import { BotService } from "./services/bot-service.js";
 import { ChannelService } from "./services/channel-service.js";
 import { TeamService } from "./services/team-service.js";
@@ -24,6 +25,7 @@ export class AppContext {
   readonly orchestrator: TeamOrchestrator;
   readonly chat: ChatService;
   readonly settings: SettingsService;
+  readonly account: AccountService;
   readonly channels: ChannelService;
   readonly bots: BotService;
   readonly teams: TeamService;
@@ -40,6 +42,7 @@ export class AppContext {
     orchestrator: TeamOrchestrator,
     chat: ChatService,
     settings: SettingsService,
+    account: AccountService,
     channels: ChannelService,
     bots: BotService,
     teams: TeamService,
@@ -54,6 +57,7 @@ export class AppContext {
     this.orchestrator = orchestrator;
     this.chat = chat;
     this.settings = settings;
+    this.account = account;
     this.channels = channels;
     this.bots = bots;
     this.teams = teams;
@@ -86,6 +90,7 @@ export class AppContext {
     );
     const chat = new ChatService(registry, transcripts, turns, orchestrator);
     const settings = new SettingsService(config, approvalRules);
+    const account = await AccountService.create(config.dataDir);
     const channels = new ChannelService(registry, config.dataDir, transcripts);
     const bots = new BotService(registry, config.dataDir);
     const teams = new TeamService(registry, config.dataDir);
@@ -101,6 +106,7 @@ export class AppContext {
       orchestrator,
       chat,
       settings,
+      account,
       channels,
       bots,
       teams,

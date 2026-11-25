@@ -9,6 +9,8 @@ export const AppErrorCodeSchema = z.enum([
   "REFERENCED",
   "LAST_CHANNEL",
   "TOO_MANY_TURNS",
+  "UNAUTHORIZED",
+  "CONFLICT",
   "INTERNAL",
 ]);
 export type AppErrorCode = z.infer<typeof AppErrorCodeSchema>;

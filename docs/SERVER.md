@@ -318,22 +318,25 @@ sequenceDiagram
 - 心跳：每 15s `event: ping`。
 - 连接与 `threadId` 绑定；切换会话由客户端关闭旧连接。
 
-### 6.4 Account / Sync 草案（v1.x · M5，尚未挂载 Harness）
+### 6.4 Account / Sync（v1.x · M5）
 
-对齐 [TECH.md §19](./TECH.md) 与 PRD §4.10。下列路径为 **OpenAPI / DTO 形状预留**，M5 前 **不** 计入 Harness 已实现路由表；schemas 已在 `@botmaestro/protocol` 的 `openapi.json` `components.schemas`。
+对齐 [TECH.md §19](./TECH.md) 与 PRD §4.10。schemas 在 `@botmaestro/protocol` 的 `openapi.json` `components.schemas`。
 
-| 分组 | Method | Path | 说明 |
-|------|--------|------|------|
-| Account | POST | `/account/register` | 邮箱+密码（OQ-9）；可选验证码占位 |
-| | POST | `/account/login` | 返回 `Session`（access / refresh） |
-| | POST | `/account/logout` | 清除本机会话 |
-| | GET | `/account/session` | 当前登录态；未登录 401 |
-| Sync | GET | `/sync/status` | `SyncStatus`：上次同步、暂停、错误 |
-| | GET/PATCH | `/sync/policy` | `SyncPolicy`：transcript 范围、暂停 |
-| | POST | `/sync/run` | 触发一次推拉（后台） |
-| | POST | `/sync/cloud-data/delete` | 删除云端副本（可保留本机） |
+| 分组 | Method | Path | 说明 | 状态 |
+|------|--------|------|------|------|
+| Account | POST | `/account/register` | 邮箱+密码（OQ-9）；可选验证码占位；返回 `Session` | ✅ mock（本机 `dataDir/account/`） |
+| | POST | `/account/login` | 返回 `Session`（access / refresh） | ✅ |
+| | POST | `/account/logout` | 清除本机会话令牌 | ✅ |
+| | POST | `/account/refresh` | `RefreshRequest` → 新 `Session` | ✅ |
+| | GET | `/account/session` | `SessionStatus`；未登录 **200** + `authenticated: false`（对齐 DTO） | ✅ |
+| Sync | GET | `/sync/status` | `SyncStatus`：上次同步、暂停、错误 | ⏳ M5-Sync |
+| | GET/PATCH | `/sync/policy` | `SyncPolicy`：transcript 范围、暂停 | ⏳ |
+| | POST | `/sync/run` | 触发一次推拉（后台） | ⏳ |
+| | POST | `/sync/cloud-data/delete` | 删除云端副本（可保留本机） | ⏳ |
 
-实现落点：Harness 内 **Sync Client** 模块（见 TECH §19.1）；云端可为 mock/local 或外部 BaaS（OQ-12）。**禁止**经 Sync 上传引擎密钥与审批审计。
+账号令牌：AES-GCM 加密落在 `account/session.enc`（**不**写入 `settings.json`）；`AccountService.getAccessToken()` 供后续 Sync Client 注入。未登录时频道/对话路径与 v1.0 一致。
+
+实现落点：Harness 内 **AccountService**（已挂）+ **Sync Client**（M5-Sync）；云端可为 mock/local 或外部 BaaS（OQ-12）。**禁止**经 Sync 上传引擎密钥与审批审计。
 
 **Hub 实现要点**：
 

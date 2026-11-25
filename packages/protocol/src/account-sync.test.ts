@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   DeleteCloudDataRequestSchema,
   LoginRequestSchema,
+  RefreshRequestSchema,
   RegisterRequestSchema,
   SessionSchema,
   SessionStatusSchema,
@@ -60,6 +61,11 @@ describe("Account / Sync DTOs", () => {
       session: null,
     });
     expect(loggedOut.authenticated).toBe(false);
+  });
+
+  it("parses refresh request", () => {
+    const body = RefreshRequestSchema.parse({ refreshToken: "rt-1" });
+    expect(body.refreshToken).toBe("rt-1");
   });
 
   it("applies SyncPolicy defaults (transcript off, client encrypt off)", () => {

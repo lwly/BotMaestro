@@ -3,6 +3,7 @@ import { cors } from "hono/cors";
 import type { AppContext } from "../app-context.js";
 import { errorHandler } from "./middleware/error-handler.js";
 import { mountStaticUi } from "./middleware/static-ui.js";
+import { createAccountRoutes } from "./routes/account.js";
 import { createBotRoutes } from "./routes/bots.js";
 import { createTeamRoutes } from "./routes/teams.js";
 import { createChannelRoutes } from "./routes/channels.js";
@@ -47,6 +48,7 @@ export function createApp(ctx: AppContext): Hono {
   app.route("/", createTurnRoutes(ctx));
   app.route("/", createApprovalRoutes(ctx));
   app.route("/", createSettingsRoutes(ctx));
+  app.route("/", createAccountRoutes(ctx));
 
   mountStaticUi(app, ctx.config);
 

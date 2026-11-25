@@ -3,7 +3,7 @@
   "info": {
     "title": "BotMaestro Harness API",
     "version": "0.0.1",
-    "description": "Harness HTTP 契约（M1+）与 `packages/protocol` Zod DTO 对齐。权威路由表见 docs/SERVER.md §6.1；Account/Sync 草案 schemas 见 components（路径见 SERVER.md §6.4，尚未挂载）。SSE 信封见 TECH.md §6.1。"
+    "description": "Harness HTTP 契约（M1+）与 `packages/protocol` Zod DTO 对齐。权威路由表见 docs/SERVER.md §6.1；Account 已挂载（mock），Sync schemas 见 components（路径见 SERVER.md §6.4）。SSE 信封见 TECH.md §6.1。"
   },
   "servers": [{ "url": "http://127.0.0.1:8799" }],
   "tags": [
@@ -1199,6 +1199,8 @@
           "REFERENCED",
           "LAST_CHANNEL",
           "TOO_MANY_TURNS",
+          "UNAUTHORIZED",
+          "CONFLICT",
           "INTERNAL"
         ]
       },
@@ -1262,6 +1264,14 @@
               { "type": "null" }
             ]
           }
+        }
+      },
+      "RefreshRequest": {
+        "type": "object",
+        "description": "M5 · 用 refresh token 换发新会话",
+        "required": ["refreshToken"],
+        "properties": {
+          "refreshToken": { "type": "string", "minLength": 1 }
         }
       },
       "SyncPolicy": {

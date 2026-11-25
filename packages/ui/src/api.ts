@@ -7,7 +7,10 @@ import type {
   HealthResponse,
   LoginRequest,
   ProbeResult,
+  RefreshRequest,
+  RegisterRequest,
   RuntimeEvent,
+  Session,
   SessionStatus,
   SyncPolicy,
   SyncPolicyPatch,
@@ -16,7 +19,14 @@ import type {
 } from "@botmaestro/protocol";
 import { RuntimeEventSchema, SyncPolicySchema } from "@botmaestro/protocol";
 
-export type { LoginRequest, SessionStatus, SyncPolicy, SyncStatus };
+export type {
+  LoginRequest,
+  RegisterRequest,
+  Session,
+  SessionStatus,
+  SyncPolicy,
+  SyncStatus,
+};
 
 /** 开发态走 Vite proxy；生产态与 Harness 同端口直连。 */
 const API = import.meta.env.DEV ? "/api" : "";
@@ -165,24 +175,54 @@ export async function fetchEnginesStatus(): Promise<ProbeResult[]> {
 }
 
 /**
- * M5 Account/Sync 客户端形状预留（TECH §19 / SERVER §6.4）。
- * 当前不发起真实 HTTP；未登录路径与本机模式一致。
- * 落地后改为 `GET /account/session`、`GET /sync/status` 等。
+ * Sync 仍属 M5-Sync；账号 HTTP 已落地（TECH §19 / SERVER §6.4）。
  */
-export const ACCOUNT_SYNC_COMING_SOON = true;
+export const SYNC_COMING_SOON = true;
+
+/** @deprecated 使用 SYNC_COMING_SOON；账号已可用 */
+export const ACCOUNT_SYNC_COMING_SOON = SYNC_COMING_SOON;
 
 const PLACEHOLDER_POLICY: SyncPolicy = SyncPolicySchema.parse({});
 
 export async function fetchSessionStatus(): Promise<SessionStatus> {
-  return { authenticated: false, session: null };
+  const res = await fetch(`${API}/account/session`);
+  if (!res.ok) throw new Error(await readError(res, "加载登录态失败"));
+  return res.json() as Promise<SessionStatus>;
 }
 
-export async function loginAccount(_body: LoginRequest): Promise<never> {
-  throw new Error("账号登录即将推出");
+export async function loginAccount(body: LoginRequest): Promise<Session> {
+  const res = await fetch(`${API}/account/login`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(await readError(res, "登录失败"));
+  return res.json() as Promise<Session>;
 }
 
-export async function logoutAccount(): Promise<never> {
-  throw new Error("账号登录即将推出");
+export async function registerAccount(body: RegisterRequest): Promise<Session> {
+  const res = await fetch(`${API}/account/register`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(await readError(res, "注册失败"));
+  return res.json() as Promise<Session>;
+}
+
+export async function logoutAccount(): Promise<void> {
+  const res = await fetch(`${API}/account/logout`, { method: "POST" });
+  if (!res.ok) throw new Error(await readError(res, "退出失败"));
+}
+
+export async function refreshAccount(body: RefreshRequest): Promise<Session> {
+  const res = await fetch(`${API}/account/refresh`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(await readError(res, "刷新登录态失败"));
+  return res.json() as Promise<Session>;
 }
 
 export async function fetchSyncStatus(): Promise<SyncStatus> {
