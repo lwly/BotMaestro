@@ -92,7 +92,7 @@ pnpm desktop:pack   # electron-builder --dir（本机平台）
 | 频道 cwd 变更后新 turn 用新目录 | 人工 | 核对 Harness 传参 |
 | 安装后 10 分钟首个对话 | 人工 | 体验项 |
 | 刷新恢复 transcript / SSE 重连不串 thread | ✅ M1 | `m1-gate` + UI `finalizedTurnIds` |
-| （v1.x）多设备同步 | M5 | 见 [TECH.md §19](./TECH.md)；Foundation：DTO + 设置占位 |
+| （v1.x）多设备同步 | M5 | Foundation + Account ✅；Sync Client mock 推拉元数据 ✅（`feat/M5-Sync`） |
 
 \* CI 默认走 fixture stub，保证「Harness → Driver → turn.completed」通路可重复；真机登录成功流水仍为人工/可选 live。
 
@@ -108,4 +108,4 @@ pnpm desktop:pack   # electron-builder --dir（本机平台）
 | Playwright 全量 E2E | — | TECH §14 可选；本里程碑用 `m4:internal` + 人工清单作冒烟等价，不引入浏览器套件 |
 | 引擎文档 | 链到既有 | 缺口与探测见 [engines/README.md](engines/README.md)，本里程碑不扩写 |
 | 三引擎各 10 次真机 turn | 人工 | 非自动化强制；见 INTERNAL-TEST #2 |
-| M5 同步指标 | 进行中 | Foundation：TECH §19 + protocol Account/Sync DTO + UI 登录/同步占位；真实云调用非本切片 |
+| M5 同步指标 | 进行中 | Account ✅；Sync Client：mock 元数据推拉 + 敏感项不上云单测；双设备真机验收见 M5-Secure-Accept |

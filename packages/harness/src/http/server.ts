@@ -13,6 +13,7 @@ import { createEventRoutes } from "./routes/events.js";
 import { createHealthRoutes } from "./routes/health.js";
 import { createMessageRoutes } from "./routes/messages.js";
 import { createSettingsRoutes } from "./routes/settings.js";
+import { createSyncRoutes } from "./routes/sync.js";
 import { createTurnRoutes } from "./routes/turns.js";
 
 export function createApp(ctx: AppContext): Hono {
@@ -49,6 +50,7 @@ export function createApp(ctx: AppContext): Hono {
   app.route("/", createApprovalRoutes(ctx));
   app.route("/", createSettingsRoutes(ctx));
   app.route("/", createAccountRoutes(ctx));
+  app.route("/", createSyncRoutes(ctx));
 
   mountStaticUi(app, ctx.config);
 

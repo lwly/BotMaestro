@@ -17,7 +17,7 @@ import type {
   SyncStatus,
   TeamMeta,
 } from "@botmaestro/protocol";
-import { RuntimeEventSchema, SyncPolicySchema } from "@botmaestro/protocol";
+import { RuntimeEventSchema } from "@botmaestro/protocol";
 
 export type {
   LoginRequest,
@@ -177,12 +177,11 @@ export async function fetchEnginesStatus(): Promise<ProbeResult[]> {
 /**
  * Sync 仍属 M5-Sync；账号 HTTP 已落地（TECH §19 / SERVER §6.4）。
  */
-export const SYNC_COMING_SOON = true;
+/** Sync Client 已挂载（M5-Sync）；保留常量供旧测试兼容。 */
+export const SYNC_COMING_SOON = false;
 
-/** @deprecated 使用 SYNC_COMING_SOON；账号已可用 */
+/** @deprecated 使用 SYNC_COMING_SOON */
 export const ACCOUNT_SYNC_COMING_SOON = SYNC_COMING_SOON;
-
-const PLACEHOLDER_POLICY: SyncPolicy = SyncPolicySchema.parse({});
 
 export async function fetchSessionStatus(): Promise<SessionStatus> {
   const res = await fetch(`${API}/account/session`);
@@ -226,19 +225,45 @@ export async function refreshAccount(body: RefreshRequest): Promise<Session> {
 }
 
 export async function fetchSyncStatus(): Promise<SyncStatus> {
-  return {
-    phase: "logged_out",
-    lastSyncedAt: null,
-    lastError: null,
-    policy: PLACEHOLDER_POLICY,
-    backend: { mode: "mock" },
-  };
+  const res = await fetch(`${API}/sync/status`);
+  if (!res.ok) throw new Error(await readError(res, "加载同步状态失败"));
+  return res.json() as Promise<SyncStatus>;
 }
 
 export async function patchSyncPolicy(
-  _patch: SyncPolicyPatch,
+  patch: SyncPolicyPatch,
 ): Promise<SyncStatus> {
-  throw new Error("云端同步即将推出");
+  const res = await fetch(`${API}/sync/policy`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(patch),
+  });
+  if (!res.ok) throw new Error(await readError(res, "更新同步策略失败"));
+  return res.json() as Promise<SyncStatus>;
+}
+
+export async function runSync(
+  direction: "push" | "pull" | "both" = "both",
+): Promise<{ accepted: true; phase: SyncStatus["phase"] }> {
+  const res = await fetch(`${API}/sync/run`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ direction }),
+  });
+  if (!res.ok) throw new Error(await readError(res, "触发同步失败"));
+  return res.json() as Promise<{ accepted: true; phase: SyncStatus["phase"] }>;
+}
+
+export async function deleteCloudData(
+  keepLocal = true,
+): Promise<{ deleted: true; keepLocal: boolean }> {
+  const res = await fetch(`${API}/sync/cloud-data/delete`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ keepLocal }),
+  });
+  if (!res.ok) throw new Error(await readError(res, "删除云端数据失败"));
+  return res.json() as Promise<{ deleted: true; keepLocal: boolean }>;
 }
 
 export type TranscriptLine =

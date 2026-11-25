@@ -78,7 +78,7 @@ const ZOD_TO_OPENAPI: Array<{ schema: ZodTypeAny; openApiName: string }> = [
   { schema: UserSettingsPatchSchema, openApiName: "UserSettingsPatch" },
   { schema: ApprovalRulesSchema, openApiName: "ApprovalRules" },
   { schema: ApiErrorBodySchema, openApiName: "ApiError" },
-  // M5 Account / Sync draft (schemas only; paths not yet on Harness)
+  // M5 Account / Sync (Harness mock routes mounted)
   { schema: LoginRequestSchema, openApiName: "LoginRequest" },
   { schema: RegisterRequestSchema, openApiName: "RegisterRequest" },
   { schema: SessionSchema, openApiName: "Session" },

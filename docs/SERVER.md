@@ -329,14 +329,14 @@ sequenceDiagram
 | | POST | `/account/logout` | 清除本机会话令牌 | ✅ |
 | | POST | `/account/refresh` | `RefreshRequest` → 新 `Session` | ✅ |
 | | GET | `/account/session` | `SessionStatus`；未登录 **200** + `authenticated: false`（对齐 DTO） | ✅ |
-| Sync | GET | `/sync/status` | `SyncStatus`：上次同步、暂停、错误 | ⏳ M5-Sync |
-| | GET/PATCH | `/sync/policy` | `SyncPolicy`：transcript 范围、暂停 | ⏳ |
-| | POST | `/sync/run` | 触发一次推拉（后台） | ⏳ |
-| | POST | `/sync/cloud-data/delete` | 删除云端副本（可保留本机） | ⏳ |
+| Sync | GET | `/sync/status` | `SyncStatus`：上次同步、暂停、错误 | ✅ mock Sync Client |
+| | GET/PATCH | `/sync/policy` | `SyncPolicy`：transcript 范围、暂停 | ✅ |
+| | POST | `/sync/run` | 触发一次推拉（后台，**不**阻塞发消息） | ✅ 202 |
+| | POST | `/sync/cloud-data/delete` | 删除云端副本（可保留本机） | ✅ |
 
-账号令牌：AES-GCM 加密落在 `account/session.enc`（**不**写入 `settings.json`）；`AccountService.getAccessToken()` 供后续 Sync Client 注入。未登录时频道/对话路径与 v1.0 一致。
+账号令牌：AES-GCM 加密落在 `account/session.enc`（**不**写入 `settings.json`）；`AccountService.getAccessToken()` 供 Sync Client 注入（remote 预留）。未登录时频道/对话路径与 v1.0 一致。
 
-实现落点：Harness 内 **AccountService**（已挂）+ **Sync Client**（M5-Sync）；云端可为 mock/local 或外部 BaaS（OQ-12）。**禁止**经 Sync 上传引擎密钥与审批审计。
+实现落点：Harness 内 **AccountService** + **SyncClient**（`services/sync/`）；默认 `sync.mode=mock`，云端目录 `BOTMAESTRO_SYNC_MOCK_DIR`（默认 `~/.botmaestro-sync-mock`，可跨 dataDir 共享）。冲突 **LWW**（实体 `updatedAt` / `revision`）。**禁止**经 Sync 上传引擎密钥、CLI 路径、`cwd`、审批审计（`sanitize` + 单测锁死）。
 
 **Hub 实现要点**：
 

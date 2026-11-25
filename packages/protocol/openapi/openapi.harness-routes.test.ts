@@ -38,6 +38,16 @@ const HARNESS_ROUTES = [
   { method: "get", path: "/settings" },
   { method: "patch", path: "/settings" },
   { method: "get", path: "/engines/status" },
+  { method: "post", path: "/account/register" },
+  { method: "post", path: "/account/login" },
+  { method: "post", path: "/account/logout" },
+  { method: "post", path: "/account/refresh" },
+  { method: "get", path: "/account/session" },
+  { method: "get", path: "/sync/status" },
+  { method: "get", path: "/sync/policy" },
+  { method: "patch", path: "/sync/policy" },
+  { method: "post", path: "/sync/run" },
+  { method: "post", path: "/sync/cloud-data/delete" },
 ] as const;
 
 function honoPathToOpenApi(path: string): string {

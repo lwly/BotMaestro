@@ -10,6 +10,11 @@ export const HARNESS_VERSION = "0.0.1";
 export interface HarnessConfig extends Settings {
   dataDir: string;
   uiDistDir: string;
+  /** OQ-12：mock = 本机共享目录；remote 预留 baseUrl。 */
+  syncMode: "mock" | "remote";
+  /** 多 dataDir 共用的 mock 云端根目录。 */
+  syncMockDir: string;
+  syncBaseUrl?: string;
 }
 
 const defaultDataDir = join(homedir(), ".botmaestro");
@@ -29,6 +34,16 @@ export function loadConfig(
     overrides.uiDistDir ??
     join(dirname(harnessPkgRoot), "ui", "dist");
 
+  const syncMode =
+    overrides.syncMode ??
+    (process.env.BOTMAESTRO_SYNC_MODE === "remote" ? "remote" : "mock");
+  const syncMockDir =
+    process.env.BOTMAESTRO_SYNC_MOCK_DIR ??
+    overrides.syncMockDir ??
+    join(homedir(), ".botmaestro-sync-mock");
+  const syncBaseUrl =
+    process.env.BOTMAESTRO_SYNC_BASE_URL ?? overrides.syncBaseUrl;
+
   return {
     host,
     port,
@@ -38,6 +53,9 @@ export function loadConfig(
     approvalTimeoutMs: 300_000,
     logLevel: (process.env.BOTMAESTRO_LOG_LEVEL as Settings["logLevel"]) ?? "info",
     serveUi: process.env.BOTMAESTRO_SERVE_UI !== "false",
+    syncMode,
+    syncMockDir,
+    syncBaseUrl,
     ...overrides,
   };
 }

@@ -13,6 +13,7 @@ import { ChannelService } from "./services/channel-service.js";
 import { TeamService } from "./services/team-service.js";
 import { ChatService } from "./services/chat-service.js";
 import { SettingsService } from "./services/settings-service.js";
+import { SyncClient } from "./services/sync/sync-client.js";
 
 export class AppContext {
   readonly registry: Registry;
@@ -26,6 +27,7 @@ export class AppContext {
   readonly chat: ChatService;
   readonly settings: SettingsService;
   readonly account: AccountService;
+  readonly sync: SyncClient;
   readonly channels: ChannelService;
   readonly bots: BotService;
   readonly teams: TeamService;
@@ -43,6 +45,7 @@ export class AppContext {
     chat: ChatService,
     settings: SettingsService,
     account: AccountService,
+    sync: SyncClient,
     channels: ChannelService,
     bots: BotService,
     teams: TeamService,
@@ -58,6 +61,7 @@ export class AppContext {
     this.chat = chat;
     this.settings = settings;
     this.account = account;
+    this.sync = sync;
     this.channels = channels;
     this.bots = bots;
     this.teams = teams;
@@ -91,6 +95,17 @@ export class AppContext {
     const chat = new ChatService(registry, transcripts, turns, orchestrator);
     const settings = new SettingsService(config, approvalRules);
     const account = await AccountService.create(config.dataDir);
+    const sync = await SyncClient.create(
+      {
+        dataDir: config.dataDir,
+        mode: config.syncMode,
+        mockDir: config.syncMockDir,
+        baseUrl: config.syncBaseUrl,
+      },
+      account,
+      registry,
+      transcripts,
+    );
     const channels = new ChannelService(registry, config.dataDir, transcripts);
     const bots = new BotService(registry, config.dataDir);
     const teams = new TeamService(registry, config.dataDir);
@@ -107,6 +122,7 @@ export class AppContext {
       chat,
       settings,
       account,
+      sync,
       channels,
       bots,
       teams,

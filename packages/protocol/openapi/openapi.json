@@ -3,7 +3,7 @@
   "info": {
     "title": "BotMaestro Harness API",
     "version": "0.0.1",
-    "description": "Harness HTTP 契约（M1+）与 `packages/protocol` Zod DTO 对齐。权威路由表见 docs/SERVER.md §6.1；Account 已挂载（mock），Sync schemas 见 components（路径见 SERVER.md §6.4）。SSE 信封见 TECH.md §6.1。"
+    "description": "Harness HTTP 契约（M1+）与 `packages/protocol` Zod DTO 对齐。权威路由表见 docs/SERVER.md §6.1；Account + Sync Client 已挂载（mock）。SSE 信封见 TECH.md §6.1。"
   },
   "servers": [{ "url": "http://127.0.0.1:8799" }],
   "tags": [
@@ -17,7 +17,9 @@
     { "name": "Turns" },
     { "name": "Approvals" },
     { "name": "Settings" },
-    { "name": "Engines" }
+    { "name": "Engines" },
+    { "name": "Account" },
+    { "name": "Sync" }
   ],
   "paths": {
     "/openapi.json": {
@@ -651,6 +653,220 @@
             }
           },
           "400": { "$ref": "#/components/responses/ValidationError" }
+        }
+      }
+    },
+    "/account/register": {
+      "post": {
+        "tags": ["Account"],
+        "operationId": "registerAccount",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/RegisterRequest" }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Session" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/ValidationError" }
+        }
+      }
+    },
+    "/account/login": {
+      "post": {
+        "tags": ["Account"],
+        "operationId": "loginAccount",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/LoginRequest" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Session" }
+              }
+            }
+          },
+          "401": {
+            "description": "邮箱或密码错误",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ApiError" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/account/logout": {
+      "post": {
+        "tags": ["Account"],
+        "operationId": "logoutAccount",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Ok" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/account/refresh": {
+      "post": {
+        "tags": ["Account"],
+        "operationId": "refreshAccount",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/RefreshRequest" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Session" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/account/session": {
+      "get": {
+        "tags": ["Account"],
+        "operationId": "getAccountSession",
+        "summary": "未登录返回 200 + authenticated:false",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/SessionStatus" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/sync/status": {
+      "get": {
+        "tags": ["Sync"],
+        "operationId": "getSyncStatus",
+        "summary": "同步状态（未登录 phase=logged_out）",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/SyncStatus" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/sync/policy": {
+      "get": {
+        "tags": ["Sync"],
+        "operationId": "getSyncPolicy",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/SyncPolicy" }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": ["Sync"],
+        "operationId": "patchSyncPolicy",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/SyncPolicyPatch" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/SyncStatus" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/sync/run": {
+      "post": {
+        "tags": ["Sync"],
+        "operationId": "runSync",
+        "summary": "触发一次推拉（后台，202 Accepted）",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/SyncRunRequest" }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/SyncRunResponse" }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ApiError" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/sync/cloud-data/delete": {
+      "post": {
+        "tags": ["Sync"],
+        "operationId": "deleteCloudData",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/DeleteCloudDataRequest" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/DeleteCloudDataResponse" }
+              }
+            }
+          }
         }
       }
     },

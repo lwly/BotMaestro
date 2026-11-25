@@ -2,11 +2,14 @@ import { useEffect, useState } from "react";
 import type { SessionStatus, SyncStatus } from "../api.js";
 import {
   SYNC_COMING_SOON,
+  deleteCloudData,
   fetchSessionStatus,
   fetchSyncStatus,
   loginAccount,
   logoutAccount,
+  patchSyncPolicy,
   registerAccount,
+  runSync,
 } from "../api.js";
 import { useDialogEscape } from "../hooks/useDialogEscape.js";
 import {
@@ -34,6 +37,9 @@ export function SettingsModal({ open, onClose }: Props) {
   const [accountBusy, setAccountBusy] = useState(false);
   const [accountError, setAccountError] = useState<string | null>(null);
   const [accountMessage, setAccountMessage] = useState<string | null>(null);
+  const [syncBusy, setSyncBusy] = useState(false);
+  const [syncError, setSyncError] = useState<string | null>(null);
+  const [syncMessage, setSyncMessage] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -46,6 +52,9 @@ export function SettingsModal({ open, onClose }: Props) {
     setAccountError(null);
     setAccountMessage(null);
     setAccountBusy(false);
+    setSyncError(null);
+    setSyncMessage(null);
+    setSyncBusy(false);
     void loadEngineSecretsStatus()
       .then(({ engineSecrets, desktopKeychain }) => {
         setConfigured(Boolean(engineSecrets.cursor));
@@ -98,11 +107,17 @@ export function SettingsModal({ open, onClose }: Props) {
       setAccountBusy(false);
     };
 
+    const refreshSync = () =>
+      fetchSyncStatus()
+        .then(setSync)
+        .catch(() => setSync(null));
+
     if (action === "logout") {
       void logoutAccount()
         .then(() =>
           done({ authenticated: false, session: null }, "已退出登录"),
         )
+        .then(() => refreshSync())
         .catch(fail);
       return;
     }
@@ -116,6 +131,7 @@ export function SettingsModal({ open, onClose }: Props) {
             `已登录：${s.email}`,
           ),
         )
+        .then(() => refreshSync())
         .catch(fail);
       return;
     }
@@ -127,7 +143,31 @@ export function SettingsModal({ open, onClose }: Props) {
           `注册成功并已登录：${s.email}`,
         ),
       )
+      .then(() => refreshSync())
       .catch(fail);
+  };
+
+  const syncEnabled = loggedIn && !SYNC_COMING_SOON;
+  const policy = sync?.policy;
+
+  const applySyncPolicy = (patch: {
+    paused?: boolean;
+    transcript?: "off" | "selected" | "all";
+    clientEncryptTranscript?: boolean;
+  }): void => {
+    if (!syncEnabled || syncBusy) return;
+    setSyncBusy(true);
+    setSyncError(null);
+    setSyncMessage(null);
+    void patchSyncPolicy(patch)
+      .then((next) => {
+        setSync(next);
+        setSyncMessage("同步策略已更新");
+      })
+      .catch((err: unknown) => {
+        setSyncError(err instanceof Error ? err.message : "更新同步策略失败");
+      })
+      .finally(() => setSyncBusy(false));
   };
 
   return (
@@ -229,34 +269,109 @@ export function SettingsModal({ open, onClose }: Props) {
             {sync?.lastSyncedAt
               ? ` · 上次 ${sync.lastSyncedAt}`
               : " · 尚未同步"}
-            。默认不同步 transcript；客户端加密默认关闭。
+            。默认同步频道 / Bot / 小队元数据；transcript 默认关闭。
+            {!loggedIn ? " 登录后可推拉。" : ""}
           </p>
-          <div className="form-grid settings-placeholder">
+          {sync?.lastError && (
+            <p className="form-error">上次错误：{sync.lastError}</p>
+          )}
+          {syncMessage && <p className="form-ok">{syncMessage}</p>}
+          {syncError && <p className="form-error">{syncError}</p>}
+          <div className="form-grid">
             <label className="check-row">
-              <input type="checkbox" disabled checked={false} readOnly />
+              <input
+                type="checkbox"
+                disabled={!syncEnabled || syncBusy}
+                checked={Boolean(policy?.paused)}
+                onChange={(e) =>
+                  applySyncPolicy({ paused: e.target.checked })
+                }
+              />
               暂停同步
             </label>
             <label>
               Transcript
-              <select disabled aria-disabled="true" defaultValue="off">
+              <select
+                disabled={!syncEnabled || syncBusy}
+                value={policy?.transcript ?? "off"}
+                onChange={(e) =>
+                  applySyncPolicy({
+                    transcript: e.target.value as "off" | "selected" | "all",
+                  })
+                }
+              >
                 <option value="off">关闭</option>
                 <option value="selected">选定会话</option>
                 <option value="all">全部</option>
               </select>
             </label>
             <label className="check-row">
-              <input type="checkbox" disabled checked={false} readOnly />
+              <input
+                type="checkbox"
+                disabled={!syncEnabled || syncBusy}
+                checked={Boolean(policy?.clientEncryptTranscript)}
+                onChange={(e) =>
+                  applySyncPolicy({
+                    clientEncryptTranscript: e.target.checked,
+                  })
+                }
+              />
               Transcript 客户端加密后上传
             </label>
             <div className="modal-actions">
-              <button type="button" disabled title="云端同步即将推出">
-                立即同步
+              <button
+                type="button"
+                disabled={!syncEnabled || syncBusy || Boolean(policy?.paused)}
+                onClick={() => {
+                  if (!syncEnabled || syncBusy) return;
+                  setSyncBusy(true);
+                  setSyncError(null);
+                  setSyncMessage(null);
+                  void runSync("both")
+                    .then(() => fetchSyncStatus())
+                    .then((next) => {
+                      setSync(next);
+                      setSyncMessage("已触发同步");
+                    })
+                    .catch((err: unknown) => {
+                      setSyncError(
+                        err instanceof Error ? err.message : "同步失败",
+                      );
+                    })
+                    .finally(() => setSyncBusy(false));
+                }}
+              >
+                {syncBusy ? "处理中…" : "立即同步"}
               </button>
               <button
                 type="button"
                 className="secondary"
-                disabled
-                title="云端同步即将推出"
+                disabled={!syncEnabled || syncBusy}
+                onClick={() => {
+                  if (!syncEnabled || syncBusy) return;
+                  if (
+                    !window.confirm(
+                      "确定删除云端同步副本？本机数据默认保留。",
+                    )
+                  ) {
+                    return;
+                  }
+                  setSyncBusy(true);
+                  setSyncError(null);
+                  setSyncMessage(null);
+                  void deleteCloudData(true)
+                    .then(() => {
+                      setSyncMessage("云端数据已删除（本机保留）");
+                      return fetchSyncStatus();
+                    })
+                    .then(setSync)
+                    .catch((err: unknown) => {
+                      setSyncError(
+                        err instanceof Error ? err.message : "删除失败",
+                      );
+                    })
+                    .finally(() => setSyncBusy(false));
+                }}
               >
                 删除云端数据
               </button>

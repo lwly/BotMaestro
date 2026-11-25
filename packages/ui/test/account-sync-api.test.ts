@@ -7,6 +7,7 @@ import {
   logoutAccount,
   patchSyncPolicy,
   registerAccount,
+  runSync,
 } from "../src/api.js";
 
 afterEach(() => {
@@ -15,8 +16,8 @@ afterEach(() => {
 });
 
 describe("account/sync API client", () => {
-  it("keeps sync as coming-soon; account calls HTTP", async () => {
-    expect(SYNC_COMING_SOON).toBe(true);
+  it("account + sync call HTTP (sync no longer stubbed)", async () => {
+    expect(SYNC_COMING_SOON).toBe(false);
 
     vi.stubGlobal(
       "fetch",
@@ -28,22 +29,36 @@ describe("account/sync API client", () => {
             { status: 200, headers: { "content-type": "application/json" } },
           );
         }
+        if (url.endsWith("/sync/status")) {
+          return new Response(
+            JSON.stringify({
+              phase: "logged_out",
+              lastSyncedAt: null,
+              lastError: null,
+              policy: {
+                paused: false,
+                syncWorkspaceMeta: true,
+                transcript: "off",
+                clientEncryptTranscript: false,
+              },
+              backend: { mode: "mock" },
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          );
+        }
         throw new Error(`unexpected fetch: ${url}`);
       }),
     );
 
     const session = await fetchSessionStatus();
     expect(session).toEqual({ authenticated: false, session: null });
-  });
 
-  it("returns logged_out sync status with default policy", async () => {
     const status = await fetchSyncStatus();
     expect(status.phase).toBe("logged_out");
     expect(status.policy.transcript).toBe("off");
-    expect(status.policy.clientEncryptTranscript).toBe(false);
   });
 
-  it("login / register / logout hit account routes; sync patch still stubbed", async () => {
+  it("login / register / logout / sync policy hit harness routes", async () => {
     const fetchMock = vi.fn(async (input: RequestInfo, init?: RequestInit) => {
       const url = String(input);
       if (url.endsWith("/account/login") && init?.method === "POST") {
@@ -73,6 +88,29 @@ describe("account/sync API client", () => {
       if (url.endsWith("/account/logout") && init?.method === "POST") {
         return new Response(JSON.stringify({ ok: true }), { status: 200 });
       }
+      if (url.endsWith("/sync/policy") && init?.method === "PATCH") {
+        return new Response(
+          JSON.stringify({
+            phase: "paused",
+            lastSyncedAt: null,
+            lastError: null,
+            policy: {
+              paused: true,
+              syncWorkspaceMeta: true,
+              transcript: "off",
+              clientEncryptTranscript: false,
+            },
+            backend: { mode: "mock" },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      if (url.endsWith("/sync/run") && init?.method === "POST") {
+        return new Response(
+          JSON.stringify({ accepted: true, phase: "syncing" }),
+          { status: 202, headers: { "content-type": "application/json" } },
+        );
+      }
       throw new Error(`unexpected fetch: ${url}`);
     });
     vi.stubGlobal("fetch", fetchMock);
@@ -91,9 +129,11 @@ describe("account/sync API client", () => {
 
     await logoutAccount();
 
-    await expect(patchSyncPolicy({ paused: true })).rejects.toThrow(
-      /即将推出/,
-    );
+    const patched = await patchSyncPolicy({ paused: true });
+    expect(patched.phase).toBe("paused");
+
+    const run = await runSync("both");
+    expect(run.accepted).toBe(true);
   });
 
   it("surfaces Chinese error from harness", async () => {

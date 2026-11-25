@@ -9,4 +9,5 @@ export async function ensureDataLayout(dataDir: string): Promise<void> {
   await mkdir(join(dataDir, "logs"), { recursive: true });
   await mkdir(join(dataDir, "approvals"), { recursive: true });
   await mkdir(join(dataDir, "account"), { recursive: true });
+  await mkdir(join(dataDir, "sync"), { recursive: true });
 }
