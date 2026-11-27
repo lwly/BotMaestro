@@ -1000,6 +1000,22 @@ button.small {
   align-items: flex-start;
 }
 
+/* 标题行：h1 与上下文折叠开关同行 */
+.top-title-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.ctx-toggle {
+  font-size: 0.7rem;
+  opacity: 0.6;
+}
+
+.ctx-toggle:hover {
+  opacity: 1;
+}
+
 .top-actions {
   display: flex;
   align-items: center;

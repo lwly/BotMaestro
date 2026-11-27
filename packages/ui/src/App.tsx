@@ -72,7 +72,12 @@ export function App() {
     right: number;
   } | null>(null);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [detailCollapsed, setDetailCollapsed] = useState(false);
+  // 右侧详情面板默认收起（可用顶栏 ◧/◨ 展开）
+  const [detailCollapsed, setDetailCollapsed] = useState(true);
+  // 顶部上下文条（项目/对象/会话/目录 + 共享提示词）默认收起；localStorage 记忆用户选择
+  const [ctxCollapsed, setCtxCollapsed] = useState(
+    () => window.localStorage.getItem("botmaestro.ctxCollapsed") !== "0",
+  );
   const [sidebarWidth, setSidebarWidth] = useState(264);
   const [detailWidth, setDetailWidth] = useState(256);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -606,8 +611,30 @@ export function App() {
       <div className="main shell">
         <header className="top">
           <div className="top-main">
-            <h1>{activeSession?.name ?? activeProject?.name ?? "BotMaestro"}</h1>
-            <div className="ctx-meta">
+            <div className="top-title-row">
+              <h1>
+                {activeSession?.name ?? activeProject?.name ?? "BotMaestro"}
+              </h1>
+              <button
+                type="button"
+                className="icon-btn ctx-toggle"
+                title={ctxCollapsed ? "展开上下文信息" : "收起上下文信息"}
+                aria-label={ctxCollapsed ? "展开上下文信息" : "收起上下文信息"}
+                onClick={() =>
+                  setCtxCollapsed((v) => {
+                    window.localStorage.setItem(
+                      "botmaestro.ctxCollapsed",
+                      v ? "0" : "1",
+                    );
+                    return !v;
+                  })
+                }
+              >
+                {ctxCollapsed ? "▾" : "▴"}
+              </button>
+            </div>
+            {!ctxCollapsed && (
+              <div className="ctx-meta">
               <span className="ctx-item">
                 <span className="ctx-key">项目</span>
                 <span className="ctx-val">{activeProject?.name ?? "—"}</span>
@@ -637,7 +664,8 @@ export function App() {
                   </code>
                 </span>
               )}
-            </div>
+              </div>
+            )}
             {titleBot && (
               <span
                 className={`pill engine-${titleBot.engine}${engineUnavailable ? " unavailable" : ""}`}
@@ -702,9 +730,9 @@ export function App() {
           </div>
         )}
 
-        {activeProject && (
+        {activeProject && (!ctxCollapsed || engineUnavailable) && (
           <div className="detail-strip">
-            {activeProject.sharedPrompt && (
+            {!ctxCollapsed && activeProject.sharedPrompt && (
               <span className="prompt" title={activeProject.sharedPrompt}>
                 {activeProject.sharedPrompt}
               </span>
