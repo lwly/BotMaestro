@@ -461,6 +461,7 @@ const ENGINE_LABEL: Record<string, string> = {
   cursor: "Cursor Agent",
   codex: "Codex",
   codebuddy: "CodeBuddy",
+  deepseek: "DeepSeek",
 };
 
 export function engineLabel(engine: string): string {

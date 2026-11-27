@@ -13,6 +13,7 @@
     "@botmaestro/driver-codebuddy": "workspace:*",
     "@botmaestro/driver-codex": "workspace:*",
     "@botmaestro/driver-cursor": "workspace:*",
+    "@botmaestro/driver-deepseek": "workspace:*",
     "@botmaestro/harness": "workspace:*",
     "@botmaestro/protocol": "workspace:*"
   },

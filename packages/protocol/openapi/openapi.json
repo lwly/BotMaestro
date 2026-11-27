@@ -1012,7 +1012,7 @@
         "properties": {
           "engine": {
             "type": "string",
-            "enum": ["cursor", "codex", "codebuddy"]
+            "enum": ["cursor", "codex", "codebuddy", "deepseek"]
           },
           "installed": { "type": "boolean" },
           "version": { "type": ["string", "null"] },
@@ -1146,7 +1146,7 @@
           "name": { "type": "string", "minLength": 1 },
           "engine": {
             "type": "string",
-            "enum": ["cursor", "codex", "codebuddy"]
+            "enum": ["cursor", "codex", "codebuddy", "deepseek"]
           },
           "model": { "type": "string" },
           "prompt": { "type": "string" },
@@ -1160,7 +1160,7 @@
           "name": { "type": "string", "minLength": 1 },
           "engine": {
             "type": "string",
-            "enum": ["cursor", "codex", "codebuddy"]
+            "enum": ["cursor", "codex", "codebuddy", "deepseek"]
           },
           "model": { "type": "string" },
           "prompt": { "type": "string" },
@@ -1354,7 +1354,8 @@
             "properties": {
               "cursor": { "type": ["string", "null"] },
               "codex": { "type": ["string", "null"] },
-              "codebuddy": { "type": ["string", "null"] }
+              "codebuddy": { "type": ["string", "null"] },
+              "deepseek": { "type": ["string", "null"] }
             }
           },
           "maxGlobalActiveTurns": { "type": "integer", "minimum": 1 },
@@ -1368,13 +1369,15 @@
       "EngineApiKeys": {
         "type": "object",
         "properties": {
-          "cursor": { "type": ["string", "null"] }
+          "cursor": { "type": ["string", "null"] },
+          "deepseek": { "type": ["string", "null"] }
         }
       },
       "EngineSecretsStatus": {
         "type": "object",
         "properties": {
-          "cursor": { "type": "boolean" }
+          "cursor": { "type": "boolean" },
+          "deepseek": { "type": "boolean" }
         }
       },
       "EffectiveSettings": {
@@ -1405,7 +1408,8 @@
             "properties": {
               "cursor": { "type": ["string", "null"] },
               "codex": { "type": ["string", "null"] },
-              "codebuddy": { "type": ["string", "null"] }
+              "codebuddy": { "type": ["string", "null"] },
+              "deepseek": { "type": ["string", "null"] }
             }
           },
           "maxGlobalActiveTurns": { "type": "integer", "minimum": 1 },

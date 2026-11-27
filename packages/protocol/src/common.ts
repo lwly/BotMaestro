@@ -2,7 +2,12 @@ import { z } from "zod";
 
 export const ProtocolVersion = 1 as const;
 
-export const EngineIdSchema = z.enum(["cursor", "codex", "codebuddy"]);
+export const EngineIdSchema = z.enum([
+  "cursor",
+  "codex",
+  "codebuddy",
+  "deepseek",
+]);
 export type EngineId = z.infer<typeof EngineIdSchema>;
 
 export const ImageAttachmentSchema = z.object({

@@ -15,7 +15,7 @@ import { useDialogEscape } from "../hooks/useDialogEscape.js";
 import {
   isDesktopShell,
   loadEngineSecretsStatus,
-  saveCursorApiKey,
+  saveEngineApiKey,
 } from "../util/engine-secrets.js";
 
 type Props = {
@@ -43,7 +43,11 @@ function formatSyncTime(iso: string): string {
 
 export function SettingsModal({ open, onClose }: Props) {
   const [cursorKey, setCursorKey] = useState("");
+  const [deepseekKey, setDeepseekKey] = useState("");
+  const [cursorDirty, setCursorDirty] = useState(false);
+  const [deepseekDirty, setDeepseekDirty] = useState(false);
   const [configured, setConfigured] = useState(false);
+  const [configuredDeepseek, setConfiguredDeepseek] = useState(false);
   const [keychain, setKeychain] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -62,6 +66,9 @@ export function SettingsModal({ open, onClose }: Props) {
   useEffect(() => {
     if (!open) return;
     setCursorKey("");
+    setDeepseekKey("");
+    setCursorDirty(false);
+    setDeepseekDirty(false);
     setMessage(null);
     setError(null);
     setBusy(false);
@@ -76,6 +83,7 @@ export function SettingsModal({ open, onClose }: Props) {
     void loadEngineSecretsStatus()
       .then(({ engineSecrets, desktopKeychain }) => {
         setConfigured(Boolean(engineSecrets.cursor));
+        setConfiguredDeepseek(Boolean(engineSecrets.deepseek));
         setKeychain(desktopKeychain);
       })
       .catch((err: unknown) => {
@@ -425,19 +433,37 @@ export function SettingsModal({ open, onClose }: Props) {
               setBusy(true);
               setError(null);
               setMessage(null);
-              void saveCursorApiKey(cursorKey)
-                .then((result) => {
-                  const kept = Boolean(cursorKey.trim());
-                  setConfigured(kept);
-                  setCursorKey("");
+              const savedCursor = cursorDirty
+                ? saveEngineApiKey("cursor", cursorKey).then((result) => {
+                    const kept = Boolean(cursorKey.trim());
+                    setConfigured(kept);
+                    setCursorKey("");
+                    return { kept, result };
+                  })
+                : Promise.resolve(null);
+              const savedDeepseek = deepseekDirty
+                ? saveEngineApiKey("deepseek", deepseekKey).then((result) => {
+                    const kept = Boolean(deepseekKey.trim());
+                    setConfiguredDeepseek(kept);
+                    setDeepseekKey("");
+                    return { kept, result };
+                  })
+                : Promise.resolve(null);
+              void Promise.all([savedCursor, savedDeepseek])
+                .then(([c, d]) => {
+                  const keychainNow =
+                    c?.result.available || d?.result.available || keychain;
+                  setKeychain(keychainNow);
+                  const noneKept = !(c?.kept || d?.kept);
                   setMessage(
-                    !kept
-                      ? "已清除密钥。"
-                      : result.mode === "keychain"
+                    noneKept
+                      ? "未填写新密钥。"
+                      : keychainNow
                         ? "已保存到系统钥匙串，并注入当前 Harness。"
                         : "已注入当前 Harness 会话（未落盘）。",
                   );
-                  setKeychain(result.available);
+                  setCursorDirty(false);
+                  setDeepseekDirty(false);
                   setBusy(false);
                 })
                 .catch((err: unknown) => {
@@ -453,12 +479,35 @@ export function SettingsModal({ open, onClose }: Props) {
                 autoComplete="off"
                 placeholder={configured ? "已配置（留空并保存可清除）" : "可选"}
                 value={cursorKey}
-                onChange={(e) => setCursorKey(e.target.value)}
+                onChange={(e) => {
+                  setCursorKey(e.target.value);
+                  setCursorDirty(true);
+                }}
+              />
+            </label>
+            <label className="field">
+              <span className="field-label">DeepSeek API Key</span>
+              <input
+                type="password"
+                autoComplete="off"
+                placeholder={
+                  configuredDeepseek ? "已配置（留空并保存可清除）" : "可选"
+                }
+                value={deepseekKey}
+                onChange={(e) => {
+                  setDeepseekKey(e.target.value);
+                  setDeepseekDirty(true);
+                }}
               />
             </label>
             <p className="form-hint">{storageHint}</p>
             {configured && (
               <p className="form-hint">状态：Cursor 密钥已配置（不回显明文）。</p>
+            )}
+            {configuredDeepseek && (
+              <p className="form-hint">
+                状态：DeepSeek 密钥已配置（不回显明文）。
+              </p>
             )}
             {message && <p className="form-ok">{message}</p>}
             {error && <p className="form-error">{error}</p>}

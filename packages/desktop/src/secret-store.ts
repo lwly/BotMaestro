@@ -8,6 +8,7 @@ import { dirname } from "node:path";
 /** Allowlisted secret ids → process env vars injected into Harness. */
 export const ENGINE_SECRET_ENV = {
   cursor: "CURSOR_API_KEY",
+  deepseek: "DEEPSEEK_API_KEY",
 } as const;
 
 export type EngineSecretId = keyof typeof ENGINE_SECRET_ENV;

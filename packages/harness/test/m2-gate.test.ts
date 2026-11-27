@@ -166,7 +166,7 @@ describe("M2 gate (PRD §10 / TECH §15)", () => {
       lastMigration: unknown;
     };
     expect(body.ok).toBe(true);
-    expect(body.engines.length).toBe(3);
+    expect(body.engines.length).toBe(4);
     // 新安装无迁移
     expect(body.lastMigration).toBeNull();
   });

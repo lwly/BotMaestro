@@ -9,6 +9,7 @@ export const UserSettingsSchema = z.object({
       cursor: z.string().nullable().optional(),
       codex: z.string().nullable().optional(),
       codebuddy: z.string().nullable().optional(),
+      deepseek: z.string().nullable().optional(),
     })
     .optional(),
   maxGlobalActiveTurns: z.number().int().positive().optional(),
@@ -20,12 +21,14 @@ export type UserSettings = z.infer<typeof UserSettingsSchema>;
 /** 引擎 API Key：仅会话内 / 桌面钥匙串；禁止写入 settings.json。 */
 export const EngineApiKeysSchema = z.object({
   cursor: z.string().nullable().optional(),
+  deepseek: z.string().nullable().optional(),
 });
 export type EngineApiKeys = z.infer<typeof EngineApiKeysSchema>;
 
 /** GET /settings 仅返回是否已配置，永不回传明文。 */
 export const EngineSecretsStatusSchema = z.object({
   cursor: z.boolean().optional(),
+  deepseek: z.boolean().optional(),
 });
 export type EngineSecretsStatus = z.infer<typeof EngineSecretsStatusSchema>;
 

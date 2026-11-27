@@ -3,8 +3,8 @@ import type { EngineSecretsStatus } from "@botmaestro/protocol";
 export type DesktopSecretsApi = {
   isAvailable: () => Promise<boolean>;
   status: () => Promise<EngineSecretsStatus & { cursor: boolean }>;
-  set: (id: "cursor", value: string) => Promise<void>;
-  clear: (id: "cursor") => Promise<void>;
+  set: (id: "cursor" | "deepseek", value: string) => Promise<void>;
+  clear: (id: "cursor" | "deepseek") => Promise<void>;
 };
 
 export type BotmaestroDesktopBridge = {

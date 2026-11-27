@@ -13,6 +13,8 @@ export interface TurnContext {
   botId: string;
   teamId?: string;
   role?: "captain" | "member";
+  /** Bot 配置的模型 id；驱动可自行回退到引擎默认模型。 */
+  model?: string;
   system: string;
   userMessage: string;
   cwd: string;

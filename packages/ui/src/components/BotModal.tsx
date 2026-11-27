@@ -9,7 +9,7 @@ import {
   findEngineProbe,
 } from "../util/engines.js";
 
-const ENGINES: EngineId[] = ["cursor", "codex", "codebuddy"];
+const ENGINES: EngineId[] = ["cursor", "codex", "codebuddy", "deepseek"];
 
 type Props = {
   open: boolean;

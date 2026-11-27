@@ -1,10 +1,16 @@
 import { createCodeBuddyDriver } from "@botmaestro/driver-codebuddy";
 import { createCodexDriver } from "@botmaestro/driver-codex";
 import { createCursorDriver } from "@botmaestro/driver-cursor";
+import { createDeepSeekDriver } from "@botmaestro/driver-deepseek";
 import type { EngineDriver } from "@botmaestro/driver-core";
 import type { EngineId, ModelCatalog, ProbeResult } from "@botmaestro/protocol";
 
-const ENGINE_ORDER: EngineId[] = ["cursor", "codex", "codebuddy"];
+const ENGINE_ORDER: EngineId[] = [
+  "cursor",
+  "codex",
+  "codebuddy",
+  "deepseek",
+];
 
 export class DriverHost {
   private readonly drivers: Map<EngineId, EngineDriver>;
@@ -17,6 +23,7 @@ export class DriverHost {
       ["cursor", createCursorDriver()],
       ["codex", createCodexDriver()],
       ["codebuddy", createCodeBuddyDriver()],
+      ["deepseek", createDeepSeekDriver()],
     ]);
     this.probes = ENGINE_ORDER.map((engine) => ({
       engine,
