@@ -13,6 +13,15 @@ export const ProbeResultSchema = z.object({
 });
 export type ProbeResult = z.infer<typeof ProbeResultSchema>;
 
+/** 引擎可用模型目录；models 为 null 表示引擎无法提供列表（UI 退回手输）。 */
+export const ModelCatalogSchema = z.object({
+  engine: EngineIdSchema,
+  supported: z.boolean(),
+  models: z.array(z.string()).nullable(),
+  detail: z.string().optional(),
+});
+export type ModelCatalog = z.infer<typeof ModelCatalogSchema>;
+
 export const HealthResponseSchema = z.object({
   ok: z.boolean(),
   version: z.string(),
@@ -23,7 +32,7 @@ export type HealthResponse = z.infer<typeof HealthResponseSchema>;
 
 export const SendMessageRequestSchema = z.object({
   text: z.string().min(1).max(1_048_576),
-  images: z.array(ImageAttachmentSchema).optional(),
+  images: z.array(ImageAttachmentSchema).max(6).optional(),
 });
 export type SendMessageRequest = z.infer<typeof SendMessageRequestSchema>;
 
@@ -97,4 +106,6 @@ export const TranscriptMessageLineSchema = z.object({
   role: z.enum(["user", "assistant", "system"]),
   text: z.string(),
   ts: z.string(),
+  /** 用户消息可携带图片附件（base64），回放时用于渲染。 */
+  images: z.array(ImageAttachmentSchema).max(6).optional(),
 });

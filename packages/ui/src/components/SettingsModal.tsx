@@ -23,6 +23,14 @@ type Props = {
   onClose: () => void;
 };
 
+const SYNC_PHASE_LABEL: Record<string, string> = {
+  idle: "空闲",
+  syncing: "同步中",
+  error: "出错",
+  paused: "已暂停",
+  logged_out: "未登录",
+};
+
 function formatSyncTime(iso: string): string {
   const t = Date.parse(iso);
   if (!Number.isFinite(t)) return iso;
@@ -188,7 +196,7 @@ export function SettingsModal({ open, onClose }: Props) {
         aria-label="关闭"
         onClick={onClose}
       />
-      <div className="modal-panel">
+      <div className="modal-panel settings-panel">
         <header className="modal-header">
           <h2>设置</h2>
           <button type="button" className="icon-btn" onClick={onClose}>
@@ -222,8 +230,8 @@ export function SettingsModal({ open, onClose }: Props) {
             </div>
           ) : (
             <div className="form-grid">
-              <label>
-                邮箱
+              <label className="field">
+                <span className="field-label">邮箱</span>
                 <input
                   type="email"
                   autoComplete="username"
@@ -233,8 +241,8 @@ export function SettingsModal({ open, onClose }: Props) {
                   disabled={accountBusy}
                 />
               </label>
-              <label>
-                密码
+              <label className="field">
+                <span className="field-label">密码</span>
                 <input
                   type="password"
                   autoComplete="current-password"
@@ -274,13 +282,23 @@ export function SettingsModal({ open, onClose }: Props) {
               <span className="coming-soon-badge">即将推出</span>
             )}
           </div>
+          <p className="form-hint sync-meta">
+            <span
+              className={`status ${
+                syncPhase === "error" ? "bad" : loggedIn ? "ok" : ""
+              }`}
+            >
+              {SYNC_PHASE_LABEL[syncPhase] ?? syncPhase}
+            </span>
+            <span>
+              {sync?.lastSyncedAt
+                ? `上次同步 ${formatSyncTime(sync.lastSyncedAt)}`
+                : "尚未同步"}
+            </span>
+            {!loggedIn && <span>登录后可推拉</span>}
+          </p>
           <p className="form-hint">
-            状态：{syncPhase}
-            {sync?.lastSyncedAt
-              ? ` · 上次同步 ${formatSyncTime(sync.lastSyncedAt)}`
-              : " · 尚未同步"}
-            。默认同步频道 / Bot / 小队元数据；transcript 默认关闭。
-            {!loggedIn ? " 登录后可推拉。" : ""}
+            默认同步频道 / Bot / 小队元数据；transcript 默认关闭。
           </p>
           {sync?.lastError && (
             <p className="form-error">上次错误：{sync.lastError}</p>
@@ -299,8 +317,8 @@ export function SettingsModal({ open, onClose }: Props) {
               />
               暂停同步
             </label>
-            <label>
-              Transcript
+            <label className="field">
+              <span className="field-label">Transcript 上传范围</span>
               <select
                 disabled={!syncEnabled || syncBusy}
                 value={policy?.transcript ?? "off"}
@@ -428,8 +446,8 @@ export function SettingsModal({ open, onClose }: Props) {
                 });
             }}
           >
-            <label>
-              Cursor API Key
+            <label className="field">
+              <span className="field-label">Cursor API Key</span>
               <input
                 type="password"
                 autoComplete="off"

@@ -1,5 +1,5 @@
-import { mkdir, unlink } from "node:fs/promises";
-import type { BotMeta, Channel, TeamMeta } from "@botmaestro/protocol";
+import { mkdir, rm } from "node:fs/promises";
+import type { BotMeta, BotPatch, Channel, TeamMeta } from "@botmaestro/protocol";
 import { dataPath, readJsonFile, writeJsonAtomic } from "../persistence/json-store.js";
 import { AppError } from "../http/middleware/error-handler.js";
 
@@ -181,10 +181,19 @@ export class Registry {
   async patchBot(
     dataDir: string,
     botId: string,
-    patch: Partial<Omit<BotMeta, "id">>,
+    patch: BotPatch,
   ): Promise<BotMeta> {
     const bot = this.requireBot(botId);
-    const next: BotMeta = { ...bot, ...patch, id: botId };
+    // null 表示显式清除该字段；undefined 表示不修改。落盘的 BotMeta 不含 null。
+    const next: BotMeta = { ...bot };
+    for (const [key, value] of Object.entries(patch)) {
+      if (value === null || value === undefined) {
+        delete next[key as keyof BotMeta];
+      } else {
+        (next as Record<string, unknown>)[key] = value;
+      }
+    }
+    next.id = botId;
     await this.saveBot(dataDir, next);
     return next;
   }
@@ -193,27 +202,26 @@ export class Registry {
     this.requireBot(botId);
     const teamRef = this.botReferencedByTeam(botId);
     if (teamRef) {
+      const botName = this.bots.get(botId)?.name ?? botId;
+      const teamName = this.teams.get(teamRef)?.name ?? teamRef;
       throw new AppError(
         "REFERENCED",
-        `Bot ${botId} 被小队 ${teamRef} 引用`,
+        `Bot「${botName}」被小队「${teamName}」引用，无法删除。请先编辑该小队移除此 Bot（或更换队长）`,
         409,
       );
     }
+    // 校验全部通过后再级联移出频道并删除，保证要么全成功、要么无副作用。
     for (const ch of this.channels) {
       if (ch.botIds.includes(botId)) {
-        throw new AppError(
-          "REFERENCED",
-          `Bot ${botId} 仍在频道 ${ch.id} 中，请先移除`,
-          409,
-        );
+        await this.removeBotFromChannel(dataDir, ch.id, botId);
       }
     }
     this.bots.delete(botId);
-    try {
-      await unlink(dataPath(dataDir, "bots", botId, "meta.json"));
-    } catch {
-      /* ignore */
-    }
+    // 删除整个 Bot 数据目录（meta.json、transcript 等），不留空壳
+    await rm(dataPath(dataDir, "bots", botId), {
+      recursive: true,
+      force: true,
+    });
   }
 
   async addBotToChannel(
@@ -269,21 +277,18 @@ export class Registry {
 
   async deleteTeam(dataDir: string, teamId: string): Promise<void> {
     this.requireTeam(teamId);
+    // 级联移出所有频道后删除，保证要么全成功、要么无副作用。
     for (const ch of this.channels) {
       if (ch.teamIds.includes(teamId)) {
-        throw new AppError(
-          "REFERENCED",
-          `小队 ${teamId} 仍在频道 ${ch.id} 中，请先移除`,
-          409,
-        );
+        await this.removeTeamFromChannel(dataDir, ch.id, teamId);
       }
     }
     this.teams.delete(teamId);
-    try {
-      await unlink(dataPath(dataDir, "teams", teamId, "meta.json"));
-    } catch {
-      /* ignore */
-    }
+    // 删除整个小队数据目录
+    await rm(dataPath(dataDir, "teams", teamId), {
+      recursive: true,
+      force: true,
+    });
   }
 
   async addTeamToChannel(

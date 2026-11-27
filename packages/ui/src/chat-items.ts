@@ -8,6 +8,7 @@ export interface ChatItem {
   streaming?: boolean;
   memberBotId?: string;
   eventKind?: string;
+  images?: { mime: string; base64: string }[];
 }
 
 export function finalizedTurnIdsFromLines(lines: TranscriptLine[]): Set<string> {
@@ -49,6 +50,7 @@ export function linesToItems(lines: TranscriptLine[]): ChatItem[] {
         id: `msg-${items.length}-${line.ts}`,
         role,
         text: line.text,
+        images: line.images,
       });
       continue;
     }

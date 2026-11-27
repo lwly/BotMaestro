@@ -320,11 +320,23 @@ describe("M2 gate (PRD §10 / TECH §15)", () => {
     const dataDir = await mkdtemp(join(tmpdir(), "bm-m2-engines-"));
     const { app } = await bootHarness(dataDir);
 
-    const statusRes = await app.request("/engines/status");
-    const { engines } = (await statusRes.json()) as {
-      engines: { engine: string; installed: boolean; detail?: string }[];
-    };
-    const byId = Object.fromEntries(engines.map((e) => [e.engine, e]));
+    // /engines/status 现在立即返回缓存探测结果（T06），后台异步刷新；
+    // 轮询等待首次真实探测完成（detail 不再是预热占位文本）。
+    let byId: Record<string, { engine: string; installed: boolean; detail?: string }> = {};
+    {
+      const deadline = Date.now() + 15_000;
+      for (;;) {
+        const statusRes = await app.request("/engines/status");
+        const { engines } = (await statusRes.json()) as {
+          engines: { engine: string; installed: boolean; detail?: string }[];
+        };
+        byId = Object.fromEntries(engines.map((e) => [e.engine, e]));
+        if (!engines.some((e) => e.detail === "正在探测引擎…") || Date.now() > deadline) {
+          break;
+        }
+        await new Promise((r) => setTimeout(r, 100));
+      }
+    }
 
     // --- codex (mock) ---
     expect(byId.codex?.installed).toBe(true);

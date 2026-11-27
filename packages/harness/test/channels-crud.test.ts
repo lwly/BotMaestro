@@ -69,4 +69,48 @@ describe("channels / bots API", () => {
     const del = await app.request("/channels/work", { method: "DELETE" });
     expect(del.status).toBe(400);
   });
+
+  it("patches bot: null clears optional fields (编辑 Bot 保存回归)", async () => {
+    const app = await bootApp();
+    const created = await app.request("/bots", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        id: "patch-bot",
+        name: "补丁",
+        engine: "codex",
+        model: "gpt-5",
+        prompt: "初始提示",
+      }),
+    });
+    expect(created.status).toBe(201);
+
+    // UI 编辑保存时对空字段发送 null（语义=清除）；曾因 optional() 拒绝 null 报
+    // "Bot 数据无效"。必须接受 null 并真正清除字段，落盘的 meta 不含 null。
+    const patched = await app.request("/bots/patch-bot", {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: "补丁2", model: null, prompt: null }),
+    });
+    expect(patched.status).toBe(200);
+    const bot = (await patched.json()) as {
+      name: string;
+      model?: string;
+      prompt?: string;
+    };
+    expect(bot.name).toBe("补丁2");
+    expect("model" in bot).toBe(false);
+    expect("prompt" in bot).toBe(false);
+
+    // 缺省（不传）则保持原值不动
+    const patched2 = await app.request("/bots/patch-bot", {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: "补丁3" }),
+    });
+    expect(patched2.status).toBe(200);
+    const bot2 = (await patched2.json()) as { name: string; model?: string };
+    expect(bot2.name).toBe("补丁3");
+    expect("model" in bot2).toBe(false);
+  });
 });

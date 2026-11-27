@@ -1,8 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
+import { cliAuthFailed, describeCliExit, runCapture } from "@botmaestro/driver-core";
 import type { EngineDriver, TurnContext, TurnHandle } from "@botmaestro/driver-core";
-import type { ApprovalDecision, ProbeResult, RuntimeEvent } from "@botmaestro/protocol";
+import type {
+  ApprovalDecision,
+  ModelCatalog,
+  ProbeResult,
+  RuntimeEvent,
+} from "@botmaestro/protocol";
 import { mapCursorRowToRuntime, type CursorJsonlRow } from "./parse-jsonl.js";
 
 export interface CursorCliOptions {
@@ -21,7 +27,7 @@ export class CursorCliDriver implements EngineDriver {
   async probe(): Promise<ProbeResult> {
     const bin = this.bin();
     try {
-      const version = await runCapture(bin, ["--version"], 8_000);
+      const version = await runCapture(bin, ["--version"], { timeoutMs: 8_000 });
       const installed = version.length > 0;
       return {
         engine: "cursor",
@@ -41,6 +47,42 @@ export class CursorCliDriver implements EngineDriver {
         version: null,
         loggedIn: null,
         detail,
+      };
+    }
+  }
+
+  async listModels(): Promise<ModelCatalog> {
+    const bin = this.bin();
+    try {
+      const out = await runCapture(bin, ["models"], { timeoutMs: 15_000 });
+      if (/authentication required|not logged in|please (run|use) .*(login|api-key)/i.test(out)) {
+        return {
+          engine: "cursor",
+          supported: false,
+          models: null,
+          detail: "Cursor 未登录，无法获取模型列表（请先 `agent login`）",
+        };
+      }
+      const models = parseCursorModels(out);
+      return {
+        engine: "cursor",
+        supported: models.length > 0,
+        models: models.length > 0 ? models : null,
+        detail:
+          models.length > 0
+            ? "来自 `agent models`"
+            : "无法解析 Cursor 模型列表输出",
+      };
+    } catch (err) {
+      return {
+        engine: "cursor",
+        supported: false,
+        models: null,
+        detail: isNotFound(err)
+          ? UNAVAILABLE_ZH
+          : /auth/i.test(errMessage(err))
+            ? "Cursor 未登录，无法获取模型列表（请先 `agent login`）"
+            : `获取 Cursor 模型列表失败：${errMessage(err)}`,
       };
     }
   }
@@ -69,11 +111,14 @@ export class CursorCliDriver implements EngineDriver {
         bin,
         [
           "-p",
+          // 非交互模式无法回应 Workspace Trust 弹窗（会以
+          // "Workspace Trust Required" 退出码 1 失败），显式信任工作目录。
+          "--trust",
           "--output-format",
           "stream-json",
           "--stream-partial-output",
           ...(this.opts.extraArgs ?? []),
-          formatPromptWithHistory(ctx),
+          withImageNote(ctx, formatPromptWithHistory(ctx)),
         ],
         {
           cwd: ctx.cwd,
@@ -90,6 +135,8 @@ export class CursorCliDriver implements EngineDriver {
     const rl = createInterface({ input: child.stdout });
     let sawTerminal = false;
     let spawnFailed = false;
+    // CLI 未产出 JSON 就失败时（如未登录），非 JSON 的 stdout 行与 stderr 是唯一线索。
+    let cliOut = "";
 
     child.on("error", (err) => {
       if (cancelled || spawnFailed) return;
@@ -104,6 +151,7 @@ export class CursorCliDriver implements EngineDriver {
       try {
         row = JSON.parse(line) as CursorJsonlRow;
       } catch {
+        cliOut += `${line}\n`;
         return;
       }
       for (const ev of mapCursorRowToRuntime(row, {
@@ -117,6 +165,9 @@ export class CursorCliDriver implements EngineDriver {
         sink(ev);
       }
     });
+    child.stderr.on("data", (c: Buffer) => {
+      cliOut += c.toString();
+    });
 
     const done = new Promise<void>((resolve) => {
       child.on("close", (code) => {
@@ -126,14 +177,24 @@ export class CursorCliDriver implements EngineDriver {
           return;
         }
         if (!sawTerminal) {
-          if (code && code !== 0) {
+          const authFailed = cliAuthFailed(cliOut);
+          if (authFailed) {
+            sink({
+              v: 1,
+              type: "turn.failed",
+              threadId: ctx.threadId,
+              turnId,
+              code: "AUTH_REQUIRED",
+              messageZh: "Cursor 未登录，请先在终端执行 `agent login` 后重试",
+            });
+          } else if (code && code !== 0) {
             sink({
               v: 1,
               type: "turn.failed",
               threadId: ctx.threadId,
               turnId,
               code: `EXIT_${code}`,
-              messageZh: `Cursor Agent 进程退出码 ${code}`,
+              messageZh: describeCliExit("Cursor Agent ", code, cliOut),
             });
           } else {
             sink({
@@ -217,30 +278,11 @@ function formatPromptWithHistory(ctx: TurnContext): string {
   return `${lines.join("\n")}\n\nUser: ${ctx.userMessage}`;
 }
 
-function runCapture(bin: string, args: string[], timeoutMs: number): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(bin, args, { shell: false });
-    let out = "";
-    const timer = setTimeout(() => {
-      child.kill("SIGKILL");
-      reject(Object.assign(new Error("probe timeout"), { code: "ETIMEDOUT" }));
-    }, timeoutMs);
-    child.stdout.on("data", (c: Buffer) => {
-      out += c.toString();
-    });
-    child.stderr.on("data", (c: Buffer) => {
-      out += c.toString();
-    });
-    child.on("error", (err) => {
-      clearTimeout(timer);
-      reject(err);
-    });
-    child.on("close", (code) => {
-      clearTimeout(timer);
-      if (code === 0 || out) resolve(out);
-      else reject(new Error(`exit ${code}`));
-    });
-  });
+/** Cursor CLI 无图片参数：图片已由 Harness 落盘，提示模型用文件工具查看。 */
+function withImageNote(ctx: TurnContext, prompt: string): string {
+  if (!ctx.imagePaths?.length) return prompt;
+  const list = ctx.imagePaths.join("、");
+  return `${prompt}\n\n[用户附加了 ${ctx.imagePaths.length} 张图片，已保存到：${list}。请先用文件读取工具查看这些图片，再回答。]`;
 }
 
 function isNotFound(err: unknown): boolean {
@@ -250,6 +292,30 @@ function isNotFound(err: unknown): boolean {
     "code" in err &&
     (err as { code?: string }).code === "ENOENT"
   );
+}
+
+const ANSI_RE = /\x1b\[[0-9;]*m/g;
+
+/** 解析 `agent models` 输出：形如 `auto - Auto (current, default)`，也兼容多空格表格列。 */
+export function parseCursorModels(output: string): string[] {
+  const ids = new Set<string>();
+  for (const rawLine of output.replace(ANSI_RE, "").split("\n")) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    // 跳过表头 / 说明 / 用法 / 错误行
+    if (/^(models?\s+available|model\s+id|usage|options|available\s+models|error|login|run\b)/i.test(line)) continue;
+    if (line.includes("--")) continue; // CLI 选项行
+    // 主格式：`<model-id> - <描述>`
+    const dashed = /^([A-Za-z][A-Za-z0-9._-]*)\s+-\s+\S/.exec(line);
+    const id = dashed
+      ? dashed[1]
+      : (line.split(/\s{2,}|\t/)[0]?.trim() ?? "");
+    if (!id || /\s/.test(id)) continue;
+    // 模型 ID 形态：字母数字 + ._-，可带 [参数] 后缀
+    if (!/^[A-Za-z][A-Za-z0-9._-]*(\[.*\])?$/.test(id)) continue;
+    ids.add(id);
+  }
+  return [...ids];
 }
 
 function isTimeout(err: unknown): boolean {

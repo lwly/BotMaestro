@@ -1,29 +1,42 @@
-import type { BotMeta } from "@botmaestro/protocol";
-import { useEffect, useState } from "react";
+import type { BotMeta, TeamMeta } from "@botmaestro/protocol";
+import { useEffect, useRef, useState } from "react";
 import { useDialogEscape } from "../hooks/useDialogEscape.js";
 import type { TeamDraft } from "../hooks/useWorkspace.js";
 
 type Props = {
   open: boolean;
   bots: BotMeta[];
+  /** 编辑模式传入现有小队；null/undefined 为新建。 */
+  team?: TeamMeta | null;
   onClose: () => void;
   onSave: (draft: TeamDraft) => Promise<void>;
 };
 
-export function TeamModal({ open, bots, onClose, onSave }: Props) {
+export function TeamModal({ open, bots, team, onClose, onSave }: Props) {
   const [name, setName] = useState("");
   const [captainBotId, setCaptainBotId] = useState("");
   const [memberBotIds, setMemberBotIds] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
+  const editing = Boolean(team);
+  // 用 ref 读 bots，避免列表引用变化在编辑期间重置表单
+  const botsRef = useRef(bots);
+  botsRef.current = bots;
 
   useEffect(() => {
     if (!open) return;
-    setName("新小队");
-    const first = bots[0]?.id ?? "";
-    setCaptainBotId(first);
-    setMemberBotIds(bots.slice(1, 2).map((b) => b.id));
+    if (team) {
+      setName(team.name);
+      setCaptainBotId(team.captainBotId);
+      setMemberBotIds([...team.memberBotIds]);
+    } else {
+      const list = botsRef.current;
+      setName("新小队");
+      const first = list[0]?.id ?? "";
+      setCaptainBotId(first);
+      setMemberBotIds(list.slice(1, 2).map((b) => b.id));
+    }
     setBusy(false);
-  }, [open, bots]);
+  }, [open, team]);
 
   useDialogEscape(open, onClose);
 
@@ -34,7 +47,7 @@ export function TeamModal({ open, bots, onClose, onSave }: Props) {
       <button type="button" className="modal-backdrop" aria-label="关闭" onClick={onClose} />
       <div className="modal-panel">
         <header className="modal-header">
-          <h2>新建小队</h2>
+          <h2>{editing ? "编辑小队" : "新建小队"}</h2>
           <button type="button" className="icon-btn" onClick={onClose}>
             ✕
           </button>
@@ -112,7 +125,13 @@ export function TeamModal({ open, bots, onClose, onSave }: Props) {
               type="submit"
               disabled={busy || !name.trim() || !captainBotId}
             >
-              {busy ? "创建中…" : "创建并加入当前频道"}
+              {busy
+                ? editing
+                  ? "保存中…"
+                  : "创建中…"
+                : editing
+                  ? "保存修改"
+                  : "创建并加入当前频道"}
             </button>
             <button type="button" className="secondary" onClick={onClose}>
               取消

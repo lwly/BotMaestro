@@ -3,9 +3,11 @@ import type {
   Channel,
   ChannelRoster,
   EngineApiKeys,
+  EngineId,
   EngineSecretsStatus,
   HealthResponse,
   LoginRequest,
+  ModelCatalog,
   ProbeResult,
   RefreshRequest,
   RegisterRequest,
@@ -91,6 +93,74 @@ export async function createBot(bot: BotMeta): Promise<BotMeta> {
   return res.json() as Promise<BotMeta>;
 }
 
+export async function updateBot(
+  botId: string,
+  patch: { name?: string; engine?: string; model?: string | null; prompt?: string | null },
+): Promise<BotMeta> {
+  const res = await fetch(
+    `${API}/bots/${encodeURIComponent(botId)}`,
+    {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(patch),
+    },
+  );
+  if (!res.ok) throw new Error(await readError(res, "保存 Bot 失败"));
+  return res.json() as Promise<BotMeta>;
+}
+
+export async function deleteBot(botId: string): Promise<void> {
+  const res = await fetch(`${API}/bots/${encodeURIComponent(botId)}`, {
+    method: "DELETE",
+  });
+  if (!res.ok) throw new Error(await readError(res, "删除 Bot 失败"));
+}
+
+export async function detachBotFromChannel(
+  channelId: string,
+  botId: string,
+): Promise<void> {
+  const res = await fetch(
+    `${API}/channels/${encodeURIComponent(channelId)}/bots/${encodeURIComponent(botId)}`,
+    { method: "DELETE" },
+  );
+  if (!res.ok) throw new Error(await readError(res, "移出频道失败"));
+}
+
+export async function updateTeam(
+  teamId: string,
+  patch: { name?: string; captainBotId?: string; memberBotIds?: string[] },
+): Promise<TeamMeta> {
+  const res = await fetch(
+    `${API}/teams/${encodeURIComponent(teamId)}`,
+    {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(patch),
+    },
+  );
+  if (!res.ok) throw new Error(await readError(res, "保存小队失败"));
+  return res.json() as Promise<TeamMeta>;
+}
+
+export async function deleteTeam(teamId: string): Promise<void> {
+  const res = await fetch(`${API}/teams/${encodeURIComponent(teamId)}`, {
+    method: "DELETE",
+  });
+  if (!res.ok) throw new Error(await readError(res, "删除小队失败"));
+}
+
+export async function detachTeamFromChannel(
+  channelId: string,
+  teamId: string,
+): Promise<void> {
+  const res = await fetch(
+    `${API}/channels/${encodeURIComponent(channelId)}/teams/${encodeURIComponent(teamId)}`,
+    { method: "DELETE" },
+  );
+  if (!res.ok) throw new Error(await readError(res, "移出频道失败"));
+}
+
 export async function attachBotToChannel(
   channelId: string,
   botId: string,
@@ -172,6 +242,12 @@ export async function fetchEnginesStatus(): Promise<ProbeResult[]> {
   if (!res.ok) throw new Error("加载引擎状态失败");
   const body = (await res.json()) as { engines: ProbeResult[] };
   return body.engines;
+}
+
+export async function fetchEngineModels(engine: EngineId): Promise<ModelCatalog> {
+  const res = await fetch(`${API}/engines/${encodeURIComponent(engine)}/models`);
+  if (!res.ok) throw new Error("加载模型列表失败");
+  return res.json() as Promise<ModelCatalog>;
 }
 
 /**
@@ -267,7 +343,13 @@ export async function deleteCloudData(
 }
 
 export type TranscriptLine =
-  | { kind: "message"; role: string; text: string; ts: string }
+  | {
+      kind: "message";
+      role: string;
+      text: string;
+      ts: string;
+      images?: { mime: string; base64: string }[];
+    }
   | { kind: "runtime"; sseId: string; event: RuntimeEvent };
 
 export async function clearTranscript(threadId: string): Promise<void> {
@@ -296,17 +378,20 @@ export async function fetchTranscript(
   return body.lines;
 }
 
+export type ImageAttachment = { mime: string; base64: string };
+
 export async function sendTeamMessage(
   channelId: string,
   teamId: string,
   text: string,
+  images?: ImageAttachment[],
 ): Promise<{ turnId: string; threadId: string }> {
   const res = await fetch(
     `${API}/channels/${channelId}/teams/${teamId}/messages`,
     {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ text }),
+      body: JSON.stringify({ text, ...(images?.length ? { images } : {}) }),
     },
   );
   if (res.status === 409) {
@@ -320,13 +405,14 @@ export async function sendMessage(
   channelId: string,
   botId: string,
   text: string,
+  images?: ImageAttachment[],
 ): Promise<{ turnId: string; threadId: string }> {
   const res = await fetch(
     `${API}/channels/${channelId}/bots/${botId}/messages`,
     {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ text }),
+      body: JSON.stringify({ text, ...(images?.length ? { images } : {}) }),
     },
   );
   if (res.status === 409) {

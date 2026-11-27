@@ -92,8 +92,9 @@ export class AppContext {
       transcripts,
       turns,
       hub,
+      config.dataDir,
     );
-    const chat = new ChatService(registry, transcripts, turns, orchestrator);
+    const chat = new ChatService(registry, transcripts, turns, orchestrator, config.dataDir);
     const settings = new SettingsService(config, approvalRules);
     const sharedUsersDir =
       config.syncMode === "mock"

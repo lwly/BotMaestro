@@ -1261,7 +1261,12 @@
           "kind": { "const": "message" },
           "role": { "type": "string", "enum": ["user", "assistant", "system"] },
           "text": { "type": "string" },
-          "ts": { "type": "string" }
+          "ts": { "type": "string" },
+          "images": {
+            "type": "array",
+            "maxItems": 6,
+            "items": { "$ref": "#/components/schemas/ImageAttachment" }
+          }
         }
       },
       "TranscriptLine": {

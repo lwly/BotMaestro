@@ -37,14 +37,15 @@ body {
 
 .layout {
   display: flex;
-  max-width: 1280px;
-  margin: 24px auto;
-  min-height: calc(100vh - 48px);
+  max-width: 100%;
+  margin: 0 auto;
+  height: 100vh;
+  height: 100dvh;
   gap: 0;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border: none;
+  border-radius: 0;
   overflow: hidden;
-  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.45);
+  box-shadow: none;
   background: var(--bg-app);
 }
 
@@ -57,6 +58,7 @@ body {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  overflow-y: auto;
 }
 
 .sidebar-head {
@@ -223,6 +225,8 @@ body {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  min-height: 0;
+  overflow: hidden;
 }
 
 .sidebar-hint {
@@ -267,17 +271,17 @@ body {
   border: 1px solid var(--border);
 }
 
-.pill.codex {
+.pill.engine-codex {
   border-color: rgba(16, 185, 129, 0.45);
   color: #6ee7b7;
 }
 
-.pill.cursor {
+.pill.engine-cursor {
   border-color: rgba(167, 139, 250, 0.45);
   color: #c4b5fd;
 }
 
-.pill.codebuddy {
+.pill.engine-codebuddy {
   border-color: rgba(59, 130, 246, 0.45);
   color: #93c5fd;
 }
@@ -388,6 +392,37 @@ body {
 button.block {
   width: 100%;
   margin-top: 4px;
+}
+
+.detail-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.detail-actions button.block {
+  margin-top: 0;
+}
+
+button.danger {
+  border: 1px solid rgba(248, 113, 113, 0.4);
+  background: rgba(127, 29, 29, 0.35);
+  color: #fca5a5;
+  border-radius: 8px;
+  padding: 6px 12px;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: inherit;
+}
+
+button.danger:hover {
+  background: rgba(153, 27, 27, 0.5);
+}
+
+button.danger:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 button.secondary {
@@ -508,6 +543,43 @@ button.secondary {
   color: var(--text-muted);
 }
 
+/* 设置弹窗 */
+.settings-panel {
+  width: min(560px, calc(100vw - 32px));
+}
+
+.settings-panel .form-hint {
+  margin: 2px 0;
+}
+
+.sync-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.sync-meta .status {
+  align-self: auto;
+  margin: 0;
+  font-size: 0.72rem;
+  padding: 2px 10px;
+}
+
+.check-row input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  margin: 2px 0 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.check-row input[type="checkbox"]:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
 .check-list {
   display: flex;
   flex-direction: column;
@@ -525,8 +597,8 @@ button.secondary {
 }
 
 .settings-section {
-  margin-bottom: 18px;
-  padding-bottom: 14px;
+  margin-bottom: 20px;
+  padding-bottom: 16px;
   border-bottom: 1px solid var(--border);
 }
 
@@ -540,13 +612,26 @@ button.secondary {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-bottom: 8px;
+  margin-bottom: 12px;
 }
 
 .settings-section-head h3 {
   margin: 0;
-  font-size: 0.92rem;
+  font-size: 0.95rem;
   font-weight: 600;
+  letter-spacing: 0.02em;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.settings-section-head h3::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  opacity: 0.85;
 }
 
 .coming-soon-badge {
@@ -698,6 +783,7 @@ h1 {
 
 .transcript {
   flex: 1;
+  min-height: 0;
   padding: 16px 20px;
   overflow-y: auto;
   display: flex;
@@ -741,7 +827,116 @@ h1 {
   line-height: 1.55;
 }
 
-.cursor {
+/* ---- 助手消息 Markdown 渲染（Markdown.tsx）---- */
+.md {
+  line-height: 1.6;
+  font-size: 0.9rem;
+  word-break: break-word;
+}
+
+.md > :first-child {
+  margin-top: 0;
+}
+
+.md > :last-child {
+  margin-bottom: 0;
+}
+
+.md h1,
+.md h2,
+.md h3,
+.md h4 {
+  margin: 12px 0 6px;
+  line-height: 1.35;
+}
+
+.md h1 { font-size: 1.15rem; }
+.md h2 { font-size: 1.08rem; }
+.md h3 { font-size: 1rem; }
+.md h4 { font-size: 0.95rem; }
+
+.md p {
+  margin: 6px 0;
+  white-space: pre-wrap;
+}
+
+.md pre {
+  margin: 8px 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid var(--border);
+  overflow-x: auto;
+  font-size: 0.82rem;
+  line-height: 1.5;
+}
+
+.md pre code {
+  background: none;
+  padding: 0;
+  white-space: pre;
+}
+
+.md .inline-code {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: rgba(127, 127, 180, 0.18);
+  font-size: 0.85em;
+}
+
+.md ul,
+.md ol {
+  margin: 6px 0;
+  padding-left: 1.4em;
+}
+
+.md li {
+  margin: 3px 0;
+}
+
+.md blockquote {
+  margin: 8px 0;
+  padding: 4px 12px;
+  border-left: 3px solid var(--border);
+  color: var(--text-muted);
+}
+
+.md hr {
+  margin: 10px 0;
+  border: none;
+  border-top: 1px solid var(--border);
+}
+
+.md a {
+  color: var(--accent);
+}
+
+.md-table-wrap {
+  margin: 8px 0;
+  overflow-x: auto;
+}
+
+.md table {
+  border-collapse: collapse;
+  font-size: 0.84rem;
+}
+
+.md th,
+.md td {
+  border: 1px solid var(--border);
+  padding: 5px 10px;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.md th {
+  background: rgba(127, 127, 180, 0.12);
+  font-weight: 600;
+}
+
+/* 流式回复中的打字光标。类名不能叫 .cursor —— 引擎 id 也是 cursor，
+   会撞上 header 里 `pill cursor` 引擎徽标导致其闪烁（T06 修复记录）。 */
+.typing-caret {
   color: var(--accent);
   animation: blink 1s step-end infinite;
 }
@@ -753,12 +948,57 @@ h1 {
 }
 
 .toast {
-  margin: 0 20px;
-  padding: 8px 12px;
-  border-radius: 8px;
-  background: rgba(239, 68, 68, 0.15);
+  position: fixed;
+  left: 50%;
+  bottom: 88px;
+  transform: translateX(-50%);
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(560px, calc(100vw - 40px));
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: rgba(127, 29, 29, 0.92);
+  border: 1px solid rgba(248, 113, 113, 0.35);
   color: #fecaca;
   font-size: 0.85rem;
+  line-height: 1.5;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
+  animation: toast-in 0.2s ease-out;
+}
+
+.toast .toast-text {
+  flex: 1;
+  min-width: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.toast-close {
+  flex: none;
+  border: none;
+  background: transparent;
+  color: #fca5a5;
+  font-size: 0.9rem;
+  cursor: pointer;
+  padding: 2px 4px;
+  border-radius: 6px;
+}
+
+.toast-close:hover {
+  background: rgba(252, 165, 165, 0.15);
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateX(-50%) translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
 }
 
 .composer {
@@ -767,6 +1007,75 @@ h1 {
   padding: 14px 16px;
   border-top: 1px solid var(--border);
   background: var(--bg-elevated);
+  flex-wrap: wrap;
+}
+
+.composer .attach-btn {
+  align-self: flex-end;
+  padding: 0 12px;
+  font-size: 1rem;
+  line-height: 44px;
+}
+
+.composer-images {
+  flex-basis: 100%;
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 2px 0 4px;
+}
+
+.composer-thumb {
+  position: relative;
+  width: 64px;
+  height: 64px;
+}
+
+.composer-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  display: block;
+}
+
+.thumb-remove {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  width: 20px;
+  height: 20px;
+  border: none;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.75);
+  color: #f87171;
+  font-size: 0.7rem;
+  line-height: 1;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.thumb-remove:hover {
+  background: rgba(127, 29, 29, 0.9);
+  color: #fecaca;
+}
+
+.bubble-images {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 2px 0 6px;
+}
+
+.bubble-images img {
+  max-width: 220px;
+  max-height: 160px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  display: block;
 }
 
 .composer textarea {
@@ -780,6 +1089,7 @@ h1 {
   padding: 10px 12px;
   font-family: inherit;
   font-size: 0.95rem;
+  min-width: 240px;
 }
 
 .composer button {
@@ -851,4 +1161,39 @@ h1 {
   color: #fecaca;
   background: rgba(127, 29, 29, 0.45);
   border-bottom: 1px solid rgba(248, 113, 113, 0.35);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.disconnect-banner::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #f87171;
+  flex-shrink: 0;
+  animation: blink 1s step-end infinite;
+}
+
+.disconnect-banner button.secondary {
+  margin-left: auto;
+  border-color: rgba(252, 165, 165, 0.4);
+  color: #fecaca;
+}
+.confirm-panel {
+  max-width: 420px;
+}
+
+.confirm-message {
+  margin: 0;
+  padding: 0 2px 6px;
+  font-size: 0.9rem;
+  line-height: 1.6;
+  color: var(--text-muted);
+  white-space: pre-line;
+}
+
+.confirm-panel .modal-actions {
+  margin-top: 14px;
 }

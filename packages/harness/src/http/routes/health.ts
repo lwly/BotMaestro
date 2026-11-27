@@ -13,7 +13,8 @@ export function createHealthRoutes(
   app.get("/openapi.json", (c) => c.json(openApiDocument));
 
   app.get("/health", async (c) => {
-    const engines = await driverHost.probeAll();
+    // 返回缓存探测结果，立即响应；真实探测由 DriverHost 后台刷新（/engines/status 触发）。
+    const engines = driverHost.cachedProbes;
     return c.json({
       ok: true,
       version: HARNESS_VERSION,

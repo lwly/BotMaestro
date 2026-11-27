@@ -1,8 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
+import { runCapture } from "@botmaestro/driver-core";
 import type { EngineDriver, TurnContext, TurnHandle } from "@botmaestro/driver-core";
-import type { ApprovalDecision, ProbeResult, RuntimeEvent } from "@botmaestro/protocol";
+import type {
+  ApprovalDecision,
+  ModelCatalog,
+  ProbeResult,
+  RuntimeEvent,
+} from "@botmaestro/protocol";
 import { mapCodexRowToRuntime, type CodexJsonlRow } from "./parse-jsonl.js";
 
 export interface CodexCliOptions {
@@ -47,15 +53,32 @@ export class CodexCliDriver implements EngineDriver {
     }
   }
 
+  /** Codex CLI 暂无模型列表子命令（`codex models` 会启动 TUI）。 */
+  async listModels(): Promise<ModelCatalog> {
+    return {
+      engine: "codex",
+      supported: false,
+      models: null,
+      detail: "Codex CLI 未提供模型列表命令，可手动输入模型名（如 gpt-5.1-codex）",
+    };
+  }
+
   async startTurn(
     ctx: TurnContext,
     sink: (ev: RuntimeEvent) => void,
   ): Promise<TurnHandle> {
     const turnId = randomUUID();
     let cancelled = false;
+    const imageArgs = (ctx.imagePaths ?? []).flatMap((p) => ["-i", p]);
     const child = spawn(
       this.bin(),
-      ["exec", "--json", ...(this.opts.extraArgs ?? []), formatPromptWithHistory(ctx)],
+      [
+        "exec",
+        "--json",
+        ...imageArgs,
+        ...(this.opts.extraArgs ?? []),
+        formatPromptWithHistory(ctx),
+      ],
       {
         cwd: ctx.cwd,
         shell: false,
@@ -176,19 +199,4 @@ function formatPromptWithHistory(ctx: TurnContext): string {
     h.role === "user" ? `User: ${h.content}` : `Assistant: ${h.content}`,
   );
   return `${lines.join("\n")}\n\nUser: ${ctx.userMessage}`;
-}
-
-function runCapture(bin: string, args: string[]): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(bin, args, { shell: false });
-    let out = "";
-    child.stdout.on("data", (c: Buffer) => {
-      out += c.toString();
-    });
-    child.on("error", reject);
-    child.on("close", (code) => {
-      if (code === 0 || out) resolve(out);
-      else reject(new Error(`exit ${code}`));
-    });
-  });
 }

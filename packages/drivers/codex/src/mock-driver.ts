@@ -3,7 +3,12 @@ import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { EngineDriver, TurnContext, TurnHandle } from "@botmaestro/driver-core";
-import type { ApprovalDecision, ProbeResult, RuntimeEvent } from "@botmaestro/protocol";
+import type {
+  ApprovalDecision,
+  ModelCatalog,
+  ProbeResult,
+  RuntimeEvent,
+} from "@botmaestro/protocol";
 
 const __dir = dirname(fileURLToPath(import.meta.url));
 
@@ -22,6 +27,15 @@ export class CodexMockDriver implements EngineDriver {
       version: "mock",
       loggedIn: true,
       detail: "CodexMockDriver（fixture）",
+    };
+  }
+
+  async listModels(): Promise<ModelCatalog> {
+    return {
+      engine: "codex",
+      supported: true,
+      models: ["gpt-5-codex", "gpt-5.1-codex", "gpt-5.1-codex-mini", "o4-mini"],
+      detail: "CodexMockDriver 演示列表",
     };
   }
 

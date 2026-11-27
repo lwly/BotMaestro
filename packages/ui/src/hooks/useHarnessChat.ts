@@ -12,6 +12,7 @@ import {
   sendMessage,
   sendTeamMessage,
   teamEventsUrl,
+  type ImageAttachment,
 } from "../api.js";
 import {
   finalizedTurnIdsFromLines,
@@ -35,19 +36,37 @@ export interface PendingApproval {
   summary: string;
 }
 
+const MAX_IMAGES = 6;
+const MAX_IMAGE_BASE64 = 6_000_000; // ≈4.5MB 原图
+
+export function fileToImageAttachment(file: File): Promise<ImageAttachment> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = String(reader.result ?? "");
+      const base64 = dataUrl.slice(dataUrl.indexOf(",") + 1);
+      resolve({ mime: file.type || "image/png", base64 });
+    };
+    reader.onerror = () => reject(new Error("读取图片失败"));
+    reader.readAsDataURL(file);
+  });
+}
+
 export type { ChatItem };
 
-export function useHarnessChat(channelId: string, contact: ChatContact) {
-  const threadId =
-    contact.kind === "bot"
+export function useHarnessChat(channelId: string, contact: ChatContact | null) {
+  const threadId = contact
+    ? contact.kind === "bot"
       ? botThreadId(channelId, contact.botId)
-      : teamThreadId(channelId, contact.teamId);
+      : teamThreadId(channelId, contact.teamId)
+    : null;
   const [connected, setConnected] = useState(false);
   const [version, setVersion] = useState("");
   const [items, setItems] = useState<ChatItem[]>([]);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [pendingImages, setPendingImages] = useState<ImageAttachment[]>([]);
   const [pendingApproval, setPendingApproval] = useState<PendingApproval | null>(
     null,
   );
@@ -104,7 +123,7 @@ export function useHarnessChat(channelId: string, contact: ChatContact) {
         }
         return withoutLive;
       });
-      if (contact.kind === "bot" || ev.type === "turn.failed") {
+      if (contact?.kind === "bot" || ev.type === "turn.failed") {
         setBusy(false);
       }
       setActiveTurnId(null);
@@ -162,10 +181,24 @@ export function useHarnessChat(channelId: string, contact: ChatContact) {
       setBusy(true);
       setActiveTurnId(ev.turnId);
     }
-  }, [contact.kind]);
+  }, [contact]);
 
   useEffect(() => {
     let cancelled = false;
+    // 无选中联系人（频道为空）：只探测 Harness 存活，不拉取会话
+    if (!contact || !threadId) {
+      void (async () => {
+        try {
+          const health = await fetchHealth();
+          if (!cancelled) setConnected(isHarnessReachable(health));
+        } catch {
+          if (!cancelled) setConnected(false);
+        }
+      })();
+      return () => {
+        cancelled = true;
+      };
+    }
     void (async () => {
       try {
         const health = await fetchHealth();
@@ -215,7 +248,7 @@ export function useHarnessChat(channelId: string, contact: ChatContact) {
         const health = await fetchHealth();
         if (cancelled || !isHarnessReachable(health)) return;
         setVersion(health.version);
-        if (!bootstrappedRef.current) {
+        if (threadId && !bootstrappedRef.current) {
           const lines = await fetchTranscript(threadId);
           if (cancelled) return;
           setItems(linesToItems(lines));
@@ -241,14 +274,27 @@ export function useHarnessChat(channelId: string, contact: ChatContact) {
     };
     void tick();
     const timer = window.setInterval(() => void tick(), HEALTH_RECONNECT_MS);
+    // 后台标签页会被浏览器重度节流：回到前台/恢复联网时立即探测一次。
+    const kick = () => {
+      if (!cancelled) void tick();
+    };
+    const onVisible = () => {
+      if (document.visibilityState === "visible") kick();
+    };
+    window.addEventListener("online", kick);
+    window.addEventListener("focus", kick);
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       cancelled = true;
       window.clearInterval(timer);
+      window.removeEventListener("online", kick);
+      window.removeEventListener("focus", kick);
+      document.removeEventListener("visibilitychange", onVisible);
     };
   }, [connected, threadId]);
 
   useEffect(() => {
-    if (!connected) return undefined;
+    if (!connected || !contact || !threadId) return undefined;
     const url =
       contact.kind === "bot"
         ? eventsUrl(channelId, contact.botId, lastSseId.current)
@@ -281,29 +327,59 @@ export function useHarnessChat(channelId: string, contact: ChatContact) {
     setPendingApproval(null);
     setActiveTurnId(null);
     setBusy(false);
+    setPendingImages([]);
   }, [channelId, contact]);
+
+  const addImages = useCallback(async (files: Iterable<File>) => {
+    const incoming = [...files].filter((f) => f.type.startsWith("image/"));
+    if (incoming.length === 0) return;
+    setError(null);
+    try {
+      const converted = await Promise.all(incoming.map(fileToImageAttachment));
+      setPendingImages((list) => {
+        const ok = converted.filter((a) => a.base64.length <= MAX_IMAGE_BASE64);
+        if (ok.length < converted.length) {
+          setError("单张图片不能超过约 4.5MB，已跳过超大图片");
+        }
+        const merged = [...list, ...ok];
+        if (merged.length > MAX_IMAGES) {
+          setError("最多附带 6 张图片");
+          return merged.slice(0, MAX_IMAGES);
+        }
+        return merged;
+      });
+    } catch {
+      setError("读取图片失败");
+    }
+  }, []);
+
+  const removeImage = useCallback((index: number) => {
+    setPendingImages((list) => list.filter((_, i) => i !== index));
+  }, []);
 
   const submit = useCallback(async () => {
     const text = draft.trim();
-    if (!text || busy) return;
+    if (!contact || (!text && pendingImages.length === 0) || busy) return;
     setError(null);
     setDraft("");
+    const images = pendingImages;
+    setPendingImages([]);
     setItems((list) => [
       ...list,
-      { id: `local-${Date.now()}`, role: "user", text },
+      { id: `local-${Date.now()}`, role: "user", text, images },
     ]);
     setBusy(true);
     try {
       if (contact.kind === "bot") {
-        await sendMessage(channelId, contact.botId, text);
+        await sendMessage(channelId, contact.botId, text, images);
       } else {
-        await sendTeamMessage(channelId, contact.teamId, text);
+        await sendTeamMessage(channelId, contact.teamId, text, images);
       }
     } catch (err) {
       setBusy(false);
       setError(err instanceof Error ? err.message : "发送失败");
     }
-  }, [draft, busy, channelId, contact]);
+  }, [draft, busy, channelId, contact, pendingImages]);
 
   const decideApproval = useCallback(
     async (decision: "allow_once" | "allow_dir" | "deny") => {
@@ -329,7 +405,7 @@ export function useHarnessChat(channelId: string, contact: ChatContact) {
   }, [activeTurnId]);
 
   const clearSession = useCallback(async () => {
-    if (busy) return;
+    if (busy || !threadId) return;
     setError(null);
     try {
       await clearTranscript(threadId);
@@ -351,11 +427,15 @@ export function useHarnessChat(channelId: string, contact: ChatContact) {
     setDraft,
     busy,
     error,
+    setError,
     submit,
     pendingApproval,
     decideApproval,
     stop,
     clearSession,
     activeTurnId,
+    pendingImages,
+    addImages,
+    removeImage,
   };
 }

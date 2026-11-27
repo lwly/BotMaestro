@@ -11,7 +11,17 @@ export type ChannelPatch = z.infer<typeof ChannelPatchSchema>;
 export const BotCreateSchema = BotMetaSchema;
 export type BotCreate = z.infer<typeof BotCreateSchema>;
 
-export const BotPatchSchema = BotMetaSchema.partial().omit({ id: true });
+/**
+ * Bot PATCH：model/prompt/avatar 允许显式传 null，语义为「清除该字段」；
+ * 缺省（undefined）则保持原值不动。
+ */
+export const BotPatchSchema = BotMetaSchema.partial()
+  .omit({ id: true })
+  .extend({
+    model: z.string().nullish(),
+    prompt: z.string().nullish(),
+    avatar: z.string().nullish(),
+  });
 export type BotPatch = z.infer<typeof BotPatchSchema>;
 
 export const RosterBotEntrySchema = z.object({

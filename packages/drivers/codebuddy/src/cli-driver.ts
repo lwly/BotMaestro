@@ -1,8 +1,17 @@
 import { randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { cliAuthFailed, describeCliExit, runCapture } from "@botmaestro/driver-core";
 import type { EngineDriver, TurnContext, TurnHandle } from "@botmaestro/driver-core";
-import type { ApprovalDecision, ProbeResult, RuntimeEvent } from "@botmaestro/protocol";
+import type {
+  ApprovalDecision,
+  ModelCatalog,
+  ProbeResult,
+  RuntimeEvent,
+} from "@botmaestro/protocol";
 import { mapCodeBuddyRowToRuntime, type CodeBuddyJsonlRow } from "./parse-jsonl.js";
 
 export interface CodeBuddyCliOptions {
@@ -13,6 +22,63 @@ export interface CodeBuddyCliOptions {
 const UNAVAILABLE_ZH =
   "未找到 CodeBuddy CLI（默认命令 codebuddy）。请安装 CodeBuddy 或设置 BOTMAESTRO_CODEBUDDY_BIN。";
 
+/**
+ * 解析 CodeBuddy CLI 的登录凭证并构造子进程环境。
+ *
+ * 背景：macOS 上 CLI 启动时会优先尝试恢复 WorkBuddy 桌面端共享的加密登录态
+ * （`~/Library/Application Support/CodeBuddyExtension/Data/Public/auth/workbuddy-desktop.info`，
+ * $wbEncrypted 信封）。在 WorkBuddy 桌面 App 之外运行的进程拿不到解密 key
+ * （日志表现为 AtRestEncryption missing-key），只能恢复出"有会话"但无
+ * accessToken，随后用该空会话刷新 401 → 整体判定"未登录"，CLI 自己
+ * `/login` 写入的明文凭证（`Tencent-Cloud.coding-copilot.info`）反而被忽略。
+ *
+ * 因此这里读取 CLI 自己登录写入的明文凭证文件，通过
+ * `CODEBUDDY_AUTH_TOKEN`（CustomToken 认证存储，最高优先级）显式传给子进程。
+ */
+function resolveCodeBuddyEnv(): NodeJS.ProcessEnv {
+  if (process.env.CODEBUDDY_AUTH_TOKEN) return process.env;
+  const token = readCodeBuddyAccessToken();
+  if (!token) return process.env;
+  return { ...process.env, CODEBUDDY_AUTH_TOKEN: token };
+}
+
+function readCodeBuddyAccessToken(): string | null {
+  try {
+    const authDir = join(
+      homedir(),
+      "Library",
+      "Application Support",
+      "CodeBuddyExtension",
+      "Data",
+      "Public",
+      "auth",
+    );
+    const candidates = readdirSync(authDir)
+      .filter((f) => f.endsWith(".info"))
+      // 排除 WorkBuddy 桌面端加密共享凭证及其带时间戳的备份
+      .filter((f) => !f.startsWith("workbuddy-desktop") && !/\.\d{4}-\d{2}/.test(f))
+      .map((f) => ({
+        file: join(authDir, f),
+        mtime: statSync(join(authDir, f)).mtimeMs,
+      }))
+      .sort((a, b) => b.mtime - a.mtime);
+    for (const { file } of candidates) {
+      try {
+        const data = JSON.parse(readFileSync(file, "utf-8")) as {
+          auth?: { accessToken?: unknown };
+        };
+        const token = data.auth?.accessToken;
+        if (typeof token === "string" && token.length > 0) return token;
+      } catch {
+        // 单个文件损坏时尝试下一个
+      }
+    }
+  } catch {
+    // auth 目录不存在等情况：静默跳过
+  }
+  return null;
+}
+
 export class CodeBuddyCliDriver implements EngineDriver {
   readonly engine = "codebuddy" as const;
 
@@ -21,7 +87,7 @@ export class CodeBuddyCliDriver implements EngineDriver {
   async probe(): Promise<ProbeResult> {
     const bin = this.bin();
     try {
-      const version = await runCapture(bin, ["-V"], 8_000);
+      const version = await runCapture(bin, ["-V"], { timeoutMs: 8_000 });
       const installed = version.length > 0;
       return {
         engine: "codebuddy",
@@ -40,6 +106,32 @@ export class CodeBuddyCliDriver implements EngineDriver {
         version: null,
         loggedIn: null,
         detail,
+      };
+    }
+  }
+
+  async listModels(): Promise<ModelCatalog> {
+    const bin = this.bin();
+    try {
+      const out = await runCapture(bin, ["--help"], { timeoutMs: 15_000 });
+      const models = parseCodeBuddyModels(out);
+      return {
+        engine: "codebuddy",
+        supported: models.length > 0,
+        models: models.length > 0 ? models : null,
+        detail:
+          models.length > 0
+            ? "来自 `codebuddy --help` 的 --model 说明"
+            : "无法从 codebuddy 帮助文本解析模型列表",
+      };
+    } catch (err) {
+      return {
+        engine: "codebuddy",
+        supported: false,
+        models: null,
+        detail: isNotFound(err)
+          ? UNAVAILABLE_ZH
+          : `获取 CodeBuddy 模型列表失败：${errMessage(err)}`,
       };
     }
   }
@@ -73,12 +165,12 @@ export class CodeBuddyCliDriver implements EngineDriver {
           "--permission-mode",
           "default",
           ...(this.opts.extraArgs ?? []),
-          formatPromptWithHistory(ctx),
+          withImageNote(ctx, formatPromptWithHistory(ctx)),
         ],
         {
           cwd: ctx.cwd,
           shell: false,
-          env: process.env,
+          env: resolveCodeBuddyEnv(),
           stdio: ["ignore", "pipe", "pipe"],
         },
       );
@@ -90,6 +182,8 @@ export class CodeBuddyCliDriver implements EngineDriver {
     const rl = createInterface({ input: child.stdout });
     let sawTerminal = false;
     let spawnFailed = false;
+    // CLI 未产出 JSON 就失败时（如未登录），非 JSON 的 stdout 行与 stderr 是唯一线索。
+    let cliOut = "";
 
     child.on("error", (err) => {
       if (cancelled || spawnFailed) return;
@@ -104,6 +198,7 @@ export class CodeBuddyCliDriver implements EngineDriver {
       try {
         row = JSON.parse(line) as CodeBuddyJsonlRow;
       } catch {
+        cliOut += `${line}\n`;
         return;
       }
       for (const ev of mapCodeBuddyRowToRuntime(row, {
@@ -117,6 +212,9 @@ export class CodeBuddyCliDriver implements EngineDriver {
         sink(ev);
       }
     });
+    child.stderr.on("data", (c: Buffer) => {
+      cliOut += c.toString();
+    });
 
     const done = new Promise<void>((resolve) => {
       child.on("close", (code) => {
@@ -126,14 +224,25 @@ export class CodeBuddyCliDriver implements EngineDriver {
           return;
         }
         if (!sawTerminal) {
-          if (code && code !== 0) {
+          const authFailed = cliAuthFailed(cliOut);
+          if (authFailed) {
+            // 未登录时 codebuddy 退出码为 0：绝不能当成正常完成
+            sink({
+              v: 1,
+              type: "turn.failed",
+              threadId: ctx.threadId,
+              turnId,
+              code: "AUTH_REQUIRED",
+              messageZh: "CodeBuddy 未登录，请先在 CLI 中执行 `/login` 后重试",
+            });
+          } else if (code && code !== 0) {
             sink({
               v: 1,
               type: "turn.failed",
               threadId: ctx.threadId,
               turnId,
               code: `EXIT_${code}`,
-              messageZh: `CodeBuddy 进程退出码 ${code}`,
+              messageZh: describeCliExit("CodeBuddy ", code, cliOut),
             });
           } else {
             sink({
@@ -219,30 +328,11 @@ function formatPromptWithHistory(ctx: TurnContext): string {
   return `${lines.join("\n")}\n\nUser: ${ctx.userMessage}`;
 }
 
-function runCapture(bin: string, args: string[], timeoutMs: number): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(bin, args, { shell: false });
-    let out = "";
-    const timer = setTimeout(() => {
-      child.kill("SIGKILL");
-      reject(Object.assign(new Error("probe timeout"), { code: "ETIMEDOUT" }));
-    }, timeoutMs);
-    child.stdout.on("data", (c: Buffer) => {
-      out += c.toString();
-    });
-    child.stderr.on("data", (c: Buffer) => {
-      out += c.toString();
-    });
-    child.on("error", (err) => {
-      clearTimeout(timer);
-      reject(err);
-    });
-    child.on("close", (code) => {
-      clearTimeout(timer);
-      if (code === 0 || out) resolve(out);
-      else reject(new Error(`exit ${code}`));
-    });
-  });
+/** CodeBuddy CLI 无图片输入参数：图片已由 Harness 落盘，提示模型用文件工具查看。 */
+function withImageNote(ctx: TurnContext, prompt: string): string {
+  if (!ctx.imagePaths?.length) return prompt;
+  const list = ctx.imagePaths.join("、");
+  return `${prompt}\n\n[用户附加了 ${ctx.imagePaths.length} 张图片，已保存到：${list}。请先用文件读取工具查看这些图片，再回答。]`;
 }
 
 function isNotFound(err: unknown): boolean {
@@ -252,6 +342,19 @@ function isNotFound(err: unknown): boolean {
     "code" in err &&
     (err as { code?: string }).code === "ENOENT"
   );
+}
+
+const ANSI_RE = /\x1b\[[0-9;]*m/g;
+
+/** 从 `codebuddy --help` 的 --model 说明中提取 "Currently supported: (a, b, c)" 列表。 */
+export function parseCodeBuddyModels(output: string): string[] {
+  const cleaned = output.replace(ANSI_RE, "");
+  const match = cleaned.match(/Currently supported:\s*\(([^)]*)\)/);
+  if (!match) return [];
+  return match[1]
+    .split(",")
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0 && !/\s/.test(s));
 }
 
 function errMessage(err: unknown): string {

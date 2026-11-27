@@ -18,6 +18,10 @@ type Props = {
   engines: ProbeResult[];
   onRefreshEngines: () => void;
   onManageChannel: () => void;
+  onEditBot?: () => void;
+  onDeleteBot?: () => void;
+  onEditTeam?: () => void;
+  onDeleteTeam?: () => void;
 };
 
 export function DetailPanel({
@@ -28,6 +32,10 @@ export function DetailPanel({
   engines,
   onRefreshEngines,
   onManageChannel,
+  onEditBot,
+  onDeleteBot,
+  onEditTeam,
+  onDeleteTeam,
 }: Props) {
   const probe = findEngineProbe(engines, bot?.engine);
   const unavailable = probe ? !probe.installed : false;
@@ -62,6 +70,22 @@ export function DetailPanel({
             <p className="detail-muted">
               队长 {team.captainBotId} · {team.memberBotIds.length} 名成员
             </p>
+            <div className="detail-actions">
+              <button
+                type="button"
+                className="secondary small block"
+                onClick={onEditTeam}
+              >
+                编辑…
+              </button>
+              <button
+                type="button"
+                className="danger small block"
+                onClick={onDeleteTeam}
+              >
+                删除…
+              </button>
+            </div>
           </>
         ) : bot ? (
           <>
@@ -71,6 +95,22 @@ export function DetailPanel({
               {bot.model ? ` · ${bot.model}` : ""}
             </p>
             {bot.prompt && <p className="detail-prompt">{bot.prompt}</p>}
+            <div className="detail-actions">
+              <button
+                type="button"
+                className="secondary small block"
+                onClick={onEditBot}
+              >
+                编辑…
+              </button>
+              <button
+                type="button"
+                className="danger small block"
+                onClick={onDeleteBot}
+              >
+                删除…
+              </button>
+            </div>
           </>
         ) : (
           <p className="detail-muted">本频道暂无选中联系人</p>

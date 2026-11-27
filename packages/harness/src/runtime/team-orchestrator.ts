@@ -10,6 +10,7 @@ import type { Registry } from "../domain/registry.js";
 import type { EventHub } from "../events/event-hub.js";
 import type { TurnManager } from "./turn-manager.js";
 import { withTranscriptHistory } from "../domain/transcript-history.js";
+import { saveUploads } from "../persistence/uploads.js";
 import type { TurnContext } from "@botmaestro/driver-core";
 import type { BotMeta } from "@botmaestro/protocol";
 
@@ -21,6 +22,7 @@ export class TeamOrchestrator {
     private readonly transcripts: TranscriptStore,
     private readonly turns: TurnManager,
     private readonly hub: EventHub,
+    private readonly dataDir: string,
   ) {}
 
   abortThread(threadId: string): void {
@@ -46,11 +48,16 @@ export class TeamOrchestrator {
     channelId: string,
     teamId: string,
     userText: string,
+    images?: { mime: string; base64: string }[],
   ): Promise<{ turnId: string; threadId: string; status: "started" }> {
     this.registry.assertTeamOnChannel(channelId, teamId);
     const team = this.registry.requireTeam(teamId);
     const captain = this.registry.requireBot(team.captainBotId);
     const ctx = buildTeamTurnContext(this.registry, channelId, team, userText);
+    if (images?.length) {
+      ctx.images = images;
+      ctx.imagePaths = await saveUploads(this.dataDir, ctx.threadId, images);
+    }
     const rich = await withTranscriptHistory(this.transcripts, ctx);
 
     await this.transcripts.append(ctx.threadId, {
@@ -58,6 +65,7 @@ export class TeamOrchestrator {
       role: "user",
       text: userText,
       ts: new Date().toISOString(),
+      ...(images?.length ? { images } : {}),
     });
 
     const { turnId, threadId } = await this.startTurn(rich, captain);
