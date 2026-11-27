@@ -49,12 +49,15 @@
     ],
     "mac": {
       "category": "public.app-category.developer-tools",
+      "icon": "assets/icon.icns",
       "target": ["dir", "dmg"]
     },
     "win": {
+      "icon": "assets/icon.png",
       "target": ["dir", "nsis"]
     },
     "linux": {
+      "icon": "assets/icon.png",
       "target": ["dir"]
     }
   }
