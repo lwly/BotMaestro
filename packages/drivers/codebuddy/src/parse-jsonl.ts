@@ -9,6 +9,8 @@ export interface CodeBuddyContentBlock {
   id?: string;
   tool_use_id?: string;
   content?: string | unknown;
+  /** tool_result 块的失败标记（stream-json 形状）。 */
+  is_error?: boolean;
 }
 
 export interface CodeBuddyJsonlRow {
@@ -40,6 +42,12 @@ function contentBlocks(
   return content;
 }
 
+function blockSummary(input: Record<string, unknown>, fallback: string): string {
+  if (typeof input.command === "string") return input.command;
+  if (typeof input.path === "string") return input.path;
+  return fallback;
+}
+
 function mapAssistantBlocks(
   blocks: CodeBuddyContentBlock[],
   base: { v: 1; threadId: string; turnId: string },
@@ -50,19 +58,43 @@ function mapAssistantBlocks(
       events.push({ ...base, type: "message.delta", delta: block.text });
     } else if (block.type === "tool_use" && block.name) {
       const input = block.input ?? {};
-      const summary =
-        typeof input.command === "string"
-          ? input.command
-          : typeof input.path === "string"
-            ? input.path
-            : block.name;
+      const full = blockSummary(input, block.name);
       events.push({
         ...base,
         type: "tool.invoked",
         toolName: block.name,
-        summary: String(summary).slice(0, 200),
+        summary: String(full).slice(0, 200),
+        input: String(full),
+        stepKey: block.id,
       });
     }
+  }
+  return events;
+}
+
+/** user 行携带 tool_result：按 tool_use_id 关联更新对应步骤的输出/失败态。 */
+function mapToolResults(
+  blocks: CodeBuddyContentBlock[],
+  base: { v: 1; threadId: string; turnId: string },
+): RuntimeEvent[] {
+  const events: RuntimeEvent[] = [];
+  for (const block of blocks) {
+    if (block.type !== "tool_result" || !block.tool_use_id) continue;
+    const output =
+      typeof block.content === "string"
+        ? block.content
+        : block.content == null
+          ? ""
+          : JSON.stringify(block.content);
+    events.push({
+      ...base,
+      type: "tool.invoked",
+      toolName: block.name ?? "tool",
+      summary: block.is_error ? "工具执行失败" : "工具执行完成",
+      output: output.slice(0, 8000) || undefined,
+      failed: block.is_error === true ? true : undefined,
+      stepKey: block.tool_use_id,
+    });
   }
   return events;
 }
@@ -81,8 +113,9 @@ export function mapCodeBuddyRowToRuntime(
 
   switch (type) {
     case "system":
-    case "user":
       return [];
+    case "user":
+      return mapToolResults(contentBlocks(row.message?.content), base);
     case "assistant":
       return mapAssistantBlocks(contentBlocks(row.message?.content), base);
     case "result": {

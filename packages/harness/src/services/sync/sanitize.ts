@@ -2,7 +2,7 @@
  * Strip fields that must never leave the machine (F-SYNC-05 / TECH §19.2).
  * Approvals audit, engine keys, CLI paths, and local cwd absolute paths.
  */
-import type { BotMeta, Channel, TeamMeta } from "@botmaestro/protocol";
+import type { BotMeta, Project, SessionMeta, TeamMeta } from "@botmaestro/protocol";
 
 /** Keys that must never appear in a Sync push payload. */
 export const FORBIDDEN_SYNC_KEYS = [
@@ -25,10 +25,24 @@ export const FORBIDDEN_SYNC_KEYS = [
 
 export type ForbiddenSyncKey = (typeof FORBIDDEN_SYNC_KEYS)[number];
 
-export function sanitizeChannel(channel: Channel): Omit<Channel, "cwd"> & {
+/** 项目上云前剥掉本地绝对路径 cwd；其余字段（含项目指令 sharedPrompt）可上云。 */
+export function sanitizeProject(project: Project): Omit<Project, "cwd"> & {
   cwd?: undefined;
 } {
-  const { cwd: _cwd, ...rest } = channel;
+  const { cwd: _cwd, ...rest } = project;
+  return rest;
+}
+
+/**
+ * Session 上云前剥掉本地绝对路径 cwd（对齐 project/bot）；
+ * 其余字段（含 extraPrompt 附加指令）可上云。
+ */
+export function sanitizeSession(
+  session: SessionMeta,
+): Omit<SessionMeta, "cwd"> & {
+  cwd?: undefined;
+} {
+  const { cwd: _cwd, ...rest } = session;
   return rest;
 }
 

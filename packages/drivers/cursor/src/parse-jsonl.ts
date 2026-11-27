@@ -44,6 +44,7 @@ function textFromAssistant(row: CursorJsonlRow): string | undefined {
 function summarizeToolCall(toolCall: CursorJsonlRow["tool_call"]): {
   toolName: string;
   summary: string;
+  stepKey: string;
 } | null {
   if (!toolCall) return null;
   for (const [key, value] of Object.entries(toolCall)) {
@@ -51,7 +52,11 @@ function summarizeToolCall(toolCall: CursorJsonlRow["tool_call"]): {
     const path = value?.args?.path;
     const command = value?.args?.command;
     const summary = path ?? command ?? key;
-    return { toolName: name.charAt(0).toUpperCase() + name.slice(1), summary };
+    return {
+      toolName: name.charAt(0).toUpperCase() + name.slice(1),
+      summary,
+      stepKey: `cursor:${key}:${summary}`,
+    };
   }
   return null;
 }
@@ -78,15 +83,21 @@ export function mapCursorRowToRuntime(
       return [{ ...base, type: "message.delta", delta: text }];
     }
     case "tool_call": {
+      // 仅 started 发步骤事件；completed 行不带 args，无法可靠关联 stepKey，
+      // 硬发会产生重复步骤。单步失败标红暂不支持（turn.failed 已覆盖错误场景）。
       if (row.subtype !== "started") return [];
       const info = summarizeToolCall(row.tool_call);
       if (!info) return [];
+      const entry = Object.values(row.tool_call ?? {})[0];
+      const input = entry?.args?.command ?? entry?.args?.path;
       return [
         {
           ...base,
           type: "tool.invoked",
           toolName: info.toolName,
           summary: info.summary,
+          input: input ?? undefined,
+          stepKey: info.stepKey,
         },
       ];
     }

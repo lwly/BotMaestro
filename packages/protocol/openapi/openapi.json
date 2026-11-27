@@ -8,7 +8,8 @@
   "servers": [{ "url": "http://127.0.0.1:8799" }],
   "tags": [
     { "name": "Health" },
-    { "name": "Channels" },
+    { "name": "Projects" },
+    { "name": "Sessions" },
     { "name": "Bots" },
     { "name": "Teams" },
     { "name": "Chat" },
@@ -58,28 +59,28 @@
         }
       }
     },
-    "/channels": {
+    "/projects": {
       "get": {
-        "tags": ["Channels"],
-        "operationId": "listChannels",
+        "tags": ["Projects"],
+        "operationId": "listProjects",
         "responses": {
           "200": {
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/ChannelList" }
+                "schema": { "$ref": "#/components/schemas/ProjectList" }
               }
             }
           }
         }
       },
       "post": {
-        "tags": ["Channels"],
-        "operationId": "createChannel",
+        "tags": ["Projects"],
+        "operationId": "createProject",
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
-              "schema": { "$ref": "#/components/schemas/Channel" }
+              "schema": { "$ref": "#/components/schemas/Project" }
             }
           }
         },
@@ -87,7 +88,7 @@
           "201": {
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/Channel" }
+                "schema": { "$ref": "#/components/schemas/Project" }
               }
             }
           },
@@ -95,16 +96,16 @@
         }
       }
     },
-    "/channels/{channelId}": {
+    "/projects/{projectId}": {
       "get": {
-        "tags": ["Channels"],
-        "operationId": "getChannel",
-        "parameters": [{ "$ref": "#/components/parameters/channelId" }],
+        "tags": ["Projects"],
+        "operationId": "getProject",
+        "parameters": [{ "$ref": "#/components/parameters/projectId" }],
         "responses": {
           "200": {
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/Channel" }
+                "schema": { "$ref": "#/components/schemas/Project" }
               }
             }
           },
@@ -112,14 +113,14 @@
         }
       },
       "patch": {
-        "tags": ["Channels"],
-        "operationId": "patchChannel",
-        "parameters": [{ "$ref": "#/components/parameters/channelId" }],
+        "tags": ["Projects"],
+        "operationId": "patchProject",
+        "parameters": [{ "$ref": "#/components/parameters/projectId" }],
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
-              "schema": { "$ref": "#/components/schemas/ChannelPatch" }
+              "schema": { "$ref": "#/components/schemas/ProjectPatch" }
             }
           }
         },
@@ -127,7 +128,7 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/Channel" }
+                "schema": { "$ref": "#/components/schemas/Project" }
               }
             }
           },
@@ -136,9 +137,10 @@
         }
       },
       "delete": {
-        "tags": ["Channels"],
-        "operationId": "deleteChannel",
-        "parameters": [{ "$ref": "#/components/parameters/channelId" }],
+        "tags": ["Projects"],
+        "operationId": "deleteProject",
+        "summary": "删除项目并级联删除其下全部会话（至少保留 1 个项目）",
+        "parameters": [{ "$ref": "#/components/parameters/projectId" }],
         "responses": {
           "200": {
             "content": {
@@ -148,101 +150,49 @@
             }
           },
           "404": { "$ref": "#/components/responses/NotFound" },
-          "409": { "$ref": "#/components/responses/LastChannel" }
+          "400": { "$ref": "#/components/responses/LastProject" }
         }
       }
     },
-    "/channels/{channelId}/roster": {
+    "/projects/{projectId}/sessions": {
       "get": {
-        "tags": ["Channels"],
-        "operationId": "getChannelRoster",
-        "parameters": [{ "$ref": "#/components/parameters/channelId" }],
+        "tags": ["Sessions"],
+        "operationId": "listProjectSessions",
+        "summary": "项目会话列表（含 preview/unread，取代旧 roster）",
+        "parameters": [{ "$ref": "#/components/parameters/projectId" }],
         "responses": {
           "200": {
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/ChannelRoster" }
-              }
-            }
-          },
-          "404": { "$ref": "#/components/responses/NotFound" }
-        }
-      }
-    },
-    "/channels/{channelId}/bots/{botId}": {
-      "post": {
-        "tags": ["Channels"],
-        "operationId": "addBotToChannel",
-        "summary": "将 Bot 加入频道",
-        "parameters": [
-          { "$ref": "#/components/parameters/channelId" },
-          { "$ref": "#/components/parameters/botId" }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": { "$ref": "#/components/schemas/Channel" }
+                "schema": { "$ref": "#/components/schemas/ProjectSessionList" }
               }
             }
           },
           "404": { "$ref": "#/components/responses/NotFound" }
         }
       },
-      "delete": {
-        "tags": ["Channels"],
-        "operationId": "removeBotFromChannel",
-        "parameters": [
-          { "$ref": "#/components/parameters/channelId" },
-          { "$ref": "#/components/parameters/botId" }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": { "$ref": "#/components/schemas/Channel" }
-              }
-            }
-          },
-          "404": { "$ref": "#/components/responses/NotFound" }
-        }
-      }
-    },
-    "/channels/{channelId}/teams/{teamId}": {
       "post": {
-        "tags": ["Teams"],
-        "operationId": "addTeamToChannel",
-        "summary": "将小队加入频道",
-        "parameters": [
-          { "$ref": "#/components/parameters/channelId" },
-          { "$ref": "#/components/parameters/teamId" }
-        ],
+        "tags": ["Sessions"],
+        "operationId": "createSession",
+        "summary": "新建会话（对象为全局 Bot 或小队，二选一）",
+        "parameters": [{ "$ref": "#/components/parameters/projectId" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/SessionCreate" }
+            }
+          }
+        },
         "responses": {
-          "200": {
+          "201": {
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/Channel" }
+                "schema": { "$ref": "#/components/schemas/SessionMeta" }
               }
             }
           },
-          "404": { "$ref": "#/components/responses/NotFound" }
-        }
-      },
-      "delete": {
-        "tags": ["Teams"],
-        "operationId": "removeTeamFromChannel",
-        "parameters": [
-          { "$ref": "#/components/parameters/channelId" },
-          { "$ref": "#/components/parameters/teamId" }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": { "$ref": "#/components/schemas/Channel" }
-              }
-            }
-          },
+          "400": { "$ref": "#/components/responses/ValidationError" },
           "404": { "$ref": "#/components/responses/NotFound" }
         }
       }
@@ -341,6 +291,24 @@
         }
       }
     },
+    "/bots/{botId}/impact": {
+      "get": {
+        "tags": ["Bots"],
+        "operationId": "getBotImpact",
+        "summary": "删除 Bot 前的影响统计（引用会话数）",
+        "parameters": [{ "$ref": "#/components/parameters/botId" }],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/TargetImpact" }
+              }
+            }
+          },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
     "/teams": {
       "get": {
         "tags": ["Teams"],
@@ -434,15 +402,30 @@
         }
       }
     },
-    "/channels/{channelId}/bots/{botId}/messages": {
+    "/teams/{teamId}/impact": {
+      "get": {
+        "tags": ["Teams"],
+        "operationId": "getTeamImpact",
+        "summary": "删除小队前的影响统计（引用会话数）",
+        "parameters": [{ "$ref": "#/components/parameters/teamId" }],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/TargetImpact" }
+              }
+            }
+          },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/sessions/{sessionId}/messages": {
       "post": {
         "tags": ["Chat"],
-        "operationId": "postBotMessage",
-        "summary": "Bot 对话",
-        "parameters": [
-          { "$ref": "#/components/parameters/channelId" },
-          { "$ref": "#/components/parameters/botId" }
-        ],
+        "operationId": "postSessionMessage",
+        "summary": "会话发消息（Bot 与小队统一入口；小队走队长接单）",
+        "parameters": [{ "$ref": "#/components/parameters/sessionId" }],
         "requestBody": {
           "required": true,
           "content": {
@@ -453,7 +436,7 @@
         },
         "responses": {
           "202": {
-            "description": "Turn 已启动",
+            "description": "Turn 已启动；threadId 即 sessionId",
             "content": {
               "application/json": {
                 "schema": { "$ref": "#/components/schemas/MessageAccepted" }
@@ -467,46 +450,13 @@
         }
       }
     },
-    "/channels/{channelId}/teams/{teamId}/messages": {
-      "post": {
-        "tags": ["Chat"],
-        "operationId": "postTeamMessage",
-        "summary": "小队对话（队长接单）",
-        "parameters": [
-          { "$ref": "#/components/parameters/channelId" },
-          { "$ref": "#/components/parameters/teamId" }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": { "$ref": "#/components/schemas/SendMessageRequest" }
-            }
-          }
-        },
-        "responses": {
-          "202": {
-            "content": {
-              "application/json": {
-                "schema": { "$ref": "#/components/schemas/MessageAccepted" }
-              }
-            }
-          },
-          "400": { "$ref": "#/components/responses/ValidationError" },
-          "404": { "$ref": "#/components/responses/NotFound" },
-          "409": { "$ref": "#/components/responses/ThreadBusy" },
-          "429": { "$ref": "#/components/responses/TooManyTurns" }
-        }
-      }
-    },
-    "/channels/{channelId}/bots/{botId}/events": {
+    "/sessions/{sessionId}/events": {
       "get": {
         "tags": ["Events"],
-        "operationId": "subscribeBotEvents",
-        "summary": "Bot 线程 SSE",
+        "operationId": "subscribeSessionEvents",
+        "summary": "会话 SSE（`event: runtime` / `event: ping`）",
         "parameters": [
-          { "$ref": "#/components/parameters/channelId" },
-          { "$ref": "#/components/parameters/botId" },
+          { "$ref": "#/components/parameters/sessionId" },
           { "$ref": "#/components/parameters/since" }
         ],
         "responses": {
@@ -522,22 +472,58 @@
         }
       }
     },
-    "/channels/{channelId}/teams/{teamId}/events": {
+    "/sessions/{sessionId}": {
       "get": {
-        "tags": ["Events"],
-        "operationId": "subscribeTeamEvents",
-        "summary": "小队线程 SSE",
-        "parameters": [
-          { "$ref": "#/components/parameters/channelId" },
-          { "$ref": "#/components/parameters/teamId" },
-          { "$ref": "#/components/parameters/since" }
-        ],
+        "tags": ["Sessions"],
+        "operationId": "getSession",
+        "summary": "会话详情（含内联 target）",
+        "parameters": [{ "$ref": "#/components/parameters/sessionId" }],
         "responses": {
           "200": {
-            "description": "text/event-stream",
             "content": {
-              "text/event-stream": {
-                "schema": { "type": "string" }
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/SessionSummary" }
+              }
+            }
+          },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      },
+      "patch": {
+        "tags": ["Sessions"],
+        "operationId": "patchSession",
+        "summary": "重命名 / 置顶 / 归档",
+        "parameters": [{ "$ref": "#/components/parameters/sessionId" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/SessionPatch" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/SessionMeta" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/ValidationError" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      },
+      "delete": {
+        "tags": ["Sessions"],
+        "operationId": "deleteSession",
+        "summary": "删除会话并清空 transcript（不删除 Bot/小队本身）",
+        "parameters": [{ "$ref": "#/components/parameters/sessionId" }],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Ok" }
               }
             }
           },
@@ -888,11 +874,18 @@
   },
   "components": {
     "parameters": {
-      "channelId": {
-        "name": "channelId",
+      "projectId": {
+        "name": "projectId",
         "in": "path",
         "required": true,
         "schema": { "type": "string", "minLength": 1 }
+      },
+      "sessionId": {
+        "name": "sessionId",
+        "in": "path",
+        "required": true,
+        "schema": { "type": "string", "minLength": 1 },
+        "description": "会话 id；即 threadId（如 `sess-x7k2`）"
       },
       "botId": {
         "name": "botId",
@@ -911,7 +904,7 @@
         "in": "path",
         "required": true,
         "schema": { "type": "string", "minLength": 1 },
-        "description": "如 `work:eng` 或 `team:work:squad`"
+        "description": "threadId 即 sessionId（如 `sess-x7k2`）"
       },
       "turnId": {
         "name": "turnId",
@@ -974,8 +967,8 @@
           }
         }
       },
-      "LastChannel": {
-        "description": "LAST_CHANNEL",
+      "LastProject": {
+        "description": "LAST_PROJECT",
         "content": {
           "application/json": {
             "schema": { "$ref": "#/components/schemas/ApiError" }
@@ -994,7 +987,23 @@
           "engines": {
             "type": "array",
             "items": { "$ref": "#/components/schemas/ProbeResult" }
+          },
+          "lastMigration": {
+            "oneOf": [
+              { "$ref": "#/components/schemas/MigrationSummary" },
+              { "type": "null" }
+            ]
           }
+        }
+      },
+      "MigrationSummary": {
+        "type": "object",
+        "description": "v0.5 → v0.6 一次性迁移摘要（本次启动执行过迁移时透出）",
+        "required": ["migratedAt", "projectCount", "sessionCount"],
+        "properties": {
+          "migratedAt": { "type": "string", "format": "date-time" },
+          "projectCount": { "type": "integer", "minimum": 0 },
+          "sessionCount": { "type": "integer", "minimum": 0 }
         }
       },
       "ProbeResult": {
@@ -1021,36 +1030,112 @@
           }
         }
       },
-      "Channel": {
+      "Project": {
         "type": "object",
-        "required": ["id", "name", "botIds", "teamIds"],
+        "description": "项目（原 Channel；阵容概念取消）",
+        "required": ["id", "name"],
         "properties": {
           "id": { "type": "string", "minLength": 1 },
           "name": { "type": "string", "minLength": 1 },
           "sharedPrompt": { "type": "string" },
-          "cwd": { "type": "string" },
-          "botIds": { "type": "array", "items": { "type": "string" } },
-          "teamIds": { "type": "array", "items": { "type": "string" } }
+          "cwd": { "type": "string" }
         }
       },
-      "ChannelPatch": {
+      "ProjectPatch": {
         "type": "object",
         "properties": {
           "name": { "type": "string", "minLength": 1 },
           "sharedPrompt": { "type": "string" },
-          "cwd": { "type": "string" },
-          "botIds": { "type": "array", "items": { "type": "string" } },
-          "teamIds": { "type": "array", "items": { "type": "string" } }
+          "cwd": { "type": "string" }
         }
       },
-      "ChannelList": {
+      "ProjectList": {
         "type": "object",
-        "required": ["channels"],
+        "required": ["projects"],
         "properties": {
-          "channels": {
+          "projects": {
             "type": "array",
-            "items": { "$ref": "#/components/schemas/Channel" }
+            "items": { "$ref": "#/components/schemas/Project" }
           }
+        }
+      },
+      "SessionMeta": {
+        "type": "object",
+        "description": "聊天会话（一级实体，取代 Thread）；id 即 threadId，禁含 `:`",
+        "required": ["id", "projectId", "targetType", "targetId", "name", "createdAt"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "projectId": { "type": "string", "minLength": 1 },
+          "targetType": { "type": "string", "enum": ["bot", "team"] },
+          "targetId": { "type": "string", "minLength": 1 },
+          "name": { "type": "string", "minLength": 1 },
+          "createdAt": { "type": "string" },
+          "pinned": { "type": "boolean", "default": false },
+          "archived": { "type": "boolean", "default": false },
+          "cwd": { "type": "string", "description": "会话级工作目录覆盖" },
+          "extraPrompt": { "type": "string", "description": "会话级附加指令，追加在 system 末尾" }
+        }
+      },
+      "SessionCreate": {
+        "type": "object",
+        "description": "新建会话；projectId 由路径参数提供；name 缺省服务端取对象名",
+        "required": ["targetType", "targetId"],
+        "properties": {
+          "projectId": { "type": "string", "minLength": 1 },
+          "targetType": { "type": "string", "enum": ["bot", "team"] },
+          "targetId": { "type": "string", "minLength": 1 },
+          "name": { "type": "string", "minLength": 1 },
+          "cwd": { "type": "string" },
+          "extraPrompt": { "type": "string" }
+        }
+      },
+      "SessionPatch": {
+        "type": "object",
+        "description": "重命名 / 置顶 / 归档 / 会话级 cwd 与附加指令（cwd、extraPrompt 显式 null 为清除）",
+        "properties": {
+          "name": { "type": "string", "minLength": 1 },
+          "pinned": { "type": "boolean" },
+          "archived": { "type": "boolean" },
+          "cwd": { "type": ["string", "null"] },
+          "extraPrompt": { "type": ["string", "null"] }
+        }
+      },
+      "SessionSummary": {
+        "type": "object",
+        "description": "会话列表项：session + 内联 target（Bot 或小队）",
+        "required": ["session", "target", "preview", "unread", "approvalPending"],
+        "properties": {
+          "session": { "$ref": "#/components/schemas/SessionMeta" },
+          "target": {
+            "oneOf": [
+              { "$ref": "#/components/schemas/BotMeta" },
+              { "$ref": "#/components/schemas/TeamMeta" }
+            ]
+          },
+          "preview": { "type": ["string", "null"] },
+          "unread": { "type": "integer", "minimum": 0 },
+          "approvalPending": { "type": "boolean" }
+        }
+      },
+      "ProjectSessionList": {
+        "type": "object",
+        "required": ["projectId", "sessions"],
+        "properties": {
+          "projectId": { "type": "string" },
+          "sessions": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/SessionSummary" }
+          }
+        }
+      },
+      "TargetImpact": {
+        "type": "object",
+        "description": "删除 Bot/小队前的二次确认数据（OQ-N9）",
+        "required": ["targetType", "targetId", "sessionCount"],
+        "properties": {
+          "targetType": { "type": "string", "enum": ["bot", "team"] },
+          "targetId": { "type": "string" },
+          "sessionCount": { "type": "integer", "minimum": 0 }
         }
       },
       "BotMeta": {
@@ -1124,60 +1209,6 @@
           "teams": {
             "type": "array",
             "items": { "$ref": "#/components/schemas/TeamMeta" }
-          }
-        }
-      },
-      "RosterBotEntry": {
-        "type": "object",
-        "required": [
-          "bot",
-          "threadId",
-          "preview",
-          "unread",
-          "pinned",
-          "approvalPending"
-        ],
-        "properties": {
-          "bot": { "$ref": "#/components/schemas/BotMeta" },
-          "threadId": { "type": "string" },
-          "preview": { "type": ["string", "null"] },
-          "unread": { "type": "integer", "minimum": 0 },
-          "pinned": { "type": "boolean" },
-          "approvalPending": { "type": "boolean" }
-        }
-      },
-      "RosterTeamEntry": {
-        "type": "object",
-        "required": [
-          "team",
-          "threadId",
-          "preview",
-          "unread",
-          "pinned",
-          "approvalPending"
-        ],
-        "properties": {
-          "team": { "$ref": "#/components/schemas/TeamMeta" },
-          "threadId": { "type": "string" },
-          "preview": { "type": ["string", "null"] },
-          "unread": { "type": "integer", "minimum": 0 },
-          "pinned": { "type": "boolean" },
-          "approvalPending": { "type": "boolean" }
-        }
-      },
-      "ChannelRoster": {
-        "type": "object",
-        "required": ["channelId", "channel", "bots", "teams"],
-        "properties": {
-          "channelId": { "type": "string" },
-          "channel": { "$ref": "#/components/schemas/Channel" },
-          "bots": {
-            "type": "array",
-            "items": { "$ref": "#/components/schemas/RosterBotEntry" }
-          },
-          "teams": {
-            "type": "array",
-            "items": { "$ref": "#/components/schemas/RosterTeamEntry" }
           }
         }
       },
@@ -1418,7 +1449,7 @@
           "THREAD_BUSY",
           "ENGINE_UNAVAILABLE",
           "REFERENCED",
-          "LAST_CHANNEL",
+          "LAST_PROJECT",
           "TOO_MANY_TURNS",
           "UNAUTHORIZED",
           "CONFLICT",

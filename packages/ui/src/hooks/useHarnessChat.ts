@@ -1,33 +1,28 @@
-import { botThreadId, teamThreadId } from "@botmaestro/protocol";
 import type { RuntimeEvent } from "@botmaestro/protocol";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  eventsUrl,
+  clearTranscript,
   fetchHealth,
   fetchTranscript,
   interruptTurn,
   parseRuntimeEvent,
   postApproval,
-  clearTranscript,
   sendMessage,
-  sendTeamMessage,
-  teamEventsUrl,
+  sessionEventsUrl,
   type ImageAttachment,
 } from "../api.js";
 import {
   finalizedTurnIdsFromLines,
   linesToItems,
   shouldSkipReplayedRuntime,
+  upsertToolStep,
   type ChatItem,
+  type ToolStep,
 } from "../chat-items.js";
 import {
   HEALTH_RECONNECT_MS,
   isHarnessReachable,
 } from "../util/health-poll.js";
-
-export type ChatContact =
-  | { kind: "bot"; botId: string }
-  | { kind: "team"; teamId: string };
 
 export interface PendingApproval {
   approvalId: string;
@@ -54,12 +49,9 @@ export function fileToImageAttachment(file: File): Promise<ImageAttachment> {
 
 export type { ChatItem };
 
-export function useHarnessChat(channelId: string, contact: ChatContact | null) {
-  const threadId = contact
-    ? contact.kind === "bot"
-      ? botThreadId(channelId, contact.botId)
-      : teamThreadId(channelId, contact.teamId)
-    : null;
+export function useHarnessChat(sessionId: string | null, isTeamSession: boolean) {
+  // threadId ≡ sessionId（服务端生成时即无冒号）
+  const threadId = sessionId;
   const [connected, setConnected] = useState(false);
   const [version, setVersion] = useState("");
   const [items, setItems] = useState<ChatItem[]>([]);
@@ -71,10 +63,16 @@ export function useHarnessChat(channelId: string, contact: ChatContact | null) {
     null,
   );
   const [activeTurnId, setActiveTurnId] = useState<string | null>(null);
+  /** busy 期间「思考中」已等待秒数（逐秒跳动）。 */
+  const [thinkingSeconds, setThinkingSeconds] = useState(0);
   const streamRef = useRef(new Map<string, string>());
+  /** 进行中 turn 的工具步骤（tool.invoked 按 stepKey 归并）。 */
+  const stepsRef = useRef(new Map<string, ToolStep[]>());
+  /** 进行中 turn 的开始时间（live 气泡时间戳，finalize 后回填到正式气泡）。 */
+  const liveTsRef = useRef(new Map<string, string>());
   const lastSseId = useRef<string | undefined>(undefined);
   const finalizedTurnIds = useRef(new Set<string>());
-  /** True after a successful transcript snapshot for the current contact. */
+  /** True after a successful transcript snapshot for the current session. */
   const bootstrappedRef = useRef(false);
 
   const applyRuntime = useCallback((ev: RuntimeEvent) => {
@@ -84,17 +82,25 @@ export function useHarnessChat(channelId: string, contact: ChatContact | null) {
       const prev = streamRef.current.get(ev.turnId) ?? "";
       const next = prev + ev.delta;
       streamRef.current.set(ev.turnId, next);
+      let liveTs = liveTsRef.current.get(ev.turnId);
+      if (!liveTs) {
+        liveTs = ev.ts ?? new Date().toISOString();
+        liveTsRef.current.set(ev.turnId, liveTs);
+      }
       setItems((list) => {
         const liveId = ev.memberBotId
           ? `live-${ev.turnId}-${ev.memberBotId}`
           : `live-${ev.turnId}`;
         const idx = list.findIndex((m) => m.id === liveId);
+        const liveSteps = stepsRef.current.get(ev.turnId);
         const row: ChatItem = {
           id: liveId,
           role: "assistant",
           text: next,
           streaming: true,
           memberBotId: ev.memberBotId,
+          ts: liveTs,
+          ...(liveSteps && liveSteps.length > 0 ? { steps: liveSteps } : {}),
         };
         if (idx >= 0) {
           const copy = [...list];
@@ -104,10 +110,27 @@ export function useHarnessChat(channelId: string, contact: ChatContact | null) {
         return [...list, row];
       });
     }
+    if (ev.type === "tool.invoked") {
+      const steps = upsertToolStep(stepsRef.current.get(ev.turnId) ?? [], ev);
+      stepsRef.current.set(ev.turnId, steps);
+      // 已有 live 气泡时把步骤同步上去（队长/成员 live 项都以 live-<turnId> 开头；
+      // 不存在则等 message.delta 建立时再挂）
+      setItems((list) =>
+        list.map((m) =>
+          m.id === `live-${ev.turnId}` || m.id.startsWith(`live-${ev.turnId}-`)
+            ? { ...m, steps }
+            : m,
+        ),
+      );
+    }
     if (ev.type === "turn.completed" || ev.type === "turn.failed") {
       finalizedTurnIds.current.add(ev.turnId);
       const text = streamRef.current.get(ev.turnId) ?? "";
       streamRef.current.delete(ev.turnId);
+      const steps = stepsRef.current.get(ev.turnId);
+      stepsRef.current.delete(ev.turnId);
+      const turnTs = ev.ts ?? liveTsRef.current.get(ev.turnId);
+      liveTsRef.current.delete(ev.turnId);
       setItems((list) => {
         const withoutLive = list.filter(
           (m) =>
@@ -116,14 +139,34 @@ export function useHarnessChat(channelId: string, contact: ChatContact | null) {
         );
         if (!text && ev.type === "turn.failed") {
           const fail = ev.type === "turn.failed" ? ev.messageZh : "";
-          return [...withoutLive, { id: `turn-${ev.turnId}`, role: "assistant", text: fail }];
+          return [
+            ...withoutLive,
+            {
+              id: `turn-${ev.turnId}`,
+              role: "assistant",
+              text: fail,
+              ts: turnTs,
+              ...(steps && steps.length > 0 ? { steps } : {}),
+            },
+          ];
         }
         if (text) {
-          return [...withoutLive, { id: `turn-${ev.turnId}`, role: "assistant", text }];
+          return [
+            ...withoutLive,
+            {
+              id: `turn-${ev.turnId}`,
+              role: "assistant",
+              text,
+              ts: turnTs,
+              ...(steps && steps.length > 0 ? { steps } : {}),
+            },
+          ];
         }
         return withoutLive;
       });
-      if (contact?.kind === "bot" || ev.type === "turn.failed") {
+      // 小队会话要等 orchestration.completed 才结束 busy（成员串行回报）；
+      // Bot 会话单个 turn.completed 即结束。
+      if (!isTeamSession || ev.type === "turn.failed") {
         setBusy(false);
       }
       setActiveTurnId(null);
@@ -181,12 +224,12 @@ export function useHarnessChat(channelId: string, contact: ChatContact | null) {
       setBusy(true);
       setActiveTurnId(ev.turnId);
     }
-  }, [contact]);
+  }, [isTeamSession]);
 
   useEffect(() => {
     let cancelled = false;
-    // 无选中联系人（频道为空）：只探测 Harness 存活，不拉取会话
-    if (!contact || !threadId) {
+    // 无选中会话：只探测 Harness 存活，不拉取 transcript
+    if (!sessionId || !threadId) {
       void (async () => {
         try {
           const health = await fetchHealth();
@@ -237,7 +280,7 @@ export function useHarnessChat(channelId: string, contact: ChatContact | null) {
     return () => {
       cancelled = true;
     };
-  }, [threadId, channelId, contact]);
+  }, [sessionId, threadId]);
 
   /** When down, poll /health until up again, then re-open SSE with Last-Event-ID. */
   useEffect(() => {
@@ -294,12 +337,8 @@ export function useHarnessChat(channelId: string, contact: ChatContact | null) {
   }, [connected, threadId]);
 
   useEffect(() => {
-    if (!connected || !contact || !threadId) return undefined;
-    const url =
-      contact.kind === "bot"
-        ? eventsUrl(channelId, contact.botId, lastSseId.current)
-        : teamEventsUrl(channelId, contact.teamId, lastSseId.current);
-    const es = new EventSource(url);
+    if (!connected || !sessionId || !threadId) return undefined;
+    const es = new EventSource(sessionEventsUrl(sessionId, lastSseId.current));
 
     es.addEventListener("runtime", (e) => {
       const msg = e as MessageEvent<string>;
@@ -316,11 +355,13 @@ export function useHarnessChat(channelId: string, contact: ChatContact | null) {
     };
 
     return () => es.close();
-  }, [connected, applyRuntime, channelId, contact]);
+  }, [connected, applyRuntime, sessionId, threadId]);
 
   useEffect(() => {
     setItems([]);
     streamRef.current.clear();
+    stepsRef.current.clear();
+    liveTsRef.current.clear();
     finalizedTurnIds.current.clear();
     lastSseId.current = undefined;
     bootstrappedRef.current = false;
@@ -328,7 +369,20 @@ export function useHarnessChat(channelId: string, contact: ChatContact | null) {
     setActiveTurnId(null);
     setBusy(false);
     setPendingImages([]);
-  }, [channelId, contact]);
+  }, [sessionId, threadId]);
+
+  useEffect(() => {
+    if (!busy) {
+      setThinkingSeconds(0);
+      return undefined;
+    }
+    const started = Date.now();
+    setThinkingSeconds(0);
+    const timer = window.setInterval(() => {
+      setThinkingSeconds(Math.floor((Date.now() - started) / 1000));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [busy]);
 
   const addImages = useCallback(async (files: Iterable<File>) => {
     const incoming = [...files].filter((f) => f.type.startsWith("image/"));
@@ -359,27 +413,30 @@ export function useHarnessChat(channelId: string, contact: ChatContact | null) {
 
   const submit = useCallback(async () => {
     const text = draft.trim();
-    if (!contact || (!text && pendingImages.length === 0) || busy) return;
+    if (!sessionId || (!text && pendingImages.length === 0) || busy) return;
     setError(null);
     setDraft("");
     const images = pendingImages;
     setPendingImages([]);
     setItems((list) => [
       ...list,
-      { id: `local-${Date.now()}`, role: "user", text, images },
+      {
+        id: `local-${Date.now()}`,
+        role: "user",
+        text,
+        images,
+        ts: new Date().toISOString(),
+      },
     ]);
     setBusy(true);
     try {
-      if (contact.kind === "bot") {
-        await sendMessage(channelId, contact.botId, text, images);
-      } else {
-        await sendTeamMessage(channelId, contact.teamId, text, images);
-      }
+      // Bot 与小队统一入口：POST /sessions/:sessionId/messages
+      await sendMessage(sessionId, text, images);
     } catch (err) {
       setBusy(false);
       setError(err instanceof Error ? err.message : "发送失败");
     }
-  }, [draft, busy, channelId, contact, pendingImages]);
+  }, [draft, busy, sessionId, pendingImages]);
 
   const decideApproval = useCallback(
     async (decision: "allow_once" | "allow_dir" | "deny") => {
@@ -411,6 +468,8 @@ export function useHarnessChat(channelId: string, contact: ChatContact | null) {
       await clearTranscript(threadId);
       setItems([]);
       streamRef.current.clear();
+      stepsRef.current.clear();
+      liveTsRef.current.clear();
       finalizedTurnIds.current.clear();
       lastSseId.current = undefined;
     } catch (err) {
@@ -426,6 +485,7 @@ export function useHarnessChat(channelId: string, contact: ChatContact | null) {
     draft,
     setDraft,
     busy,
+    thinkingSeconds,
     error,
     setError,
     submit,

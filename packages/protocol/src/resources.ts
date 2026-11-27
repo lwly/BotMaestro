@@ -1,12 +1,80 @@
 import { z } from "zod";
-import { BotMetaSchema, ChannelSchema, TeamMetaSchema } from "./api.js";
-import { botThreadId, teamThreadId } from "./ids.js";
+import {
+  BotMetaSchema,
+  ProjectSchema,
+  SessionMetaSchema,
+  TargetTypeSchema,
+  TeamMetaSchema,
+} from "./api.js";
 
-export const ChannelCreateSchema = ChannelSchema;
-export type ChannelCreate = z.infer<typeof ChannelCreateSchema>;
+// ── Project（原 Channel CRUD） ─────────────────────────────────────────
 
-export const ChannelPatchSchema = ChannelSchema.partial().omit({ id: true });
-export type ChannelPatch = z.infer<typeof ChannelPatchSchema>;
+export const ProjectCreateSchema = ProjectSchema;
+export type ProjectCreate = z.infer<typeof ProjectCreateSchema>;
+
+export const ProjectPatchSchema = ProjectSchema.partial().omit({ id: true });
+export type ProjectPatch = z.infer<typeof ProjectPatchSchema>;
+
+/** 项目列表响应（对齐 `/bots`、`/teams` 的包裹风格）。 */
+export const ProjectListSchema = z.object({
+  projects: z.array(ProjectSchema),
+});
+export type ProjectList = z.infer<typeof ProjectListSchema>;
+
+// ── Session（聊天会话 CRUD） ───────────────────────────────────────────
+
+/** 新建会话：projectId 由路径参数提供（body 内可缺省）；name 缺省服务端取对象名。 */
+export const SessionCreateSchema = SessionMetaSchema.omit({
+  id: true,
+  createdAt: true,
+  pinned: true,
+  archived: true,
+}).extend({
+  projectId: z.string().min(1).optional(),
+  name: z.string().min(1).optional(),
+});
+export type SessionCreate = z.infer<typeof SessionCreateSchema>;
+
+/**
+ * 会话 PATCH：cwd/extraPrompt 允许显式传 null，语义为「清除该字段」；
+ * 缺省（undefined）则保持原值不动（对齐 BotPatchSchema 约定）。
+ */
+export const SessionPatchSchema = z.object({
+  name: z.string().min(1).optional(),
+  pinned: z.boolean().optional(),
+  archived: z.boolean().optional(),
+  cwd: z.string().nullish(),
+  extraPrompt: z.string().nullish(),
+});
+export type SessionPatch = z.infer<typeof SessionPatchSchema>;
+
+/** 会话列表项（取代 ChannelRoster 的 bots/teams 分区）：target 按 targetType 内联，UI 免二次查。 */
+export const SessionSummarySchema = z.object({
+  session: SessionMetaSchema,
+  target: z.union([BotMetaSchema, TeamMetaSchema]),
+  preview: z.string().nullable(),
+  unread: z.number().int().nonnegative(),
+  approvalPending: z.boolean(),
+});
+export type SessionSummary = z.infer<typeof SessionSummarySchema>;
+
+/** 项目会话列表响应。 */
+export const ProjectSessionListSchema = z.object({
+  projectId: z.string(),
+  sessions: z.array(SessionSummarySchema),
+});
+export type ProjectSessionList = z.infer<typeof ProjectSessionListSchema>;
+
+// ── 删除 Bot/小队前的二次确认数据（OQ-N9） ─────────────────────────────
+
+export const TargetImpactSchema = z.object({
+  targetType: TargetTypeSchema,
+  targetId: z.string(),
+  sessionCount: z.number().int().nonnegative(),
+});
+export type TargetImpact = z.infer<typeof TargetImpactSchema>;
+
+// ── Bot / Team（全局资源，CRUD 不变） ─────────────────────────────────
 
 export const BotCreateSchema = BotMetaSchema;
 export type BotCreate = z.infer<typeof BotCreateSchema>;
@@ -24,44 +92,8 @@ export const BotPatchSchema = BotMetaSchema.partial()
   });
 export type BotPatch = z.infer<typeof BotPatchSchema>;
 
-export const RosterBotEntrySchema = z.object({
-  bot: BotMetaSchema,
-  threadId: z.string(),
-  preview: z.string().nullable(),
-  unread: z.number().int().nonnegative(),
-  pinned: z.boolean(),
-  approvalPending: z.boolean(),
-});
-export type RosterBotEntry = z.infer<typeof RosterBotEntrySchema>;
-
-export const RosterTeamEntrySchema = z.object({
-  team: TeamMetaSchema,
-  threadId: z.string(),
-  preview: z.string().nullable(),
-  unread: z.number().int().nonnegative(),
-  pinned: z.boolean(),
-  approvalPending: z.boolean(),
-});
-export type RosterTeamEntry = z.infer<typeof RosterTeamEntrySchema>;
-
-export const ChannelRosterSchema = z.object({
-  channelId: z.string(),
-  channel: ChannelSchema,
-  bots: z.array(RosterBotEntrySchema),
-  teams: z.array(RosterTeamEntrySchema),
-});
-export type ChannelRoster = z.infer<typeof ChannelRosterSchema>;
-
 export const TeamCreateSchema = TeamMetaSchema;
 export type TeamCreate = z.infer<typeof TeamCreateSchema>;
 
 export const TeamPatchSchema = TeamMetaSchema.partial().omit({ id: true });
 export type TeamPatch = z.infer<typeof TeamPatchSchema>;
-
-export function rosterThreadId(channelId: string, botId: string): string {
-  return botThreadId(channelId, botId);
-}
-
-export function rosterTeamThreadId(channelId: string, teamId: string): string {
-  return teamThreadId(channelId, teamId);
-}

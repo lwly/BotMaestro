@@ -17,7 +17,7 @@ describe("CursorCliDriver.probe", () => {
     const handle = await driver.startTurn(
       {
         threadId: "t",
-        channelId: "c",
+        projectId: "p",
         botId: "b",
         system: "",
         userMessage: "hi",

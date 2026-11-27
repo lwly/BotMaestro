@@ -298,7 +298,7 @@ export function SettingsModal({ open, onClose }: Props) {
             {!loggedIn && <span>登录后可推拉</span>}
           </p>
           <p className="form-hint">
-            默认同步频道 / Bot / 小队元数据；transcript 默认关闭。
+            默认同步项目 / 会话 / Bot / 小队元数据；transcript 默认关闭。
           </p>
           {sync?.lastError && (
             <p className="form-error">上次错误：{sync.lastError}</p>

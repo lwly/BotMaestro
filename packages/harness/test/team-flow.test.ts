@@ -16,16 +16,28 @@ async function bootApp() {
   return createApp(ctx);
 }
 
+async function createTeamSession(app: Awaited<ReturnType<typeof bootApp>>) {
+  const sess = await app.request("/projects/work/sessions", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ targetType: "team", targetId: "squad-dev" }),
+  });
+  expect(sess.status).toBe(201);
+  return ((await sess.json()) as { id: string }).id;
+}
+
 describe("team orchestrator (mock)", () => {
   it("captain + one member + orchestration.completed", async () => {
     const app = await bootApp();
-    const post = await app.request("/channels/work/teams/squad-dev/messages", {
+    const sessionId = await createTeamSession(app);
+    const post = await app.request(`/sessions/${sessionId}/messages`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ text: "请分派成员审查代码" }),
     });
     expect(post.status).toBe(202);
     const { threadId } = (await post.json()) as { threadId: string };
+    expect(threadId).toBe(sessionId);
 
     await new Promise((r) => setTimeout(r, 800));
 
@@ -53,7 +65,8 @@ describe("team orchestrator (mock)", () => {
 
   it("skips failed member with system note", async () => {
     const app = await bootApp();
-    const post = await app.request("/channels/work/teams/squad-dev/messages", {
+    const sessionId = await createTeamSession(app);
+    const post = await app.request(`/sessions/${sessionId}/messages`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ text: "请分派成员失败测试 member_fail" }),
@@ -81,7 +94,8 @@ describe("team orchestrator (mock)", () => {
 
   it("runs captain summary turn when summarize is true", async () => {
     const app = await bootApp();
-    const post = await app.request("/channels/work/teams/squad-dev/messages", {
+    const sessionId = await createTeamSession(app);
+    const post = await app.request(`/sessions/${sessionId}/messages`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ text: "请分派并汇总 summarize" }),

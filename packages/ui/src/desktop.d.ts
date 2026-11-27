@@ -9,6 +9,8 @@ export type DesktopSecretsApi = {
 
 export type BotmaestroDesktopBridge = {
   platform: NodeJS.Platform;
+  /** 原生文件夹选择；用户取消返回 null（仅 Electron 桥存在）。 */
+  pickDirectory: () => Promise<string | null>;
   secrets: DesktopSecretsApi;
 };
 

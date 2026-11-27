@@ -23,6 +23,10 @@ export function createTeamRoutes(ctx: AppContext): Hono {
 
   app.get("/teams/:teamId", (c) => c.json(ctx.teams.get(c.req.param("teamId"))));
 
+  app.get("/teams/:teamId/impact", (c) =>
+    c.json(ctx.teams.impact(c.req.param("teamId"))),
+  );
+
   app.patch("/teams/:teamId", async (c) => {
     try {
       const team = await ctx.teams.patch(
@@ -42,24 +46,6 @@ export function createTeamRoutes(ctx: AppContext): Hono {
   app.delete("/teams/:teamId", async (c) => {
     await ctx.teams.delete(c.req.param("teamId"));
     return c.json({ ok: true });
-  });
-
-  app.post("/channels/:channelId/teams/:teamId", async (c) => {
-    const channel = await ctx.registry.addTeamToChannel(
-      ctx.config.dataDir,
-      c.req.param("channelId"),
-      c.req.param("teamId"),
-    );
-    return c.json(channel);
-  });
-
-  app.delete("/channels/:channelId/teams/:teamId", async (c) => {
-    const channel = await ctx.registry.removeTeamFromChannel(
-      ctx.config.dataDir,
-      c.req.param("channelId"),
-      c.req.param("teamId"),
-    );
-    return c.json(channel);
   });
 
   return app;

@@ -1,9 +1,10 @@
 import { parseAssignmentsFromCaptainText } from "@botmaestro/protocol";
+import type { SessionMeta, TeamMeta } from "@botmaestro/protocol";
 import type { TranscriptStore } from "../persistence/transcript-store.js";
 import {
   buildCaptainSummaryTurnContext,
   buildMemberTurnContext,
-  buildTeamTurnContext,
+  buildTeamSessionTurnContext,
   type MemberTurnOutcome,
 } from "../domain/turn-context.js";
 import type { Registry } from "../domain/registry.js";
@@ -44,16 +45,15 @@ export class TeamOrchestrator {
     }
   }
 
+  /** 小队会话回合：用户入口仍是队长（TECH §1.6）；threadId = sessionId。 */
   async runTeamTurn(
-    channelId: string,
-    teamId: string,
+    session: SessionMeta,
     userText: string,
     images?: { mime: string; base64: string }[],
   ): Promise<{ turnId: string; threadId: string; status: "started" }> {
-    this.registry.assertTeamOnChannel(channelId, teamId);
-    const team = this.registry.requireTeam(teamId);
+    const team = this.registry.requireTeam(session.targetId);
     const captain = this.registry.requireBot(team.captainBotId);
-    const ctx = buildTeamTurnContext(this.registry, channelId, team, userText);
+    const ctx = buildTeamSessionTurnContext(this.registry, session, team, userText);
     if (images?.length) {
       ctx.images = images;
       ctx.imagePaths = await saveUploads(this.dataDir, ctx.threadId, images);
@@ -69,13 +69,13 @@ export class TeamOrchestrator {
     });
 
     const { turnId, threadId } = await this.startTurn(rich, captain);
-    void this.continueAfterCaptain(channelId, teamId, threadId, turnId);
+    void this.continueAfterCaptain(session, team, threadId, turnId);
     return { turnId, threadId, status: "started" };
   }
 
   private async continueAfterCaptain(
-    channelId: string,
-    teamId: string,
+    session: SessionMeta,
+    team: TeamMeta,
     threadId: string,
     captainTurnId: string,
   ): Promise<void> {
@@ -84,7 +84,6 @@ export class TeamOrchestrator {
       await this.waitForTurnEnd(threadId, captainTurnId, signal);
       if (signal.aborted) return;
 
-      const team = this.registry.requireTeam(teamId);
       const captain = this.registry.requireBot(team.captainBotId);
       const captainText = await this.readTurnText(threadId, captainTurnId);
       const block = parseAssignmentsFromCaptainText(captainText);
@@ -95,7 +94,7 @@ export class TeamOrchestrator {
           type: "team.orchestration.completed",
           threadId,
           turnId: captainTurnId,
-          teamId,
+          teamId: team.id,
         });
         return;
       }
@@ -112,14 +111,14 @@ export class TeamOrchestrator {
           type: "team.member.assigned",
           threadId,
           turnId: captainTurnId,
-          teamId,
+          teamId: team.id,
           memberBotId: entry.memberBotId,
           brief: entry.brief,
         });
 
         const mctx = buildMemberTurnContext(
           this.registry,
-          channelId,
+          session,
           team,
           entry.memberBotId,
           entry.brief,
@@ -132,7 +131,7 @@ export class TeamOrchestrator {
           type: "team.member.started",
           threadId,
           turnId: memberTurnId,
-          teamId,
+          teamId: team.id,
           memberBotId: entry.memberBotId,
         });
 
@@ -169,7 +168,7 @@ export class TeamOrchestrator {
           type: "team.member.completed",
           threadId,
           turnId: memberTurnId,
-          teamId,
+          teamId: team.id,
           memberBotId: entry.memberBotId,
         });
       }
@@ -177,7 +176,7 @@ export class TeamOrchestrator {
       if (block.summarize && outcomes.length > 0 && !signal.aborted) {
         const summaryCtx = buildCaptainSummaryTurnContext(
           this.registry,
-          channelId,
+          session,
           team,
           outcomes,
         );
@@ -192,7 +191,7 @@ export class TeamOrchestrator {
         type: "team.orchestration.completed",
         threadId,
         turnId: captainTurnId,
-        teamId,
+        teamId: team.id,
       });
     } finally {
       this.endRun(threadId, signal);

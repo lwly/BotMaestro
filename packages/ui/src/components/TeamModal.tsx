@@ -131,7 +131,7 @@ export function TeamModal({ open, bots, team, onClose, onSave }: Props) {
                   : "创建中…"
                 : editing
                   ? "保存修改"
-                  : "创建并加入当前频道"}
+                  : "创建小队"}
             </button>
             <button type="button" className="secondary" onClick={onClose}>
               取消

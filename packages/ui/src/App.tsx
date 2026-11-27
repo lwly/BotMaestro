@@ -1,14 +1,28 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { BotMeta, TeamMeta } from "@botmaestro/protocol";
-import { engineLabel } from "./api.js";
+import type {
+  BotMeta,
+  Project,
+  SessionMeta,
+  SessionSummary,
+  TeamMeta,
+} from "@botmaestro/protocol";
+import {
+  engineLabel,
+  fetchProjectSessions,
+  fetchTargetImpact,
+} from "./api.js";
 import { ApprovalCard } from "./components/ApprovalCard.js";
 import { BotModal } from "./components/BotModal.js";
-import { ChannelModal } from "./components/ChannelModal.js";
 import { ConfirmDialog } from "./components/ConfirmDialog.js";
 import { DetailPanel } from "./components/DetailPanel.js";
+import { ManagePanel } from "./components/ManagePanel.js";
 import { Markdown } from "./components/Markdown.js";
+import { MessageMeta } from "./components/MessageMeta.js";
+import { ProjectModal } from "./components/ProjectModal.js";
+import { SessionCreateModal } from "./components/SessionCreateModal.js";
 import { SettingsModal } from "./components/SettingsModal.js";
 import { TeamModal } from "./components/TeamModal.js";
+import { ToolSteps } from "./components/ToolSteps.js";
 import { useHarnessChat } from "./hooks/useHarnessChat.js";
 import { useWorkspace } from "./hooks/useWorkspace.js";
 import {
@@ -16,26 +30,177 @@ import {
   findEngineProbe,
 } from "./util/engines.js";
 
+/** 删除二次确认的状态（含级联影响会话数，OQ-N9）。 */
+type DeleteConfirm =
+  | { kind: "bot"; bot: BotMeta; sessionCount: number }
+  | { kind: "team"; team: TeamMeta; sessionCount: number }
+  | { kind: "project"; project: Project; sessionCount: number }
+  | { kind: "session"; session: SessionMeta }
+  | null;
+
 export function App() {
   const ws = useWorkspace();
-  const chat = useHarnessChat(ws.channelId, ws.contact);
-  const activeChannel = ws.channels.find((c) => c.id === ws.channelId);
-  const [channelModal, setChannelModal] = useState<"create" | "edit" | null>(
+  const activeSummary = ws.activeSession;
+  const activeSession = activeSummary?.session ?? null;
+  const isTeamSession = activeSession?.targetType === "team";
+  const chat = useHarnessChat(ws.activeSessionId, isTeamSession);
+
+  const [projectModal, setProjectModal] = useState<"create" | "edit" | null>(
     null,
   );
+  const [sessionCreateModal, setSessionCreateModal] = useState(false);
+  const [managePanel, setManagePanel] = useState(false);
   const [botModal, setBotModal] = useState<
     { mode: "create" } | { mode: "edit"; bot: BotMeta } | null
   >(null);
   const [teamModal, setTeamModal] = useState<
     { mode: "create" } | { mode: "edit"; team: TeamMeta } | null
   >(null);
-  const [confirmDelete, setConfirmDelete] = useState<
-    { kind: "bot"; bot: BotMeta } | { kind: "team"; team: TeamMeta } | null
-  >(null);
+  const [confirmDelete, setConfirmDelete] = useState<DeleteConfirm>(null);
   const [deleting, setDeleting] = useState(false);
   const [settingsModal, setSettingsModal] = useState(false);
+  const [migrationDismissed, setMigrationDismissed] = useState(false);
+  // 纯 UI 状态：树形节点展开/收起、每项目归档折叠、侧栏/详情面板折叠、三栏拖拽宽度
+  const [expandedProjects, setExpandedProjects] = useState<
+    Record<string, boolean>
+  >({});
+  const [archivedOpen, setArchivedOpen] = useState<Record<string, boolean>>({});
+  // 会话「⋯」二级菜单：记录打开的会话与菜单锚点（fixed 定位，避免被侧栏裁剪）
+  const [sessionMenu, setSessionMenu] = useState<{
+    sessionId: string;
+    top: number;
+    right: number;
+  } | null>(null);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [detailCollapsed, setDetailCollapsed] = useState(false);
+  const [sidebarWidth, setSidebarWidth] = useState(264);
+  const [detailWidth, setDetailWidth] = useState(256);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const transcriptRef = useRef<HTMLElement>(null);
+  const composerRef = useRef<HTMLTextAreaElement>(null);
+
+  // 会话菜单打开期间点击外部（菜单与 ⋯ 按钮之外）即关闭
+  useEffect(() => {
+    if (!sessionMenu) return;
+    const close = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target?.closest(".session-menu") ||
+        target?.closest(".session-more-btn")
+      ) {
+        return;
+      }
+      setSessionMenu(null);
+    };
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, [sessionMenu]);
+
+  // 三栏拖拽调宽（仅改视觉宽度，不触碰任何业务状态）
+  const dragRef = useRef<{
+    kind: "sidebar" | "detail";
+    startX: number;
+    startWidth: number;
+  } | null>(null);
+
+  const startColumnDrag = (
+    kind: "sidebar" | "detail",
+    e: React.PointerEvent<HTMLDivElement>,
+  ) => {
+    dragRef.current = {
+      kind,
+      startX: e.clientX,
+      startWidth: kind === "sidebar" ? sidebarWidth : detailWidth,
+    };
+    e.preventDefault();
+  };
+
+  useEffect(() => {
+    const onMove = (e: PointerEvent) => {
+      const drag = dragRef.current;
+      if (!drag) return;
+      const dx = e.clientX - drag.startX;
+      if (drag.kind === "sidebar") {
+        setSidebarWidth(Math.min(420, Math.max(208, drag.startWidth + dx)));
+      } else {
+        setDetailWidth(Math.min(440, Math.max(224, drag.startWidth - dx)));
+      }
+    };
+    const onUp = () => {
+      dragRef.current = null;
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+    };
+  }, []);
+
+  // composer 高度：null = 随内容自适应；数字 = 手动拖拽设定（上下拉高）
+  const [composerHeight, setComposerHeight] = useState<number | null>(null);
+  const [composerResizing, setComposerResizing] = useState(false);
+  const composerDragRef = useRef<{ startY: number; startH: number } | null>(
+    null,
+  );
+
+  const startComposerResize = (e: React.PointerEvent<HTMLDivElement>) => {
+    const el = composerRef.current;
+    if (!el) return;
+    composerDragRef.current = {
+      startY: e.clientY,
+      startH: composerHeight ?? el.offsetHeight,
+    };
+    setComposerResizing(true);
+    document.body.style.userSelect = "none";
+    e.preventDefault();
+  };
+
+  useEffect(() => {
+    if (!composerResizing) return undefined;
+    const onMove = (e: PointerEvent) => {
+      const drag = composerDragRef.current;
+      if (!drag) return;
+      // 向上拖增高、向下拖减低
+      const next = Math.min(
+        420,
+        Math.max(44, drag.startH - (e.clientY - drag.startY)),
+      );
+      setComposerHeight(next);
+    };
+    const onUp = () => {
+      composerDragRef.current = null;
+      setComposerResizing(false);
+      document.body.style.userSelect = "";
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+    };
+  }, [composerResizing]);
+
+  // composer 高度：手动拖拽优先，否则随内容自适应多行内容（仅视觉行为）
+  useEffect(() => {
+    const el = composerRef.current;
+    if (!el) return;
+    if (composerHeight !== null) {
+      el.style.height = `${composerHeight}px`;
+      return;
+    }
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
+  }, [chat.draft, composerHeight]);
+
+  // 切换项目时自动展开对应树形节点（纯 UI）
+  const activePid = ws.activeProjectId;
+  useEffect(() => {
+    if (!activePid) return;
+    setExpandedProjects((prev) =>
+      prev[activePid] ? prev : { ...prev, [activePid]: true },
+    );
+  }, [activePid]);
 
   // 消息变化时自动滚到底部（内容在流式增长时持续跟随）
   const lastItem = chat.items[chat.items.length - 1];
@@ -45,31 +210,34 @@ export function App() {
     el.scrollTop = el.scrollHeight;
   }, [chat.items.length, lastItem?.text]);
 
-  // 小队弹窗的 Bot 选项与侧栏列表一致：只列出当前频道的 Bot；
-  // 编辑时若队长/已选成员不在本频道，补充进选项避免下拉框 value 匹配不上。
-  const teamModalBots = useMemo(() => {
-    const channelBots = ws.roster?.bots.map((entry) => entry.bot) ?? [];
-    if (teamModal?.mode !== "edit") return channelBots;
-    const team = teamModal.team;
-    const extra = ws.allBots.filter(
-      (b) =>
-        (b.id === team.captainBotId || team.memberBotIds.includes(b.id)) &&
-        !channelBots.some((c) => c.id === b.id),
+  // 会话对象为小队时，队长 Bot 的引擎徽标
+  const captainBot = useMemo(() => {
+    if (activeSummary?.session.targetType !== "team") return undefined;
+    return ws.allBots.find(
+      (b) => b.id === (activeSummary.target as TeamMeta).captainBotId,
     );
-    return [...channelBots, ...extra];
-  }, [ws.roster, ws.allBots, teamModal]);
+  }, [activeSummary, ws.allBots]);
 
-  const title =
-    ws.contact?.kind === "team"
-      ? (ws.activeTeam?.name ?? "小队")
-      : (ws.activeBot?.name ?? (ws.contact ? "Bot" : "本频道暂无会话"));
-
-  const engineProbe = findEngineProbe(ws.engines, ws.activeBot?.engine);
+  const activeProject = ws.activeProject;
+  const titleBot = isTeamSession ? captainBot : (activeSummary?.target as BotMeta | undefined);
+  const engineProbe = findEngineProbe(ws.engines, titleBot?.engine);
   const engineUnavailable = engineProbe ? !engineProbe.installed : false;
-  const emptyRoster =
-    (ws.roster?.bots.length ?? 0) === 0 && (ws.roster?.teams.length ?? 0) === 0;
   const harnessConnected = ws.connected && chat.connected;
   const toastMessage = chat.error ?? ws.error;
+  // 顶部上下文栏展示的工作目录：会话级优先，回退项目级（仅展示，不参与逻辑）
+  const displayCwd = activeSession?.cwd ?? activeProject?.cwd ?? null;
+  // 空会话态建议问题（点击填入输入框，纯 UI 引导）
+  const emptySuggestions = useMemo(
+    () =>
+      isTeamSession
+        ? ["给小队下发一个任务", "汇总各成员当前进展", "拆解一下这个需求"]
+        : [
+            "帮我梳理一下当前项目结构",
+            "总结最近的改动和进展",
+            "接下来优先做哪件事？",
+          ],
+    [isTeamSession],
+  );
 
   // 错误提示自动消失
   useEffect(() => {
@@ -81,166 +249,407 @@ export function App() {
     return () => window.clearTimeout(timer);
   }, [toastMessage, chat, ws]);
 
-  return (
-    <div className="layout">
-      <aside className="sidebar">
-        <div className="sidebar-head">
-          <strong>BotMaestro</strong>
+  /**
+   * 树形会话节点：标题 + 徽章 | 相对时间，hover 露出操作。
+   * archived 变体：徽章显示「已归档」，操作为取消归档（普通节点为置顶切换）。
+   */
+  const renderSessionNode = (
+    s: SessionSummary,
+    opts?: { archived?: boolean },
+  ) => {
+    const menuOpen = sessionMenu?.sessionId === s.session.id;
+    return (
+      <li
+        key={s.session.id}
+        className={`session-item${menuOpen ? " menu-open" : ""}`}
+      >
+        <button
+          type="button"
+          className={s.session.id === ws.activeSessionId ? "active" : ""}
+          title={
+            s.preview ? `${s.session.name}\n${s.preview}` : s.session.name
+          }
+          onClick={() =>
+            void ws.selectSession(s.session.id, s.session.projectId)
+          }
+        >
+          <span className="name">
+            {s.session.pinned && !opts?.archived && (
+              <span className="pin-mark" title="已置顶">
+                📌
+              </span>
+            )}
+            <span className="session-name-text">{s.session.name}</span>
+            <span className="badge">
+              {opts?.archived
+                ? "已归档"
+                : s.session.targetType === "team"
+                  ? "小队"
+                  : "Bot"}
+            </span>
+          </span>
           <span
-            className={`dot ${harnessConnected ? "on" : ""}`}
-            title={harnessConnected ? ws.version || chat.version : "未连接"}
-          />
-        </div>
-
-        <div className="section-label row">
-          <span>频道</span>
+            className="session-time"
+            title={new Date(s.session.createdAt).toLocaleString("zh-CN", {
+              hour12: false,
+            })}
+          >
+            {formatRelativeTime(s.session.createdAt)}
+          </span>
+        </button>
+        <span className="session-item-actions">
           <button
             type="button"
-            className="linkish"
-            onClick={() => setChannelModal("create")}
+            className="icon-btn session-more-btn"
+            title="更多操作"
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            onClick={(e) => {
+              if (menuOpen) {
+                setSessionMenu(null);
+                return;
+              }
+              const rect = e.currentTarget.getBoundingClientRect();
+              setSessionMenu({
+                sessionId: s.session.id,
+                top: rect.bottom + 4,
+                right: window.innerWidth - rect.right,
+              });
+            }}
           >
-            +
+            ⋯
           </button>
-        </div>
-        <div className="channel-tabs">
-          {ws.channels.map((ch) => (
-            <button
-              key={ch.id}
-              type="button"
-              className={ch.id === ws.channelId ? "active" : ""}
-              onClick={() => void ws.selectChannel(ch.id)}
-            >
-              {ch.name}
-            </button>
-          ))}
-        </div>
-        <div className="channel-toolbar">
-          <span>{activeChannel?.name ?? "—"} 频道</span>
-          <button
-            type="button"
-            className="secondary small"
-            onClick={() => setChannelModal("edit")}
-            disabled={!activeChannel}
+        </span>
+        {menuOpen && sessionMenu && (
+          <div
+            className="session-menu"
+            role="menu"
+            style={{
+              top: sessionMenu.top,
+              right: sessionMenu.right,
+              ...(sessionMenu.top > window.innerHeight - 210
+                ? {
+                    top: "auto",
+                    bottom: window.innerHeight - sessionMenu.top + 12,
+                  }
+                : {}),
+            }}
           >
-            管理频道
-          </button>
-        </div>
-
-        <div className="section-label">小队</div>
-        <ul className="bot-list team-list">
-          {ws.roster?.teams.map((entry) => (
-            <li key={entry.threadId}>
+            {opts?.archived ? (
               <button
                 type="button"
-                className={
-                  ws.contact?.kind === "team" &&
-                  ws.contact.teamId === entry.team.id
-                    ? "active"
-                    : ""
-                }
-                onClick={() => ws.selectTeam(entry.team.id)}
+                role="menuitem"
+                onClick={() => {
+                  void ws.patchSession(s.session.id, { archived: false });
+                  setSessionMenu(null);
+                }}
               >
-                <span className="name">
-                  {entry.team.name}
-                  <span className="badge">小队</span>
-                </span>
-                {entry.preview && (
-                  <span className="preview">{entry.preview}</span>
-                )}
+                📤 取消归档
               </button>
-            </li>
-          ))}
-          {(ws.roster?.teams.length ?? 0) === 0 && (
-            <li className="empty-hint">本频道暂无小队</li>
-          )}
-        </ul>
-
-        <div className="section-label">Bot</div>
-        <ul className="bot-list">
-          {ws.roster?.bots.map((entry) => {
-            const probe = findEngineProbe(ws.engines, entry.bot.engine);
-            const bad = probe ? !probe.installed : false;
-            return (
-              <li key={entry.threadId}>
+            ) : (
+              <>
                 <button
                   type="button"
-                  className={
-                    ws.contact?.kind === "bot" &&
-                    ws.contact.botId === entry.bot.id
-                      ? "active"
-                      : ""
-                  }
-                  onClick={() => ws.selectBot(entry.bot.id)}
+                  role="menuitem"
+                  onClick={() => {
+                    void ws.patchSession(s.session.id, {
+                      pinned: !s.session.pinned,
+                    });
+                    setSessionMenu(null);
+                  }}
                 >
-                  <span className="name">{entry.bot.name}</span>
-                  <span className={`engine ${bad ? "bad" : ""}`}>
-                    {entry.bot.engine}
-                    {bad ? " · 不可用" : ""}
-                  </span>
-                  {entry.preview && (
-                    <span className="preview">{entry.preview}</span>
-                  )}
+                  {s.session.pinned ? "📍 取消置顶" : "📌 置顶"}
                 </button>
-              </li>
-            );
-          })}
-          {(ws.roster?.bots.length ?? 0) === 0 && (
-            <li className="empty-hint">本频道暂无 Bot</li>
-          )}
-        </ul>
+                <button
+                  type="button"
+                  role="menuitem"
+                  title="切换到该会话后在右侧面板重命名"
+                  onClick={() => {
+                    void ws.selectSession(s.session.id, s.session.projectId);
+                    setSessionMenu(null);
+                  }}
+                >
+                  ✏️ 重命名
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    void ws.patchSession(s.session.id, { archived: true });
+                    setSessionMenu(null);
+                  }}
+                >
+                  📦 归档
+                </button>
+              </>
+            )}
+            <div className="session-menu-divider" />
+            <button
+              type="button"
+              role="menuitem"
+              className="danger"
+              onClick={() => {
+                setConfirmDelete({ kind: "session", session: s.session });
+                setSessionMenu(null);
+              }}
+            >
+              🗑 删除
+            </button>
+          </div>
+        )}
+      </li>
+    );
+  };
 
-        <footer className="sidebar-footer">
+  return (
+    <div
+      className={`layout${sidebarCollapsed ? " sidebar-collapsed" : ""}${detailCollapsed ? " detail-collapsed" : ""}`}
+    >
+      <aside
+        className="sidebar"
+        style={sidebarCollapsed ? undefined : { width: sidebarWidth }}
+      >
+        <div className="sidebar-head">
+          {!sidebarCollapsed && (
+            <>
+              <strong>BotMaestro</strong>
+              <span
+                className={`dot ${harnessConnected ? "on" : ""}`}
+                title={harnessConnected ? ws.version || chat.version : "未连接"}
+              />
+            </>
+          )}
           <button
             type="button"
-            className="secondary"
-            onClick={() => setSettingsModal(true)}
-            disabled={!harnessConnected}
+            className="icon-btn collapse-btn"
+            title={sidebarCollapsed ? "展开侧栏" : "收起侧栏"}
+            aria-label={sidebarCollapsed ? "展开侧栏" : "收起侧栏"}
+            onClick={() => setSidebarCollapsed((v) => !v)}
           >
-            设置
+            {sidebarCollapsed ? "»" : "«"}
           </button>
-          <button
-            type="button"
-            onClick={() => setTeamModal({ mode: "create" })}
-            disabled={!harnessConnected || ws.allBots.length === 0}
-          >
-            新建小队
-          </button>
-          <button
-            type="button"
-            onClick={() => setBotModal({ mode: "create" })}
-            disabled={!harnessConnected}
-          >
-            新建 Bot
-          </button>
-        </footer>
+        </div>
+
+        {!sidebarCollapsed && (
+          <>
+            <div className="section-label row">
+              <span>项目</span>
+              <span className="section-actions">
+                <button
+                  type="button"
+                  className="linkish"
+                  title="新建会话（当前项目）"
+                  disabled={!ws.activeProjectId}
+                  onClick={() => setSessionCreateModal(true)}
+                >
+                  ＋ 新会话
+                </button>
+                <button
+                  type="button"
+                  className="linkish"
+                  title="新建项目"
+                  onClick={() => setProjectModal("create")}
+                >
+                  + 项目
+                </button>
+              </span>
+            </div>
+
+            {/* 项目 → 会话 树形导航 */}
+            <ul className="bot-list tree-root">
+              {ws.projects.map((p) => {
+                const projectSessions = ws.sessionsByProject[p.id] ?? [];
+                const visible = projectSessions.filter(
+                  (s) => !s.session.archived,
+                );
+                const archived = projectSessions.filter(
+                  (s) => s.session.archived,
+                );
+                const expanded = expandedProjects[p.id] ?? false;
+                const archivedShown = archivedOpen[p.id] ?? false;
+                return (
+                  <li key={p.id} className="tree-project">
+                    <div
+                      className={`tree-project-row${p.id === ws.activeProjectId ? " active" : ""}`}
+                    >
+                      <button
+                        type="button"
+                        className="tree-chevron"
+                        title={expanded ? "收起" : "展开"}
+                        aria-label={expanded ? "收起项目" : "展开项目"}
+                        aria-expanded={expanded}
+                        onClick={() =>
+                          setExpandedProjects((prev) => ({
+                            ...prev,
+                            [p.id]: !expanded,
+                          }))
+                        }
+                      >
+                        <span
+                          className={`group-arrow${expanded ? " open" : ""}`}
+                          aria-hidden="true"
+                        >
+                          ▸
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        className="tree-name"
+                        title={p.name}
+                        onClick={() => void ws.selectProject(p.id)}
+                      >
+                        <span className="proj-icon" aria-hidden="true">
+                          📁
+                        </span>
+                        <span className="session-name-text">{p.name}</span>
+                      </button>
+                      {visible.length > 0 && (
+                        <span className="tree-count">{visible.length}</span>
+                      )}
+                    </div>
+                    {expanded && (
+                      <ul className="bot-list session-list tree-sessions">
+                        {visible.map((s) => renderSessionNode(s))}
+                        {visible.length === 0 && archived.length === 0 && (
+                          <li className="empty-hint">
+                            暂无会话，点上方「＋ 新会话」开始对话。
+                          </li>
+                        )}
+                        {archived.length > 0 && (
+                          <li className="archived-block">
+                            <button
+                              type="button"
+                              className="linkish archived-toggle"
+                              onClick={() =>
+                                setArchivedOpen((prev) => ({
+                                  ...prev,
+                                  [p.id]: !archivedShown,
+                                }))
+                              }
+                            >
+                              已归档（{archived.length}）
+                              {archivedShown ? " ▾" : " ▸"}
+                            </button>
+                            {archivedShown && (
+                              <ul className="bot-list session-list archived-list">
+                                {archived.map((s) =>
+                                  renderSessionNode(s, { archived: true }),
+                                )}
+                              </ul>
+                            )}
+                          </li>
+                        )}
+                      </ul>
+                    )}
+                  </li>
+                );
+              })}
+              {ws.projects.length === 0 && (
+                <li className="empty-hint">暂无项目，点上方「+ 项目」新建。</li>
+              )}
+            </ul>
+
+            <footer className="sidebar-footer">
+              <button
+                type="button"
+                onClick={() => setManagePanel(true)}
+                disabled={!harnessConnected}
+              >
+                🛠 管理
+              </button>
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => setSettingsModal(true)}
+                disabled={!harnessConnected}
+              >
+                ⚙ 设置
+              </button>
+            </footer>
+          </>
+        )}
+
+        {sidebarCollapsed && (
+          <div className="sidebar-rail">
+            <button
+              type="button"
+              className="icon-btn rail-btn"
+              title="管理"
+              aria-label="管理"
+              disabled={!harnessConnected}
+              onClick={() => setManagePanel(true)}
+            >
+              🛠
+            </button>
+            <button
+              type="button"
+              className="icon-btn rail-btn"
+              title="设置"
+              aria-label="设置"
+              disabled={!harnessConnected}
+              onClick={() => setSettingsModal(true)}
+            >
+              ⚙
+            </button>
+          </div>
+        )}
       </aside>
+
+      <div
+        className="col-handle"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="拖拽调整侧栏宽度"
+        onPointerDown={(e) => startColumnDrag("sidebar", e)}
+      />
 
       <div className="main shell">
         <header className="top">
-          <div>
-            <h1>{title}</h1>
-            <p className="meta">
-              {activeChannel?.name}
-              {ws.contact?.kind === "team" && " · 队长接单"}
-              {chat.threadId && (
-                <>
-                  {" · "}
-                  <code>{chat.threadId}</code>
-                </>
+          <div className="top-main">
+            <h1>{activeSession?.name ?? activeProject?.name ?? "BotMaestro"}</h1>
+            <div className="ctx-meta">
+              <span className="ctx-item">
+                <span className="ctx-key">项目</span>
+                <span className="ctx-val">{activeProject?.name ?? "—"}</span>
+              </span>
+              {activeSummary && (
+                <span className="ctx-item">
+                  <span className="ctx-key">
+                    {isTeamSession ? "小队" : "Bot"}
+                  </span>
+                  <span className="ctx-val">
+                    {titleBot?.name ?? "—"}
+                    {isTeamSession ? "（队长接单）" : ""}
+                  </span>
+                </span>
               )}
-            </p>
-            {ws.activeBot && (
+              {chat.threadId && (
+                <span className="ctx-item">
+                  <span className="ctx-key">会话</span>
+                  <code className="ctx-mono">{chat.threadId}</code>
+                </span>
+              )}
+              {displayCwd && (
+                <span className="ctx-item">
+                  <span className="ctx-key">目录</span>
+                  <code className="ctx-mono" title={displayCwd}>
+                    {displayCwd}
+                  </code>
+                </span>
+              )}
+            </div>
+            {titleBot && (
               <span
-                className={`pill engine-${ws.activeBot.engine}${engineUnavailable ? " unavailable" : ""}`}
+                className={`pill engine-${titleBot.engine}${engineUnavailable ? " unavailable" : ""}`}
                 title={
                   engineUnavailable
                     ? engineProbe?.detail ?? "引擎不可用"
                     : engineStatusLabel(engineProbe)
                 }
               >
-                {ws.contact?.kind === "team"
-                  ? `队长 · ${engineLabel(ws.activeBot.engine)}`
-                  : engineLabel(ws.activeBot.engine)}
+                {isTeamSession
+                  ? `队长 · ${engineLabel(titleBot.engine)}`
+                  : engineLabel(titleBot.engine)}
                 {engineUnavailable ? " · 不可用" : ""}
               </span>
             )}
@@ -248,8 +657,17 @@ export function App() {
           <div className="top-actions">
             <button
               type="button"
+              className="icon-btn top-toggle"
+              title={detailCollapsed ? "展开详情面板" : "收起详情面板"}
+              aria-label={detailCollapsed ? "展开详情面板" : "收起详情面板"}
+              onClick={() => setDetailCollapsed((v) => !v)}
+            >
+              {detailCollapsed ? "◧" : "◨"}
+            </button>
+            <button
+              type="button"
               className="secondary small"
-              disabled={!chat.connected || chat.busy}
+              disabled={!chat.connected || chat.busy || !activeSession}
               onClick={() => void chat.clearSession()}
             >
               清空会话
@@ -284,13 +702,14 @@ export function App() {
           </div>
         )}
 
-        {activeChannel && (
+        {activeProject && (
           <div className="detail-strip">
-            <span>工作目录：{activeChannel.cwd ?? "—"}</span>
-            {activeChannel.sharedPrompt && (
-              <span className="prompt">{activeChannel.sharedPrompt}</span>
+            {activeProject.sharedPrompt && (
+              <span className="prompt" title={activeProject.sharedPrompt}>
+                {activeProject.sharedPrompt}
+              </span>
             )}
-            {engineUnavailable && (
+            {engineUnavailable && activeSummary && (
               <span className="warn-strip">
                 当前引擎不可用，发送将触发 engine.unavailable
               </span>
@@ -299,18 +718,52 @@ export function App() {
         )}
 
         <main className="transcript" ref={transcriptRef}>
-          {emptyRoster && (
-            <p className="empty">
-              本频道暂无小队或 Bot，点「管理频道」或「新建 Bot / 小队」添加。
-            </p>
-          )}
-          {!emptyRoster && chat.items.length === 0 && (
-            <p className="empty">
-              {ws.contact?.kind === "team"
-                ? "发给本小队的任务由队长接收，并在本频道独立保存。"
-                : "在本频道与此 Bot 的对话将单独保存。"}
-            </p>
-          )}
+          {!ws.activeProjectId ? (
+            <div className="empty-state">
+              <div className="empty-icon" aria-hidden="true">
+                🗂️
+              </div>
+              <h2>欢迎使用 BotMaestro</h2>
+              <p>暂无项目。点左栏「+ 项目」新建一个项目，再在其中创建会话。</p>
+            </div>
+          ) : !activeSession ? (
+            <div className="empty-state">
+              <div className="empty-icon" aria-hidden="true">
+                💬
+              </div>
+              <h2>尚无选中会话</h2>
+              <p>点「＋ 新会话」选择一个 Bot 或小队开始对话。</p>
+            </div>
+          ) : chat.items.length === 0 ? (
+            <div className="empty-state">
+              <div className="empty-icon" aria-hidden="true">
+                {isTeamSession ? "👥" : "🤖"}
+              </div>
+              <h2>
+                {isTeamSession
+                  ? "开始与小队协作"
+                  : `与 ${activeSession.name} 对话`}
+              </h2>
+              <p>
+                {isTeamSession
+                  ? "发给本小队的任务由队长接收，成员回报与汇总会在本会话内展示。"
+                  : `对话将单独保存在本项目下，随时可以开始。`}
+              </p>
+              <div className="empty-suggest" role="list">
+                {emptySuggestions.map((s) => (
+                  <button
+                    key={s}
+                    type="button"
+                    role="listitem"
+                    title="点击填入输入框"
+                    onClick={() => chat.setDraft(s)}
+                  >
+                    {s}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : null}
           {chat.items.map((m) => (
             <article
               key={m.id}
@@ -336,6 +789,9 @@ export function App() {
                   ))}
                 </div>
               )}
+              {(m.steps?.length ?? 0) > 0 && (
+                <ToolSteps steps={m.steps!} streaming={m.streaming} />
+              )}
               {m.text &&
                 (m.role === "assistant" ? (
                   <Markdown text={m.text} />
@@ -343,8 +799,19 @@ export function App() {
                   <p>{m.text}</p>
                 ))}
               {m.streaming && <span className="typing-caret">▍</span>}
+              {!m.streaming && m.role !== "system" && <MessageMeta item={m} />}
             </article>
           ))}
+          {chat.busy && !chat.items.some((m) => m.streaming) && (
+            <div className="thinking-row" aria-live="polite">
+              <span className="thinking-dots" aria-hidden="true">
+                <i />
+                <i />
+                <i />
+              </span>
+              思考中 · {chat.thinkingSeconds}s
+            </div>
+          )}
         </main>
 
         {chat.pendingApproval && (
@@ -371,24 +838,27 @@ export function App() {
           </div>
         )}
 
+        {ws.lastMigration && !migrationDismissed && (
+          <div className="migration-banner" role="status">
+            <span className="banner-text">
+              数据迁移完成：{ws.lastMigration.projectCount} 个项目、
+              {ws.lastMigration.sessionCount} 个会话已从旧版数据结构自动迁移
+              （原数据已备份）。
+            </span>
+            <button
+              type="button"
+              className="secondary small"
+              onClick={() => {
+                setMigrationDismissed(true);
+                ws.dismissMigration();
+              }}
+            >
+              知道了
+            </button>
+          </div>
+        )}
+
         <footer className="composer">
-          {chat.pendingImages.length > 0 && (
-            <div className="composer-images">
-              {chat.pendingImages.map((img, i) => (
-                <div key={`${i}-${img.base64.slice(0, 16)}`} className="composer-thumb">
-                  <img src={`data:${img.mime};base64,${img.base64}`} alt={`附件 ${i + 1}`} />
-                  <button
-                    type="button"
-                    className="thumb-remove"
-                    aria-label="移除图片"
-                    onClick={() => chat.removeImage(i)}
-                  >
-                    ✕
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
           <input
             ref={fileInputRef}
             type="file"
@@ -402,119 +872,265 @@ export function App() {
               }
             }}
           />
-          <button
-            type="button"
-            className="secondary attach-btn"
-            title="添加图片"
-            aria-label="添加图片"
-            disabled={!chat.connected || chat.busy || emptyRoster}
-            onClick={() => fileInputRef.current?.click()}
+          {/* 豆包风格统一输入卡片：编辑行在上、工具栏在下，同一容器 */}
+          <div
+            className={`composer-card${composerResizing ? " resizing" : ""}`}
           >
-            📷
-          </button>
-          <textarea
-            rows={2}
-            placeholder={
-              ws.contact?.kind === "team"
-                ? "发给小队队长…（可粘贴/拖入图片）"
-                : "输入消息…（可粘贴/拖入图片）"
-            }
-            value={chat.draft}
-            disabled={!chat.connected || chat.busy || emptyRoster}
-            onChange={(e) => chat.setDraft(e.target.value)}
-            onPaste={(e) => {
-              const files = [...e.clipboardData.files].filter((f) =>
-                f.type.startsWith("image/"),
-              );
-              if (files.length > 0) {
-                e.preventDefault();
-                void chat.addImages(files);
+            <div
+              className={`composer-resize${composerResizing ? " active" : ""}`}
+              role="separator"
+              aria-label="拖拽调整输入框高度，双击恢复自动"
+              title="拖拽调整高度 · 双击恢复自动"
+              onPointerDown={startComposerResize}
+              onDoubleClick={() => setComposerHeight(null)}
+            />
+            {chat.pendingImages.length > 0 && (
+              <div className="composer-chips">
+                {chat.pendingImages.map((img, i) => (
+                  <div
+                    key={`${i}-${img.base64.slice(0, 16)}`}
+                    className="composer-thumb"
+                  >
+                    <img
+                      src={`data:${img.mime};base64,${img.base64}`}
+                      alt={`附件 ${i + 1}`}
+                    />
+                    <button
+                      type="button"
+                      className="thumb-remove"
+                      aria-label="移除图片"
+                      onClick={() => chat.removeImage(i)}
+                    >
+                      ✕
+                    </button>
+                  </div>
+                ))}
+                <button
+                  type="button"
+                  className="chip-explain"
+                  title="在输入框填入图片解读提示"
+                  onClick={() =>
+                    chat.setDraft(
+                      chat.draft.trim()
+                        ? `${chat.draft.trimEnd()}\n请解释这张图片。`
+                        : "请解释这张图片。",
+                    )
+                  }
+                >
+                  解释图片 →
+                </button>
+              </div>
+            )}
+            <textarea
+              ref={composerRef}
+              rows={1}
+              placeholder={
+                !activeSession
+                  ? "先在左栏选择或新建一个会话…"
+                  : isTeamSession
+                    ? "发给小队队长…（可粘贴/拖入图片）"
+                    : "输入消息…（可粘贴/拖入图片）"
               }
-            }}
-            onDragOver={(e) => {
-              if ([...e.dataTransfer.types].includes("Files")) {
-                e.preventDefault();
-              }
-            }}
-            onDrop={(e) => {
-              const files = [...e.dataTransfer.files].filter((f) =>
-                f.type.startsWith("image/"),
-              );
-              if (files.length > 0) {
-                e.preventDefault();
-                void chat.addImages(files);
-              }
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) {
-                e.preventDefault();
-                void chat.submit();
-              }
-            }}
-          />
-          <button
-            type="button"
-            className="secondary"
-            disabled={!chat.connected || !chat.activeTurnId}
-            onClick={() => void chat.stop()}
-          >
-            停止
-          </button>
-          <button
-            type="button"
-            disabled={
-              !chat.connected ||
-              chat.busy ||
-              emptyRoster ||
-              (!chat.draft.trim() && chat.pendingImages.length === 0)
-            }
-            onClick={() => void chat.submit()}
-          >
-            {chat.busy ? "生成中…" : "发送"}
-          </button>
+              value={chat.draft}
+              disabled={!chat.connected || chat.busy || !activeSession}
+              onChange={(e) => chat.setDraft(e.target.value)}
+              onPaste={(e) => {
+                const files = [...e.clipboardData.files].filter((f) =>
+                  f.type.startsWith("image/"),
+                );
+                if (files.length > 0) {
+                  e.preventDefault();
+                  void chat.addImages(files);
+                }
+              }}
+              onDragOver={(e) => {
+                if ([...e.dataTransfer.types].includes("Files")) {
+                  e.preventDefault();
+                }
+              }}
+              onDrop={(e) => {
+                const files = [...e.dataTransfer.files].filter((f) =>
+                  f.type.startsWith("image/"),
+                );
+                if (files.length > 0) {
+                  e.preventDefault();
+                  void chat.addImages(files);
+                }
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  void chat.submit();
+                }
+              }}
+            />
+            <div className="composer-toolbar">
+              <button
+                type="button"
+                className="tool-btn tool-add"
+                title="添加图片"
+                aria-label="添加图片"
+                disabled={!chat.connected || chat.busy || !activeSession}
+                onClick={() => fileInputRef.current?.click()}
+              >
+                ＋
+              </button>
+              <span className="tool-divider" aria-hidden="true" />
+              <div className="tool-quick">
+                <button
+                  type="button"
+                  className="tool-btn"
+                  title="添加图片"
+                  disabled={!chat.connected || chat.busy || !activeSession}
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  <span aria-hidden="true">🖼️</span>
+                  <span>图片</span>
+                </button>
+                <button
+                  type="button"
+                  className="tool-btn"
+                  title="新建会话"
+                  disabled={!harnessConnected}
+                  onClick={() => setSessionCreateModal(true)}
+                >
+                  <span aria-hidden="true">💬</span>
+                  <span>新会话</span>
+                </button>
+                <button
+                  type="button"
+                  className="tool-btn"
+                  title="管理 Bot 与小队"
+                  disabled={!harnessConnected}
+                  onClick={() => setManagePanel(true)}
+                >
+                  <span aria-hidden="true">🛠</span>
+                  <span>管理</span>
+                </button>
+              </div>
+              <div className="tool-spacer" />
+              {(chat.busy || chat.activeTurnId) && (
+                <button
+                  type="button"
+                  className="tool-btn tool-stop"
+                  title="停止当前生成"
+                  disabled={!chat.activeTurnId}
+                  onClick={() => void chat.stop()}
+                >
+                  <span aria-hidden="true">■</span>
+                  <span>停止</span>
+                </button>
+              )}
+              <button
+                type="button"
+                className="send-btn"
+                aria-label="发送"
+                title="发送（Enter）"
+                disabled={
+                  !chat.connected ||
+                  chat.busy ||
+                  !activeSession ||
+                  (!chat.draft.trim() && chat.pendingImages.length === 0)
+                }
+                onClick={() => void chat.submit()}
+              >
+                ↑
+              </button>
+            </div>
+          </div>
         </footer>
       </div>
 
+      {!detailCollapsed && (
+        <div
+          className="col-handle"
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="拖拽调整详情面板宽度"
+          onPointerDown={(e) => startColumnDrag("detail", e)}
+        />
+      )}
+
       <DetailPanel
-        channel={activeChannel}
-        contactKind={ws.contact?.kind ?? "bot"}
-        bot={ws.activeBot}
-        team={ws.activeTeam}
+        project={activeProject}
+        summary={activeSummary}
+        captainBot={captainBot}
         engines={ws.engines}
+        collapsed={detailCollapsed}
+        style={detailCollapsed ? undefined : { width: detailWidth }}
         onRefreshEngines={() => void ws.refreshEngines()}
-        onManageChannel={() => setChannelModal("edit")}
-        onEditTeam={
-          ws.contact?.kind === "team" && ws.activeTeam
-            ? () => setTeamModal({ mode: "edit", team: ws.activeTeam! })
+        onEditProject={() => setProjectModal("edit")}
+        onDeleteProject={
+          activeProject
+            ? () => requestDeleteProject(activeProject)
             : undefined
         }
-        onDeleteTeam={
-          ws.contact?.kind === "team" && ws.activeTeam
-            ? () => setConfirmDelete({ kind: "team", team: ws.activeTeam! })
+        onRenameSession={
+          activeSession
+            ? (name) => ws.renameSession(activeSession.id, name)
+            : undefined
+        }
+        onTogglePin={
+          activeSession
+            ? () =>
+                ws.patchSession(activeSession.id, {
+                  pinned: !activeSession.pinned,
+                })
+            : undefined
+        }
+        onToggleArchive={
+          activeSession
+            ? () =>
+                ws.patchSession(activeSession.id, {
+                  archived: !activeSession.archived,
+                })
+            : undefined
+        }
+        onSaveSessionSettings={
+          activeSession
+            ? (settings) =>
+                ws.patchSession(activeSession.id, {
+                  // 显式 null 表示清除该字段（服务端 nullish 约定）
+                  cwd: settings.cwd.trim() || null,
+                  extraPrompt: settings.extraPrompt.trim() || null,
+                })
+            : undefined
+        }
+        onDeleteSession={
+          activeSession
+            ? () => setConfirmDelete({ kind: "session", session: activeSession })
             : undefined
         }
         onEditBot={
-          ws.contact?.kind === "bot" && ws.activeBot
-            ? () => setBotModal({ mode: "edit", bot: ws.activeBot! })
+          !isTeamSession && titleBot
+            ? () => setBotModal({ mode: "edit", bot: titleBot })
             : undefined
         }
         onDeleteBot={
-          ws.contact?.kind === "bot" && ws.activeBot
-            ? () => setConfirmDelete({ kind: "bot", bot: ws.activeBot! })
+          !isTeamSession && titleBot
+            ? () => requestDeleteBot(titleBot)
+            : undefined
+        }
+        onEditTeam={
+          isTeamSession && activeSummary
+            ? () =>
+                setTeamModal({
+                  mode: "edit",
+                  team: activeSummary.target as TeamMeta,
+                })
+            : undefined
+        }
+        onDeleteTeam={
+          isTeamSession && activeSummary
+            ? () => requestDeleteTeam(activeSummary.target as TeamMeta)
             : undefined
         }
       />
 
       <ConfirmDialog
         open={confirmDelete !== null}
-        title={
-          confirmDelete?.kind === "team" ? "删除小队" : "删除 Bot"
-        }
-        message={
-          confirmDelete?.kind === "team"
-            ? `确定删除小队「${confirmDelete.team.name}」？\n将从所有频道移除并删除该小队（小队内 Bot 不受影响）。`
-            : `确定删除 Bot「${confirmDelete?.bot.name ?? ""}」？\n将从所有频道移除并删除该 Bot（被小队引用时无法删除）。`
-        }
+        title={confirmDeleteTitle(confirmDelete)}
+        message={confirmDeleteMessage(confirmDelete)}
         confirmLabel="删除"
         busy={deleting}
         onClose={() => setConfirmDelete(null)}
@@ -525,34 +1141,56 @@ export function App() {
             setDeleting(false);
             setConfirmDelete(null);
           };
-          if (confirmDelete.kind === "bot") {
-            void ws
-              .deleteBot(confirmDelete.bot.id)
-              .then(done)
-              .catch(() => setDeleting(false));
-          } else {
-            void ws
-              .deleteTeam(confirmDelete.team.id)
-              .then(done)
-              .catch(() => setDeleting(false));
-          }
+          const run =
+            confirmDelete.kind === "bot"
+              ? ws.deleteBot(confirmDelete.bot.id)
+              : confirmDelete.kind === "team"
+                ? ws.deleteTeam(confirmDelete.team.id)
+                : confirmDelete.kind === "project"
+                  ? ws.deleteProject(confirmDelete.project.id)
+                  : ws.deleteSession(confirmDelete.session.id);
+          void run.then(done).catch(() => setDeleting(false));
         }}
       />
 
-      <ChannelModal
-        open={channelModal !== null}
-        mode={channelModal === "create" ? "create" : "edit"}
-        channel={activeChannel ?? null}
-        allBots={ws.allBots}
-        allTeams={ws.allTeams}
-        onClose={() => setChannelModal(null)}
+      <ProjectModal
+        open={projectModal !== null}
+        mode={projectModal === "create" ? "create" : "edit"}
+        project={activeProject}
+        onClose={() => setProjectModal(null)}
         onSave={async (draft) => {
-          await ws.saveChannel(
+          await ws.saveProject(
             draft,
-            channelModal === "edit" ? ws.channelId : null,
+            projectModal === "edit" ? (activeProject?.id ?? null) : null,
           );
         }}
       />
+
+      <SessionCreateModal
+        open={sessionCreateModal}
+        bots={ws.allBots}
+        teams={ws.allTeams}
+        onClose={() => setSessionCreateModal(false)}
+        onCreate={async (input) => {
+          await ws.createSession(input);
+        }}
+      />
+
+      <ManagePanel
+        open={managePanel}
+        bots={ws.allBots}
+        teams={ws.allTeams}
+        engines={ws.engines}
+        onRefreshEngines={() => void ws.refreshEngines()}
+        onClose={() => setManagePanel(false)}
+        onCreateBot={() => setBotModal({ mode: "create" })}
+        onEditBot={(bot) => setBotModal({ mode: "edit", bot })}
+        onDeleteBot={(bot) => requestDeleteBot(bot)}
+        onCreateTeam={() => setTeamModal({ mode: "create" })}
+        onEditTeam={(team) => setTeamModal({ mode: "edit", team })}
+        onDeleteTeam={(team) => requestDeleteTeam(team)}
+      />
+
       <BotModal
         open={botModal !== null}
         engines={ws.engines}
@@ -566,9 +1204,10 @@ export function App() {
           }
         }}
       />
+
       <TeamModal
         open={teamModal !== null}
-        bots={teamModalBots}
+        bots={ws.allBots}
         team={teamModal?.mode === "edit" ? teamModal.team : null}
         onClose={() => setTeamModal(null)}
         onSave={async (draft) => {
@@ -579,10 +1218,101 @@ export function App() {
           }
         }}
       />
+
       <SettingsModal
         open={settingsModal}
         onClose={() => setSettingsModal(false)}
       />
     </div>
   );
+
+  // ── 删除请求（先取影响数再确认） ───────────────────────────────────────
+
+  function requestDeleteBot(bot: BotMeta) {
+    void fetchTargetImpactSafe("bot", bot.id, (sessionCount) =>
+      setConfirmDelete({ kind: "bot", bot, sessionCount }),
+    );
+  }
+
+  function requestDeleteTeam(team: TeamMeta) {
+    void fetchTargetImpactSafe("team", team.id, (sessionCount) =>
+      setConfirmDelete({ kind: "team", team, sessionCount }),
+    );
+  }
+
+  function requestDeleteProject(project: Project) {
+    void fetchProjectSessionsSafe(project.id, (sessionCount) =>
+      setConfirmDelete({ kind: "project", project, sessionCount }),
+    );
+  }
+}
+
+// ── 影响数获取（失败时按 0 处理，不阻断删除流程） ────────────────────────
+
+/** 相对时间文案（基于 createdAt，仅展示用途）：刚刚 / N分钟前 / N小时前 / N天前 / 落款日期。 */
+function formatRelativeTime(ts: string): string {
+  const d = new Date(ts);
+  if (Number.isNaN(d.getTime())) return "";
+  const diff = Date.now() - d.getTime();
+  const MIN = 60_000;
+  const HOUR = 3_600_000;
+  const DAY = 86_400_000;
+  if (diff < MIN) return "刚刚";
+  if (diff < HOUR) return `${Math.floor(diff / MIN)}分钟前`;
+  if (diff < DAY) return `${Math.floor(diff / HOUR)}小时前`;
+  if (diff < 30 * DAY) return `${Math.floor(diff / DAY)}天前`;
+  const pad = (n: number) => (n < 10 ? `0${n}` : String(n));
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+async function fetchTargetImpactSafe(
+  targetType: "bot" | "team",
+  targetId: string,
+  onReady: (sessionCount: number) => void,
+): Promise<void> {
+  try {
+    const impact = await fetchTargetImpact(targetType, targetId);
+    onReady(impact.sessionCount);
+  } catch {
+    onReady(0);
+  }
+}
+
+async function fetchProjectSessionsSafe(
+  projectId: string,
+  onReady: (sessionCount: number) => void,
+): Promise<void> {
+  try {
+    const list = await fetchProjectSessions(projectId);
+    onReady(list.sessions.length);
+  } catch {
+    onReady(0);
+  }
+}
+
+function confirmDeleteTitle(confirm: DeleteConfirm): string {
+  switch (confirm?.kind) {
+    case "team":
+      return "删除小队";
+    case "project":
+      return "删除项目";
+    case "session":
+      return "删除会话";
+    default:
+      return "删除 Bot";
+  }
+}
+
+function confirmDeleteMessage(confirm: DeleteConfirm): string {
+  if (!confirm) return "";
+  switch (confirm.kind) {
+    case "bot":
+      return `确定删除 Bot「${confirm.bot.name}」？\n引用该 Bot 的 ${confirm.sessionCount} 个会话及其聊天记录将一并删除，此操作不可恢复。\n（该 Bot 被小队引用时服务端会拒绝删除。）`;
+    case "team":
+      return `确定删除小队「${confirm.team.name}」？\n引用该小队的 ${confirm.sessionCount} 个会话及其聊天记录将一并删除（小队内 Bot 不受影响），此操作不可恢复。`;
+    case "project":
+      return `确定删除项目「${confirm.project.name}」？\n项目下 ${confirm.sessionCount} 个会话及其聊天记录将一并删除，此操作不可恢复。`;
+    case "session":
+      return `确定删除会话「${confirm.session.name}」？\n该会话的全部聊天记录将一并删除，此操作不可恢复。`;
+  }
 }

@@ -3,11 +3,14 @@
  * contextIsolation: true; only allowlisted secrets IPC (no FS / shell).
  */
 import { contextBridge, ipcRenderer } from "electron";
+import { DIRECTORY_IPC } from "./directory-channels.js";
 import { SECRETS_IPC } from "./secrets-channels.js";
 import type { EngineSecretId, SecretStatus } from "./secret-store.js";
 
 contextBridge.exposeInMainWorld("botmaestroDesktop", {
   platform: process.platform,
+  pickDirectory: (): Promise<string | null> =>
+    ipcRenderer.invoke(DIRECTORY_IPC.pick),
   secrets: {
     isAvailable: (): Promise<boolean> =>
       ipcRenderer.invoke(SECRETS_IPC.available),

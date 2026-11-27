@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { RuntimeEvent } from "@botmaestro/protocol";
 import { describe, expect, it } from "vitest";
 import {
   mapCodexJsonlText,
@@ -35,12 +36,14 @@ describe("mapCodexRowToRuntime", () => {
     const types = events.map((e) => e.type);
     expect(types).toContain("turn.started");
     expect(types).toContain("turn.completed");
-    expect(types.filter((t) => t === "tool.invoked").length).toBeGreaterThanOrEqual(3);
+    // started + completed 各发一次，UI 按 stepKey 归并
+    expect(types.filter((t) => t === "tool.invoked").length).toBeGreaterThanOrEqual(5);
     const deltas = events
       .filter((e) => e.type === "message.delta")
       .map((e) => (e.type === "message.delta" ? e.delta : ""));
     expect(deltas.some((d) => d.includes("BotMaestro 是用 Harness"))).toBe(true);
-    expect(deltas.some((d) => d.includes("/Users/demo/project/bot"))).toBe(true);
+    // 命令输出改挂在步骤详情上，不再灌进对话文本
+    expect(deltas.some((d) => d.includes("/Users/demo/project/bot"))).toBe(false);
     expect(events.some((e) => e.type === "tool.invoked" && e.toolName === "FileChange")).toBe(
       true,
     );
@@ -49,6 +52,23 @@ describe("mapCodexRowToRuntime", () => {
         (e) => e.type === "tool.invoked" && e.toolName === "github/search_issues",
       ),
     ).toBe(true);
+  });
+
+  it("carries full command input and completed output on tool steps", async () => {
+    const events = mapCodexJsonlText(
+      await loadFixture("codex-exec-success-sample.jsonl"),
+      ctx,
+    );
+    const tools = events.filter(
+      (e) => e.type === "tool.invoked",
+    ) as Extract<RuntimeEvent, { type: "tool.invoked" }>[];
+    const started = tools.find((e) => e.summary === "bash -lc pwd");
+    expect(started?.input).toBe("bash -lc pwd");
+    expect(started?.stepKey).toBe("item_1");
+    const completed = tools.filter((e) => e.stepKey === "item_1").at(-1);
+    expect(completed?.output).toBe("/Users/demo/project/bot");
+    expect(completed?.failed).toBe(false);
+    expect(completed?.exitCode).toBe(0);
   });
 
   it("counts unknown top-level types without emitting events", () => {

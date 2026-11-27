@@ -1,6 +1,6 @@
 # @botmaestro/ui
 
-React + Vite 三栏 Web UI（频道 / Bot·小队 / 对话与详情）。API 与 SSE 走 Harness。
+React + Vite 三栏 Web UI（项目/会话 / 对话 / 详情）。API 与 SSE 走 Harness。
 
 完整安装与 10 分钟对话路径见仓库根 [README.md](../../README.md)。桌面壳见 [../desktop/README.md](../desktop/README.md)。
 

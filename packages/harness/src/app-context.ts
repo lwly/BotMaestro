@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import type { MigrationSummary } from "@botmaestro/protocol";
 import type { HarnessConfig } from "./config.js";
 import { Registry } from "./domain/registry.js";
 import { EventHub } from "./events/event-hub.js";
@@ -10,7 +11,8 @@ import { TeamOrchestrator } from "./runtime/team-orchestrator.js";
 import { TurnManager } from "./runtime/turn-manager.js";
 import { AccountService } from "./services/account-service.js";
 import { BotService } from "./services/bot-service.js";
-import { ChannelService } from "./services/channel-service.js";
+import { ProjectService } from "./services/project-service.js";
+import { SessionService } from "./services/session-service.js";
 import { TeamService } from "./services/team-service.js";
 import { ChatService } from "./services/chat-service.js";
 import { SettingsService } from "./services/settings-service.js";
@@ -29,9 +31,12 @@ export class AppContext {
   readonly settings: SettingsService;
   readonly account: AccountService;
   readonly sync: SyncClient;
-  readonly channels: ChannelService;
+  readonly projects: ProjectService;
+  readonly sessions: SessionService;
   readonly bots: BotService;
   readonly teams: TeamService;
+  /** 本次启动执行过的 v0.5→v0.6 迁移摘要；未迁移为 null（/health.lastMigration）。 */
+  readonly lastMigration: MigrationSummary | null;
 
   private constructor(
     readonly config: HarnessConfig,
@@ -47,9 +52,11 @@ export class AppContext {
     settings: SettingsService,
     account: AccountService,
     sync: SyncClient,
-    channels: ChannelService,
+    projects: ProjectService,
+    sessions: SessionService,
     bots: BotService,
     teams: TeamService,
+    lastMigration: MigrationSummary | null,
   ) {
     this.registry = registry;
     this.transcripts = transcripts;
@@ -63,12 +70,17 @@ export class AppContext {
     this.settings = settings;
     this.account = account;
     this.sync = sync;
-    this.channels = channels;
+    this.projects = projects;
+    this.sessions = sessions;
     this.bots = bots;
     this.teams = teams;
+    this.lastMigration = lastMigration;
   }
 
-  static async create(config: HarnessConfig): Promise<AppContext> {
+  static async create(
+    config: HarnessConfig,
+    lastMigration: MigrationSummary | null = null,
+  ): Promise<AppContext> {
     const registry = await Registry.load(config.dataDir);
     const transcripts = new TranscriptStore(config.dataDir);
     const hub = new EventHub(transcripts);
@@ -114,9 +126,10 @@ export class AppContext {
       registry,
       transcripts,
     );
-    const channels = new ChannelService(registry, config.dataDir, transcripts);
-    const bots = new BotService(registry, config.dataDir);
-    const teams = new TeamService(registry, config.dataDir);
+    const projects = new ProjectService(registry, config.dataDir, transcripts);
+    const sessions = new SessionService(registry, config.dataDir, transcripts);
+    const bots = new BotService(registry, config.dataDir, transcripts);
+    const teams = new TeamService(registry, config.dataDir, transcripts);
     return new AppContext(
       config,
       registry,
@@ -131,9 +144,11 @@ export class AppContext {
       settings,
       account,
       sync,
-      channels,
+      projects,
+      sessions,
       bots,
       teams,
+      lastMigration,
     );
   }
 

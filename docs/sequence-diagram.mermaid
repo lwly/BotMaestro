@@ -1,0 +1,16 @@
+sequenceDiagram
+  participant UI as UI(SessionCreateModal)
+  participant API as POST /projects/:pid/sessions
+  participant SS as SessionService
+  participant Reg as Registry
+  participant Store as json-store
+
+  UI->>API: { targetType:'bot', targetId:'eng', name? }
+  API->>SS: create(projectId, body)
+  SS->>Reg: requireProject / requireBot 或 requireTeam
+  SS->>SS: 生成 sessionId(sess-*, 无冒号)、name 缺省取对象名
+  SS->>Reg: createSession(meta)   // 唯一性 + ID 校验
+  Reg->>Store: writeJsonAtomic(sessions.json)
+  SS-->>API: SessionMeta
+  API-->>UI: 201
+  UI->>UI: 自动切入新会话（setActiveSessionId）

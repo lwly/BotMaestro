@@ -30,6 +30,15 @@ export const ToolInvokedEventSchema = z.object({
   type: z.literal("tool.invoked"),
   toolName: z.string().min(1),
   summary: z.string(),
+  /** 完整入参（如未截断的命令/路径），UI 展开步骤时展示；缺省回退 summary。 */
+  input: z.string().optional(),
+  /** 工具执行输出（tool_result / aggregated_output），completed 更新时携带。 */
+  output: z.string().optional(),
+  /** 单步失败标记（exit_code != 0 或 tool_result is_error）。 */
+  failed: z.boolean().optional(),
+  exitCode: z.number().int().optional(),
+  /** 同一步骤 started/completed 事件的关联键（driver 的 item.id / tool_use_id 等）。 */
+  stepKey: z.string().min(1).optional(),
 });
 export type ToolInvokedEvent = z.infer<typeof ToolInvokedEventSchema>;
 

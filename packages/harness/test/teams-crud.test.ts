@@ -17,24 +17,36 @@ async function bootApp() {
 }
 
 describe("teams API", () => {
-  it("roster includes seeded team", async () => {
+  it("project session list includes seeded team", async () => {
     const app = await bootApp();
-    const res = await app.request("/channels/work/roster");
-    const body = (await res.json()) as { teams: { team: { id: string } }[] };
-    expect(body.teams.some((t) => t.team.id === "squad-dev")).toBe(true);
+    const res = await app.request("/projects/work/sessions");
+    const body = (await res.json()) as {
+      sessions: { target: { id: string }; session: { targetType: string } }[];
+    };
+    expect(
+      body.sessions.some(
+        (s) => s.session.targetType === "team" && s.target.id === "squad-dev",
+      ),
+    ).toBe(true);
   });
 
-  it("deletes transcript", async () => {
+  it("deletes transcript by sessionId", async () => {
     const app = await bootApp();
-    await app.request("/channels/work/bots/eng/messages", {
+    const sess = await app.request("/projects/work/sessions", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ targetType: "bot", targetId: "eng" }),
+    });
+    const { id: sessionId } = (await sess.json()) as { id: string };
+    await app.request(`/sessions/${sessionId}/messages`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ text: "temp" }),
     });
     await new Promise((r) => setTimeout(r, 200));
-    const del = await app.request("/transcripts/work:eng", { method: "DELETE" });
+    const del = await app.request(`/transcripts/${sessionId}`, { method: "DELETE" });
     expect(del.status).toBe(200);
-    const hist = await app.request("/transcripts/work:eng");
+    const hist = await app.request(`/transcripts/${sessionId}`);
     const body = (await hist.json()) as { lines: unknown[] };
     expect(body.lines).toHaveLength(0);
   });

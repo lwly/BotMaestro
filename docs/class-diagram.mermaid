@@ -1,0 +1,147 @@
+classDiagram
+  direction LR
+
+  class Project {
+    +string id
+    +string name
+    +string? sharedPrompt
+    +string? cwd
+  }
+
+  class TargetType {
+    <<enumeration>>
+    bot
+    team
+  }
+
+  class SessionMeta {
+    +string id  %% threadId = sessionId
+    +string projectId
+    +TargetType targetType
+    +string targetId
+    +string name
+    +string createdAt
+    +boolean pinned
+    +boolean archived
+  }
+
+  class SessionSummary {
+    +SessionMeta session
+    +BotMeta|TeamMeta target
+    +string? preview
+    +number unread
+    +boolean approvalPending
+  }
+
+  class Registry {
+    -Project[] projects
+    -Map~string,BotMeta~ bots
+    -Map~string,TeamMeta~ teams
+    -SessionMeta[] sessions
+    +load(dataDir) Registry$
+    +requireProject(projectId) Project
+    +requireSession(sessionId) SessionMeta
+    +listSessionsByProject(projectId) SessionMeta[]
+    +sessionsReferencingTarget(targetType, targetId) SessionMeta[]
+    +createSession(dataDir, meta) SessionMeta
+    +patchSession(dataDir, sessionId, patch) SessionMeta
+    +deleteSession(dataDir, sessionId) void
+    +createProject(dataDir, p) Project
+    +deleteProject(dataDir, projectId) void
+    +deleteBot(dataDir, botId) void %% 级联删会话
+    +deleteTeam(dataDir, teamId) void %% 级联删会话
+  }
+
+  class ProjectService {
+    +list() Project[]
+    +create(body) Project
+    +patch(projectId, body) Project
+    +delete(projectId) void
+    +sessions(projectId) SessionSummary[]
+  }
+
+  class SessionService {
+    +create(projectId, body) SessionMeta
+    +patch(sessionId, body) SessionMeta
+    +delete(sessionId) void
+    +impact(targetType, targetId) TargetImpact
+  }
+
+  class ChatService {
+    +sendMessage(sessionId, body) TurnRef
+  }
+
+  class TeamOrchestrator {
+    +runTeamTurn(session, text, images?) TurnRef
+    -continueAfterCaptain(session, threadId, turnId) void
+  }
+
+  class TurnManager {
+    +startBotTurn(ctx, bot) TurnHandle
+    +interrupt(turnId) void
+  }
+
+  class TranscriptStore {
+    +append(threadId, line) void
+    +readAll(threadId) TranscriptLine[]
+    +readRuntimeSince(threadId, since) RuntimeRow[]
+    +clear(threadId) void
+  }
+
+  class MigrateV06 {
+    +migrate(dataDir) MigrationSummary$
+  }
+
+  class SessionRoutes {
+    +POST /sessions/:sid/messages
+    +GET /sessions/:sid/events
+    +PATCH /sessions/:sid
+    +DELETE /sessions/:sid
+  }
+
+  class ProjectRoutes {
+    +GET /projects
+    +POST /projects
+    +GET /projects/:pid/sessions
+    +POST /projects/:pid/sessions
+  }
+
+  class useWorkspace {
+    -Project[] projects
+    -SessionSummary[] sessions
+    -string activeProjectId
+    -string? activeSessionId
+    +selectProject(id)
+    +selectSession(id)
+    +createSession(projectId, draft)
+    +saveProject(draft, editingId)
+    +deleteBot(botId) %% 先查 impact
+  }
+
+  class useHarnessChat {
+    +string? sessionId
+    +ChatItem[] items
+    +submit()
+    +stop()
+    +decideApproval(decision)
+  }
+
+  SessionMeta --> TargetType : targetType
+  SessionMeta --> Project : projectId
+  SessionSummary --> SessionMeta : 包含
+  ProjectService --> Registry : 读改 projects/sessions
+  SessionService --> Registry : 校验+落盘
+  ChatService --> Registry : requireSession/requireProject
+  ChatService --> TurnManager : bot 会话 startBotTurn
+  ChatService --> TeamOrchestrator : team 会话分派
+  TeamOrchestrator --> TurnManager : 队长/成员 turn
+  TeamOrchestrator --> TranscriptStore : 读 turn 文本/追加行
+  TurnManager --> TranscriptStore : append runtime 行
+  SessionRoutes --> ChatService
+  SessionRoutes --> SessionService
+  ProjectRoutes --> ProjectService
+  MigrateV06 ..> Registry : 迁移后 load（启动序）
+  useWorkspace --> ProjectRoutes : fetch
+  useWorkspace --> SessionRoutes : fetch
+  useHarnessChat --> SessionRoutes : messages/events
+  useHarnessChat ..> SessionMeta : sessionId 即 threadId

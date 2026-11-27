@@ -13,6 +13,7 @@ import {
   stopHarness,
   waitForHealth,
 } from "./harness-process.js";
+import { registerDirectoryIpc } from "./ipc-directory.js";
 import { registerSecretsIpc } from "./ipc-secrets.js";
 import { buildAppMenu } from "./menu.js";
 import { defaultHarnessUrl, resolveRuntimePaths } from "./paths.js";
@@ -31,6 +32,7 @@ let harnessChild: ChildProcess | undefined;
 let stopping = false;
 let secretStore: SecretStore | undefined;
 let unregisterSecretsIpc: (() => void) | undefined;
+let unregisterDirectoryIpc: (() => void) | undefined;
 /** True when the user chose Quit (tray / menu); allows Win close-to-tray. */
 let appQuitting = false;
 let appTray: AppTray | null = null;
@@ -54,6 +56,7 @@ if (!gotLock) {
       },
     );
     unregisterSecretsIpc = registerSecretsIpc(secretStore);
+    unregisterDirectoryIpc = registerDirectoryIpc(dialog);
 
     const { Menu } = await import("electron");
     Menu.setApplicationMenu(buildAppMenu(() => mainWindow));
@@ -95,6 +98,7 @@ app.on("before-quit", (event) => {
   if (stopping) return;
   if (!harnessChild || harnessChild.exitCode !== null) {
     unregisterSecretsIpc?.();
+    unregisterDirectoryIpc?.();
     return;
   }
   event.preventDefault();
@@ -102,6 +106,7 @@ app.on("before-quit", (event) => {
   void stopHarness(harnessChild).finally(() => {
     harnessChild = undefined;
     unregisterSecretsIpc?.();
+    unregisterDirectoryIpc?.();
     setHarnessStatus("exited");
     app.quit();
   });

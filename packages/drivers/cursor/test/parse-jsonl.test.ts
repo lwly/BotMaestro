@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { RuntimeEvent } from "@botmaestro/protocol";
 import { describe, expect, it } from "vitest";
 import {
   mapCursorJsonlText,
@@ -36,6 +37,23 @@ describe("mapCursorRowToRuntime", () => {
     expect(
       events.some((e) => e.type === "tool.invoked" && e.toolName === "Shell"),
     ).toBe(true);
+  });
+
+  it("carries full input on started tool_call rows", async () => {
+    const events = mapCursorJsonlText(
+      await loadFixture("cursor-agent-success-sample.jsonl"),
+      ctx,
+    );
+    const tools = events.filter(
+      (e) => e.type === "tool.invoked",
+    ) as Extract<RuntimeEvent, { type: "tool.invoked" }>[];
+    const started = tools.find(
+      (e) => e.toolName === "Shell" && e.summary === "pwd",
+    );
+    expect(started?.stepKey).toBe("cursor:shellToolCall:pwd");
+    expect(started?.input).toBe("pwd");
+    // completed 行不带 args，不重复发步骤事件
+    expect(tools.filter((e) => e.toolName === "Shell")).toHaveLength(1);
   });
 
   it("maps failed fixture to turn.failed", async () => {

@@ -1,27 +1,34 @@
 import type {
   BotMeta,
-  Channel,
-  ChannelRoster,
   EngineId,
+  HealthResponse,
+  MigrationSummary,
+  Project,
   ProbeResult,
+  SessionCreate,
+  SessionMeta,
+  SessionPatch,
+  SessionSummary,
   TeamMeta,
 } from "@botmaestro/protocol";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  attachBotToChannel,
-  attachTeamToChannel,
   createBot,
-  createChannel,
+  createProject,
+  createSession as createSessionApi,
   createTeam,
   deleteBot as deleteBotApi,
+  deleteProject as deleteProjectApi,
+  deleteSession as deleteSessionApi,
   deleteTeam as deleteTeamApi,
   fetchBots,
-  fetchChannels,
   fetchEnginesStatus,
   fetchHealth,
-  fetchRoster,
+  fetchProjectSessions,
+  fetchProjects,
   fetchTeams,
-  patchChannel,
+  patchProject,
+  patchSession as patchSessionApi,
   updateBot as updateBotApi,
   updateTeam as updateTeamApi,
 } from "../api.js";
@@ -30,17 +37,14 @@ import {
   HEALTH_RECONNECT_MS,
   isHarnessReachable,
 } from "../util/health-poll.js";
-import type { ChatContact } from "./useHarnessChat.js";
 
-/** roster/频道列表定时同步间隔 */
-const ROSTER_SYNC_MS = 5_000;
+/** 项目/会话/全局列表定时同步间隔 */
+const WORKSPACE_SYNC_MS = 5_000;
 
-export type ChannelDraft = {
+export type ProjectDraft = {
   name: string;
   sharedPrompt: string;
   cwd: string;
-  botIds: string[];
-  teamIds: string[];
 };
 
 export type BotDraft = {
@@ -56,17 +60,89 @@ export type TeamDraft = {
   memberBotIds: string[];
 };
 
+/** 会话列表排序：置顶优先，其余按创建时间倒序（新的在前）。 */
+function sortSessions(list: SessionSummary[]): SessionSummary[] {
+  return [...list].sort((a, b) => {
+    if (a.session.pinned !== b.session.pinned) {
+      return a.session.pinned ? -1 : 1;
+    }
+    return b.session.createdAt.localeCompare(a.session.createdAt);
+  });
+}
+
 export function useWorkspace() {
   const [connected, setConnected] = useState(false);
   const [version, setVersion] = useState("");
-  const [channels, setChannels] = useState<Channel[]>([]);
-  const [channelId, setChannelId] = useState<string>("work");
-  const [roster, setRoster] = useState<ChannelRoster | null>(null);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
+  const [sessions, setSessions] = useState<SessionSummary[]>([]);
+  /** 树形侧栏缓存：projectId → 全部会话（含归档，置顶优先排序）。 */
+  const [sessionsByProject, setSessionsByProject] = useState<
+    Record<string, SessionSummary[]>
+  >({});
+  const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [allBots, setAllBots] = useState<BotMeta[]>([]);
   const [allTeams, setAllTeams] = useState<TeamMeta[]>([]);
   const [engines, setEngines] = useState<ProbeResult[]>([]);
-  const [contact, setContact] = useState<ChatContact | null>(null);
+  const [lastMigration, setLastMigration] = useState<MigrationSummary | null>(
+    null,
+  );
   const [error, setError] = useState<string | null>(null);
+
+  const activeProject = useMemo(
+    () => projects.find((p) => p.id === activeProjectId) ?? null,
+    [projects, activeProjectId],
+  );
+
+  const activeSession = useMemo(
+    () => sessions.find((s) => s.session.id === activeSessionId) ?? null,
+    [sessions, activeSessionId],
+  );
+
+  /** 归档会话默认从会话列表隐藏；「已归档」折叠区单独展示。 */
+  const visibleSessions = useMemo(
+    () => sessions.filter((s) => !s.session.archived),
+    [sessions],
+  );
+  const archivedSessions = useMemo(
+    () => sessions.filter((s) => s.session.archived),
+    [sessions],
+  );
+
+  /** 拉取项目会话列表并保持排序；同时写入树形缓存（供树形侧栏即时刷新）。 */
+  const loadSessions = useCallback(async (projectId: string) => {
+    const list = await fetchProjectSessions(projectId);
+    const sorted = sortSessions(list.sessions);
+    setSessions(sorted);
+    setSessionsByProject((prev) => ({ ...prev, [projectId]: sorted }));
+    return list.sessions;
+  }, []);
+
+  /**
+   * 树形侧栏：拉取所有项目的会话写入缓存（单个项目失败保留旧值，不阻断整体）。
+   * 复用现有 GET /projects/:pid/sessions，未新增后端能力。
+   */
+  const loadAllSessions = useCallback(async (pids: string[]) => {
+    const entries = await Promise.all(
+      pids.map(async (pid) => {
+        try {
+          const list = await fetchProjectSessions(pid);
+          return [pid, sortSessions(list.sessions)] as const;
+        } catch {
+          return [pid, null] as const;
+        }
+      }),
+    );
+    const loaded: Record<string, SessionSummary[]> = {};
+    for (const [pid, list] of entries) {
+      if (list) loaded[pid] = list;
+    }
+    setSessionsByProject((prev) => {
+      const next = { ...prev, ...loaded };
+      return JSON.stringify(next) === JSON.stringify(prev) ? prev : next;
+    });
+    return loaded;
+  }, []);
 
   const refreshLists = useCallback(async () => {
     const [bots, teams, engineList] = await Promise.all([
@@ -79,22 +155,15 @@ export function useWorkspace() {
     setEngines(engineList);
   }, []);
 
-  const refreshRoster = useCallback(async (cid: string) => {
-    const r = await fetchRoster(cid);
-    setRoster(r);
-    return r;
+  const refreshProjects = useCallback(async () => {
+    const list = await fetchProjects();
+    setProjects((prev) =>
+      JSON.stringify(prev) === JSON.stringify(list) ? prev : list,
+    );
+    return list;
   }, []);
 
-  const pickDefaultContact = useCallback(
-    (r: ChannelRoster): ChatContact | null => {
-      if (r.teams[0]) return { kind: "team", teamId: r.teams[0].team.id };
-      if (r.bots[0]) return { kind: "bot", botId: r.bots[0].bot.id };
-      // 频道为空时无联系人，不再硬编码回落到某个不存在的 Bot
-      return null;
-    },
-    [],
-  );
-
+  // ── 初始连接：health → 项目列表 → 选中默认项目与其第一个会话 ──────────
   useEffect(() => {
     void (async () => {
       try {
@@ -102,19 +171,20 @@ export function useWorkspace() {
         setConnected(isHarnessReachable(health));
         setVersion(health.version);
         setEngines(health.engines);
+        if (health.lastMigration) setLastMigration(health.lastMigration);
         if (!isHarnessReachable(health)) {
           setError("无法连接 Harness");
           return;
         }
-        const list = await fetchChannels();
-        setChannels(list);
+        const list = await fetchProjects();
+        setProjects(list);
         await refreshLists();
-        const initial = list.find((c) => c.id === "work") ?? list[0];
+        const initial = list.find((p) => p.id === "work") ?? list[0];
+        const loaded = await loadAllSessions(list.map((p) => p.id));
         if (initial) {
-          setChannelId(initial.id);
-          const r = await fetchRoster(initial.id);
-          setRoster(r);
-          setContact(pickDefaultContact(r));
+          setActiveProjectId(initial.id);
+          setSessions(loaded[initial.id] ?? []);
+          setActiveSessionId(loaded[initial.id]?.[0]?.session.id ?? null);
         }
         setError(null);
       } catch {
@@ -122,35 +192,30 @@ export function useWorkspace() {
         setError("无法连接 Harness");
       }
     })();
-  }, [pickDefaultContact, refreshLists]);
+  }, [loadSessions, refreshLists]);
 
+  // ── 断线重连：轮询 /health，恢复后重新拉取列表（不阻塞横幅消失） ────────
   useEffect(() => {
     if (connected) return undefined;
     let cancelled = false;
     const tick = async () => {
       try {
-        const health = await fetchHealth();
+        const health: HealthResponse = await fetchHealth();
         if (cancelled || !isHarnessReachable(health)) return;
         setVersion(health.version);
-        setEngines(health.engines);
-        const list = await fetchChannels();
+        if (health.lastMigration) setLastMigration(health.lastMigration);
+        const list = await fetchProjects();
         if (cancelled) return;
-        setChannels(list);
-        const initial =
-          list.find((c) => c.id === channelId) ??
-          list.find((c) => c.id === "work") ??
-          list[0];
-        if (initial) {
-          setChannelId(initial.id);
-          const r = await fetchRoster(initial.id);
-          if (cancelled) return;
-          setRoster(r);
-          setContact(pickDefaultContact(r));
-        }
+        setProjects(list);
+        // 树形会话缓存放后台刷新，不阻塞横幅消失
+        void loadAllSessions(list.map((p) => p.id)).catch(() => undefined);
         // 先恢复连接状态，慢的列表/引擎深探测放后台，不阻塞横幅消失。
         setConnected(true);
         setError(null);
         void refreshLists().catch(() => undefined);
+        setActiveProjectId((cur) =>
+          cur && list.some((p) => p.id === cur) ? cur : (list[0]?.id ?? null),
+        );
       } catch {
         /* stay disconnected */
       }
@@ -174,66 +239,28 @@ export function useWorkspace() {
       window.removeEventListener("focus", kick);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [
-    connected,
-    channelId,
-    pickDefaultContact,
-    refreshLists,
-  ]);
+  }, [connected, refreshLists]);
 
-  const selectChannel = useCallback(
-    async (id: string) => {
-      setChannelId(id);
-      setError(null);
-      try {
-        const r = await refreshRoster(id);
-        setContact(pickDefaultContact(r));
-      } catch {
-        setError("加载 roster 失败");
-      }
-    },
-    [pickDefaultContact, refreshRoster],
-  );
-
-  const selectBot = useCallback((botId: string) => {
-    setContact({ kind: "bot", botId });
-  }, []);
-
-  // 定时同步频道与花名册：编辑/删除（含其他标签页或命令行的改动）后界面自动刷新。
-  const contactRef = useRef(contact);
-  contactRef.current = contact;
+  // ── 定时同步：项目/会话/Bot/小队自动刷新（含其他标签页的改动） ─────────
+  const activeProjectIdRef = useRef(activeProjectId);
+  activeProjectIdRef.current = activeProjectId;
+  const activeSessionIdRef = useRef(activeSessionId);
+  activeSessionIdRef.current = activeSessionId;
   useEffect(() => {
     if (!connected) return undefined;
     let cancelled = false;
     const sync = async () => {
       try {
-        const list = await fetchChannels();
-        if (cancelled) return;
-        setChannels((prev) =>
-          JSON.stringify(prev) === JSON.stringify(list) ? prev : list,
-        );
-        const r = await fetchRoster(channelId);
-        if (cancelled) return;
-        setRoster((prev) =>
-          JSON.stringify(prev) === JSON.stringify(r) ? prev : r,
-        );
-        // 当前联系人已不在频道 roster（被移出/删除）时回落到默认选择；
-        // roster 为空（长度为 0）也要清除，否则会保持一个失效联系人反复打 404。
-        const cur = contactRef.current;
-        if (
-          (cur?.kind === "bot" && !r.bots.some((b) => b.bot.id === cur.botId)) ||
-          (cur?.kind === "team" && !r.teams.some((t) => t.team.id === cur.teamId))
-        ) {
-          setContact(pickDefaultContact(r));
-        }
-        // 轻量同步全局列表（不碰引擎深探测，避免慢请求堆积）；
-        // 仅在内容变化时 setState，避免引用变化触发依赖 allBots 的表单被重置。
-        const [bots, teams, health] = await Promise.all([
+        const [projectList, bots, teams, health] = await Promise.all([
+          fetchProjects(),
           fetchBots(),
           fetchTeams(),
           fetchHealth(),
         ]);
         if (cancelled) return;
+        setProjects((prev) =>
+          JSON.stringify(prev) === JSON.stringify(projectList) ? prev : projectList,
+        );
         setAllBots((prev) =>
           JSON.stringify(prev) === JSON.stringify(bots) ? prev : bots,
         );
@@ -248,12 +275,32 @@ export function useWorkspace() {
               : health.engines,
           );
         }
+        const pid = activeProjectIdRef.current;
+        // 树形侧栏：同步所有项目的会话缓存
+        const loaded = await loadAllSessions(projectList.map((p) => p.id));
+        if (cancelled) return;
+        const next = pid ? loaded[pid] : undefined;
+        if (next) {
+          setSessions((prev) =>
+            JSON.stringify(prev) === JSON.stringify(next) ? prev : next,
+          );
+          // 当前会话已被删除（级联删除/其他标签页）时清除选中，避免反复 404。
+          if (
+            activeSessionIdRef.current &&
+            !next.some((s) => s.session.id === activeSessionIdRef.current)
+          ) {
+            setActiveSessionId(null);
+          }
+        } else if (!pid || !projectList.some((p) => p.id === pid)) {
+          setSessions([]);
+          setActiveSessionId(null);
+        }
       } catch {
         /* keep last known */
       }
     };
     void sync();
-    const timer = window.setInterval(() => void sync(), ROSTER_SYNC_MS);
+    const timer = window.setInterval(() => void sync(), WORKSPACE_SYNC_MS);
     const kick = () => void sync();
     window.addEventListener("focus", kick);
     const onVisible = () => {
@@ -266,90 +313,228 @@ export function useWorkspace() {
       window.removeEventListener("focus", kick);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [channelId, connected, pickDefaultContact]);
+  }, [connected]);
 
-  const selectTeam = useCallback((teamId: string) => {
-    setContact({ kind: "team", teamId });
-  }, []);
+  // ── 选择 ──────────────────────────────────────────────────────────────
 
-  const refreshEngines = useCallback(async () => {
-    try {
-      const list = await fetchEnginesStatus();
-      setEngines(list);
-    } catch {
-      /* keep last known */
-    }
-  }, []);
+  const selectProject = useCallback(
+    async (id: string) => {
+      setActiveProjectId(id);
+      setActiveSessionId(null);
+      setError(null);
+      try {
+        const sess = await loadSessions(id);
+        setActiveSessionId(sess[0]?.session.id ?? null);
+      } catch {
+        setError("加载会话列表失败");
+      }
+    },
+    [loadSessions],
+  );
 
-  const saveChannel = useCallback(
-    async (draft: ChannelDraft, editingId: string | null) => {
+  /**
+   * 选中会话：树形侧栏可跨项目选中——目标项目与当前不同时，
+   * 先切换 activeProjectId 并让 `sessions` 与目标项目对齐（缓存优先，缺失回源拉取）。
+   */
+  const selectSession = useCallback(
+    async (sessionId: string, projectId?: string) => {
+      let pid = projectId;
+      if (!pid) {
+        for (const [key, list] of Object.entries(sessionsByProject)) {
+          if (list.some((s) => s.session.id === sessionId)) {
+            pid = key;
+            break;
+          }
+        }
+      }
+      if (pid && pid !== activeProjectIdRef.current) {
+        setActiveProjectId(pid);
+        const cached = sessionsByProject[pid];
+        if (cached) {
+          setSessions(cached);
+        } else {
+          try {
+            await loadSessions(pid);
+          } catch {
+            /* 保持当前列表，selected 会话可能来自缓存之外 */
+          }
+        }
+      }
+      setActiveSessionId(sessionId);
+    },
+    [sessionsByProject, loadSessions],
+  );
+
+  // ── 项目 CRUD ─────────────────────────────────────────────────────────
+
+  const saveProject = useCallback(
+    async (draft: ProjectDraft, editingId: string | null) => {
       setError(null);
       try {
         if (editingId) {
-          const updated = await patchChannel(editingId, {
+          const updated = await patchProject(editingId, {
             name: draft.name.trim(),
             sharedPrompt: draft.sharedPrompt.trim() || undefined,
             cwd: draft.cwd.trim() || undefined,
-            botIds: draft.botIds,
-            teamIds: draft.teamIds,
           });
-          setChannels((list) =>
-            list.map((c) => (c.id === updated.id ? updated : c)),
+          setProjects((list) =>
+            list.map((p) => (p.id === updated.id ? updated : p)),
           );
-          await refreshRoster(updated.id);
-          await refreshLists();
           return updated;
         }
-        const created = await createChannel({
-          id: newEntityId("ch"),
+        const created = await createProject({
+          id: newEntityId("pj"),
           name: draft.name.trim(),
           sharedPrompt: draft.sharedPrompt.trim() || undefined,
           cwd: draft.cwd.trim() || undefined,
-          botIds: draft.botIds,
-          teamIds: draft.teamIds,
         });
-        setChannels((list) => [...list, created]);
-        await refreshLists();
-        await selectChannel(created.id);
+        setProjects((list) => [...list, created]);
+        await selectProject(created.id);
         return created;
       } catch (err) {
-        const msg = err instanceof Error ? err.message : "频道保存失败";
+        const msg = err instanceof Error ? err.message : "项目保存失败";
         setError(msg);
         throw err;
       }
     },
-    [refreshLists, refreshRoster, selectChannel],
+    [selectProject],
   );
 
-  const saveBot = useCallback(
-    async (draft: BotDraft) => {
+  const deleteProject = useCallback(
+    async (projectId: string) => {
       setError(null);
       try {
-        const bot = await createBot({
-          id: newEntityId("bot"),
-          name: draft.name.trim(),
-          engine: draft.engine,
-          model: draft.model.trim() || undefined,
-          prompt: draft.prompt.trim() || undefined,
-        });
-        await attachBotToChannel(channelId, bot.id);
-        await refreshLists();
-        const r = await refreshRoster(channelId);
-        setChannels((list) =>
-          list.map((c) =>
-            c.id === channelId ? { ...c, botIds: r.channel.botIds } : c,
-          ),
-        );
-        setContact({ kind: "bot", botId: bot.id });
-        return bot;
+        // 后端级联：删除项目下全部会话与 transcript 文件（≥1 约束返回 LAST_PROJECT）
+        await deleteProjectApi(projectId);
+        const list = await refreshProjects();
+        if (activeProjectIdRef.current === projectId) {
+          const next = list.find((p) => p.id === "work") ?? list[0];
+          if (next) {
+            setActiveProjectId(next.id);
+            try {
+              const sess = await loadSessions(next.id);
+              setActiveSessionId(sess[0]?.session.id ?? null);
+            } catch {
+              setSessions([]);
+              setActiveSessionId(null);
+            }
+          } else {
+            setActiveProjectId(null);
+            setSessions([]);
+            setActiveSessionId(null);
+          }
+        }
       } catch (err) {
-        const msg = err instanceof Error ? err.message : "创建 Bot 失败";
+        const msg = err instanceof Error ? err.message : "删除项目失败";
         setError(msg);
         throw err;
       }
     },
-    [channelId, refreshLists, refreshRoster],
+    [loadSessions, refreshProjects],
   );
+
+  // ── 会话操作 ──────────────────────────────────────────────────────────
+
+  const createSession = useCallback(
+    async (input: SessionCreate) => {
+      const pid = activeProjectIdRef.current;
+      if (!pid) throw new Error("请先选择一个项目");
+      setError(null);
+      try {
+        const meta: SessionMeta = await createSessionApi(pid, input);
+        await loadSessions(pid);
+        setActiveSessionId(meta.id);
+        return meta;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "创建会话失败";
+        setError(msg);
+        throw err;
+      }
+    },
+    [loadSessions],
+  );
+
+  /** P1 仅露出重命名（F-SS-01）。 */
+  const renameSession = useCallback(async (sessionId: string, name: string) => {
+    setError(null);
+    try {
+      const meta = await patchSessionApi(sessionId, { name: name.trim() });
+      setSessions((list) =>
+        list.map((s) =>
+          s.session.id === meta.id ? { ...s, session: meta } : s,
+        ),
+      );
+      return meta;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "重命名会话失败";
+      setError(msg);
+      throw err;
+    }
+  }, []);
+
+  /**
+   * 会话 PATCH 统一入口：置顶/归档/会话级 cwd 与附加指令。
+   * cwd/extraPrompt 传 null 表示清除该字段（服务端 nullish 约定）。
+   */
+  const patchSession = useCallback(
+    async (sessionId: string, patch: SessionPatch) => {
+      setError(null);
+      try {
+        const meta = await patchSessionApi(sessionId, patch);
+        setSessions((list) =>
+          list.map((s) =>
+            s.session.id === meta.id ? { ...s, session: meta } : s,
+          ),
+        );
+        return meta;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "更新会话失败";
+        setError(msg);
+        throw err;
+      }
+    },
+    [],
+  );
+
+  const deleteSession = useCallback(
+    async (sessionId: string) => {
+      setError(null);
+      try {
+        await deleteSessionApi(sessionId);
+        const pid = activeProjectIdRef.current;
+        if (pid) await loadSessions(pid);
+        if (activeSessionIdRef.current === sessionId) {
+          setActiveSessionId(null);
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "删除会话失败";
+        setError(msg);
+        throw err;
+      }
+    },
+    [loadSessions],
+  );
+
+  // ── Bot / 小队 CRUD（全局资源，不再挂频道） ────────────────────────────
+
+  const saveBot = useCallback(async (draft: BotDraft) => {
+    setError(null);
+    try {
+      const bot = await createBot({
+        id: newEntityId("bot"),
+        name: draft.name.trim(),
+        engine: draft.engine,
+        model: draft.model.trim() || undefined,
+        prompt: draft.prompt.trim() || undefined,
+      });
+      await refreshLists();
+      return bot;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "创建 Bot 失败";
+      setError(msg);
+      throw err;
+    }
+  }, [refreshLists]);
 
   const updateBot = useCallback(
     async (botId: string, draft: BotDraft) => {
@@ -362,7 +547,6 @@ export function useWorkspace() {
           prompt: draft.prompt.trim() || null,
         });
         await refreshLists();
-        await refreshRoster(channelId);
         return bot;
       } catch (err) {
         const msg = err instanceof Error ? err.message : "保存 Bot 失败";
@@ -370,25 +554,27 @@ export function useWorkspace() {
         throw err;
       }
     },
-    [channelId, refreshLists, refreshRoster],
+    [refreshLists],
   );
 
   const deleteBot = useCallback(
     async (botId: string) => {
       setError(null);
       try {
-        // 后端级联：校验通过后自动移出所有频道并删除；被小队引用时 409 且无副作用
+        // 后端级联：删除引用该 Bot 的所有会话；被小队引用时 409 且无副作用
         await deleteBotApi(botId);
         await refreshLists();
-        const r = await refreshRoster(channelId);
-        setChannels((list) =>
-          list.map((c) =>
-            c.id === channelId ? { ...c, botIds: r.channel.botIds } : c,
-          ),
-        );
-        // 删除的是当前联系人时回落到默认选择
-        if (contact?.kind === "bot" && contact.botId === botId) {
-          setContact(pickDefaultContact(r));
+        const pid = activeProjectIdRef.current;
+        if (pid) await loadSessions(pid);
+        const cur = activeSessionIdRef.current;
+        if (cur) {
+          const gone = sessions.find(
+            (s) =>
+              s.session.id === cur &&
+              s.session.targetType === "bot" &&
+              s.session.targetId === botId,
+          );
+          if (gone) setActiveSessionId(null);
         }
       } catch (err) {
         const msg = err instanceof Error ? err.message : "删除 Bot 失败";
@@ -396,7 +582,7 @@ export function useWorkspace() {
         throw err;
       }
     },
-    [channelId, contact, pickDefaultContact, refreshLists, refreshRoster],
+    [loadSessions, refreshLists, sessions],
   );
 
   const saveTeam = useCallback(
@@ -409,15 +595,7 @@ export function useWorkspace() {
           captainBotId: draft.captainBotId,
           memberBotIds: draft.memberBotIds,
         });
-        await attachTeamToChannel(channelId, team.id);
         await refreshLists();
-        const r = await refreshRoster(channelId);
-        setChannels((list) =>
-          list.map((c) =>
-            c.id === channelId ? { ...c, teamIds: r.channel.teamIds } : c,
-          ),
-        );
-        setContact({ kind: "team", teamId: team.id });
         return team;
       } catch (err) {
         const msg = err instanceof Error ? err.message : "创建小队失败";
@@ -425,7 +603,7 @@ export function useWorkspace() {
         throw err;
       }
     },
-    [channelId, refreshLists, refreshRoster],
+    [refreshLists],
   );
 
   const updateTeam = useCallback(
@@ -440,7 +618,6 @@ export function useWorkspace() {
           ),
         });
         await refreshLists();
-        await refreshRoster(channelId);
         return team;
       } catch (err) {
         const msg = err instanceof Error ? err.message : "保存小队失败";
@@ -448,25 +625,27 @@ export function useWorkspace() {
         throw err;
       }
     },
-    [channelId, refreshLists, refreshRoster],
+    [refreshLists],
   );
 
   const deleteTeam = useCallback(
     async (teamId: string) => {
       setError(null);
       try {
-        // 后端级联：自动移出所有频道并删除
+        // 后端级联：删除引用该小队的所有会话
         await deleteTeamApi(teamId);
         await refreshLists();
-        const r = await refreshRoster(channelId);
-        setChannels((list) =>
-          list.map((c) =>
-            c.id === channelId ? { ...c, teamIds: r.channel.teamIds } : c,
-          ),
-        );
-        // 删除的是当前联系人时回落到默认选择
-        if (contact?.kind === "team" && contact.teamId === teamId) {
-          setContact(pickDefaultContact(r));
+        const pid = activeProjectIdRef.current;
+        if (pid) await loadSessions(pid);
+        const cur = activeSessionIdRef.current;
+        if (cur) {
+          const gone = sessions.find(
+            (s) =>
+              s.session.id === cur &&
+              s.session.targetType === "team" &&
+              s.session.targetId === teamId,
+          );
+          if (gone) setActiveSessionId(null);
         }
       } catch (err) {
         const msg = err instanceof Error ? err.message : "删除小队失败";
@@ -474,36 +653,47 @@ export function useWorkspace() {
         throw err;
       }
     },
-    [channelId, contact, pickDefaultContact, refreshLists, refreshRoster],
+    [loadSessions, refreshLists, sessions],
   );
 
-  const activeTeam: TeamMeta | undefined =
-    contact?.kind === "team"
-      ? roster?.teams.find((t) => t.team.id === contact.teamId)?.team
-      : undefined;
+  const refreshEngines = useCallback(async () => {
+    try {
+      const list = await fetchEnginesStatus();
+      setEngines(list);
+    } catch {
+      /* keep last known */
+    }
+  }, []);
 
-  const activeBot: BotMeta | undefined =
-    contact?.kind === "bot"
-      ? roster?.bots.find((b) => b.bot.id === contact.botId)?.bot
-      : roster?.bots.find((b) => b.bot.id === activeTeam?.captainBotId)?.bot ??
-        allBots.find((b) => b.id === activeTeam?.captainBotId);
+  const dismissMigration = useCallback(() => setLastMigration(null), []);
 
   return {
     connected,
     version,
-    channels,
-    channelId,
-    roster,
+    projects,
+    activeProject,
+    activeProjectId,
+    /** 未归档会话（已按置顶优先排序）。 */
+    sessions: visibleSessions,
+    /** 树形侧栏缓存：projectId → 全部会话（含归档）。 */
+    sessionsByProject,
+    /** 已归档会话（供「已归档」折叠区展示）。 */
+    archivedSessions,
+    activeSession,
+    activeSessionId,
     allBots,
     allTeams,
     engines,
-    contact,
-    selectChannel,
-    selectBot,
-    selectTeam,
-    activeBot,
-    activeTeam,
-    saveChannel,
+    lastMigration,
+    dismissMigration,
+    selectProject,
+    selectSession,
+    saveProject,
+    deleteProject,
+    createSession,
+    renameSession,
+    patchSession,
+    deleteSession,
     saveBot,
     updateBot,
     deleteBot,

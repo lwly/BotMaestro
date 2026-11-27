@@ -7,7 +7,7 @@ export const AppErrorCodeSchema = z.enum([
   "THREAD_BUSY",
   "ENGINE_UNAVAILABLE",
   "REFERENCED",
-  "LAST_CHANNEL",
+  "LAST_PROJECT",
   "TOO_MANY_TURNS",
   "UNAUTHORIZED",
   "CONFLICT",

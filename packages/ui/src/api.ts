@@ -1,22 +1,29 @@
 import type {
   BotMeta,
-  Channel,
-  ChannelRoster,
   EngineApiKeys,
   EngineId,
   EngineSecretsStatus,
   HealthResponse,
   LoginRequest,
   ModelCatalog,
+  Project,
+  ProjectPatch,
+  ProjectSessionList,
   ProbeResult,
   RefreshRequest,
   RegisterRequest,
   RuntimeEvent,
   Session,
+  SessionCreate,
+  SessionMeta,
+  SessionPatch,
   SessionStatus,
+  SendMessageResponse,
   SyncPolicy,
   SyncPolicyPatch,
   SyncStatus,
+  TargetImpact,
+  TargetType,
   TeamMeta,
 } from "@botmaestro/protocol";
 import { RuntimeEventSchema } from "@botmaestro/protocol";
@@ -40,41 +47,113 @@ async function readError(res: Response, fallback: string): Promise<string> {
   return err?.error?.message ?? fallback;
 }
 
-export async function fetchChannels(): Promise<Channel[]> {
-  const res = await fetch(`${API}/channels`);
-  if (!res.ok) throw new Error("加载频道失败");
-  const body = (await res.json()) as { channels: Channel[] };
-  return body.channels;
+// ── 项目（原频道） ─────────────────────────────────────────────────────
+
+export async function fetchProjects(): Promise<Project[]> {
+  const res = await fetch(`${API}/projects`);
+  if (!res.ok) throw new Error("加载项目失败");
+  const body = (await res.json()) as { projects: Project[] };
+  return body.projects;
 }
 
-export async function createChannel(channel: Channel): Promise<Channel> {
-  const res = await fetch(`${API}/channels`, {
+export async function createProject(project: Project): Promise<Project> {
+  const res = await fetch(`${API}/projects`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify(channel),
+    body: JSON.stringify(project),
   });
-  if (!res.ok) throw new Error(await readError(res, "创建频道失败"));
-  return res.json() as Promise<Channel>;
+  if (!res.ok) throw new Error(await readError(res, "创建项目失败"));
+  return res.json() as Promise<Project>;
 }
 
-export async function patchChannel(
-  channelId: string,
-  patch: Partial<Omit<Channel, "id">>,
-): Promise<Channel> {
-  const res = await fetch(`${API}/channels/${encodeURIComponent(channelId)}`, {
+export async function patchProject(
+  projectId: string,
+  patch: ProjectPatch,
+): Promise<Project> {
+  const res = await fetch(`${API}/projects/${encodeURIComponent(projectId)}`, {
     method: "PATCH",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(patch),
   });
-  if (!res.ok) throw new Error(await readError(res, "更新频道失败"));
-  return res.json() as Promise<Channel>;
+  if (!res.ok) throw new Error(await readError(res, "保存项目失败"));
+  return res.json() as Promise<Project>;
 }
 
-export async function fetchRoster(channelId: string): Promise<ChannelRoster> {
-  const res = await fetch(`${API}/channels/${channelId}/roster`);
-  if (!res.ok) throw new Error("加载 roster 失败");
-  return res.json() as Promise<ChannelRoster>;
+export async function deleteProject(projectId: string): Promise<void> {
+  const res = await fetch(`${API}/projects/${encodeURIComponent(projectId)}`, {
+    method: "DELETE",
+  });
+  if (!res.ok) throw new Error(await readError(res, "删除项目失败"));
 }
+
+// ── 会话 ──────────────────────────────────────────────────────────────
+
+/** 项目的会话列表（取代旧 roster）：session + 内联 target + preview。 */
+export async function fetchProjectSessions(
+  projectId: string,
+): Promise<ProjectSessionList> {
+  const res = await fetch(
+    `${API}/projects/${encodeURIComponent(projectId)}/sessions`,
+  );
+  if (!res.ok) throw new Error("加载会话列表失败");
+  return res.json() as Promise<ProjectSessionList>;
+}
+
+export async function fetchSession(sessionId: string): Promise<SessionMeta> {
+  const res = await fetch(`${API}/sessions/${encodeURIComponent(sessionId)}`);
+  if (!res.ok) throw new Error(await readError(res, "加载会话失败"));
+  return res.json() as Promise<SessionMeta>;
+}
+
+export async function createSession(
+  projectId: string,
+  input: SessionCreate,
+): Promise<SessionMeta> {
+  const res = await fetch(
+    `${API}/projects/${encodeURIComponent(projectId)}/sessions`,
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(input),
+    },
+  );
+  if (!res.ok) throw new Error(await readError(res, "创建会话失败"));
+  return res.json() as Promise<SessionMeta>;
+}
+
+export async function patchSession(
+  sessionId: string,
+  patch: SessionPatch,
+): Promise<SessionMeta> {
+  const res = await fetch(`${API}/sessions/${encodeURIComponent(sessionId)}`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(patch),
+  });
+  if (!res.ok) throw new Error(await readError(res, "保存会话失败"));
+  return res.json() as Promise<SessionMeta>;
+}
+
+export async function deleteSession(sessionId: string): Promise<void> {
+  const res = await fetch(`${API}/sessions/${encodeURIComponent(sessionId)}`, {
+    method: "DELETE",
+  });
+  if (!res.ok) throw new Error(await readError(res, "删除会话失败"));
+}
+
+/** 删除 Bot/小队前的二次确认数据（OQ-N9）：引用该对象的会话数。 */
+export async function fetchTargetImpact(
+  targetType: TargetType,
+  targetId: string,
+): Promise<TargetImpact> {
+  const res = await fetch(
+    `${API}/${targetType === "bot" ? "bots" : "teams"}/${encodeURIComponent(targetId)}/impact`,
+  );
+  if (!res.ok) throw new Error(await readError(res, "加载影响统计失败"));
+  return res.json() as Promise<TargetImpact>;
+}
+
+// ── Bot / 小队（全局资源） ─────────────────────────────────────────────
 
 export async function fetchBots(): Promise<BotMeta[]> {
   const res = await fetch(`${API}/bots`);
@@ -116,15 +195,21 @@ export async function deleteBot(botId: string): Promise<void> {
   if (!res.ok) throw new Error(await readError(res, "删除 Bot 失败"));
 }
 
-export async function detachBotFromChannel(
-  channelId: string,
-  botId: string,
-): Promise<void> {
-  const res = await fetch(
-    `${API}/channels/${encodeURIComponent(channelId)}/bots/${encodeURIComponent(botId)}`,
-    { method: "DELETE" },
-  );
-  if (!res.ok) throw new Error(await readError(res, "移出频道失败"));
+export async function fetchTeams(): Promise<TeamMeta[]> {
+  const res = await fetch(`${API}/teams`);
+  if (!res.ok) throw new Error("加载小队失败");
+  const body = (await res.json()) as { teams: TeamMeta[] };
+  return body.teams;
+}
+
+export async function createTeam(team: TeamMeta): Promise<TeamMeta> {
+  const res = await fetch(`${API}/teams`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(team),
+  });
+  if (!res.ok) throw new Error(await readError(res, "创建小队失败"));
+  return res.json() as Promise<TeamMeta>;
 }
 
 export async function updateTeam(
@@ -150,57 +235,60 @@ export async function deleteTeam(teamId: string): Promise<void> {
   if (!res.ok) throw new Error(await readError(res, "删除小队失败"));
 }
 
-export async function detachTeamFromChannel(
-  channelId: string,
-  teamId: string,
+// ── 消息 / 事件 / 审批 ─────────────────────────────────────────────────
+
+export type ImageAttachment = { mime: string; base64: string };
+
+/** 统一消息入口（Bot 与小队会话共用）。 */
+export async function sendMessage(
+  sessionId: string,
+  text: string,
+  images?: ImageAttachment[],
+): Promise<SendMessageResponse> {
+  const res = await fetch(
+    `${API}/sessions/${encodeURIComponent(sessionId)}/messages`,
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ text, ...(images?.length ? { images } : {}) }),
+    },
+  );
+  if (res.status === 409) {
+    throw new Error("当前会话正在生成中");
+  }
+  if (!res.ok) throw new Error(await readError(res, "发送失败"));
+  return res.json() as Promise<SendMessageResponse>;
+}
+
+export function sessionEventsUrl(sessionId: string, since?: string): string {
+  const base = `${API}/sessions/${encodeURIComponent(sessionId)}/events`;
+  return since ? `${base}?since=${encodeURIComponent(since)}` : base;
+}
+
+export function parseRuntimeEvent(data: string): RuntimeEvent {
+  return RuntimeEventSchema.parse(JSON.parse(data));
+}
+
+export async function postApproval(
+  approvalId: string,
+  decision: "allow_once" | "allow_dir" | "deny",
 ): Promise<void> {
-  const res = await fetch(
-    `${API}/channels/${encodeURIComponent(channelId)}/teams/${encodeURIComponent(teamId)}`,
-    { method: "DELETE" },
-  );
-  if (!res.ok) throw new Error(await readError(res, "移出频道失败"));
-}
-
-export async function attachBotToChannel(
-  channelId: string,
-  botId: string,
-): Promise<Channel> {
-  const res = await fetch(
-    `${API}/channels/${encodeURIComponent(channelId)}/bots/${encodeURIComponent(botId)}`,
-    { method: "POST" },
-  );
-  if (!res.ok) throw new Error(await readError(res, "加入频道失败"));
-  return res.json() as Promise<Channel>;
-}
-
-export async function fetchTeams(): Promise<TeamMeta[]> {
-  const res = await fetch(`${API}/teams`);
-  if (!res.ok) throw new Error("加载小队失败");
-  const body = (await res.json()) as { teams: TeamMeta[] };
-  return body.teams;
-}
-
-export async function createTeam(team: TeamMeta): Promise<TeamMeta> {
-  const res = await fetch(`${API}/teams`, {
+  const res = await fetch(`${API}/approvals/${approvalId}`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify(team),
+    body: JSON.stringify({ decision }),
   });
-  if (!res.ok) throw new Error(await readError(res, "创建小队失败"));
-  return res.json() as Promise<TeamMeta>;
+  if (!res.ok) throw new Error("审批提交失败");
 }
 
-export async function attachTeamToChannel(
-  channelId: string,
-  teamId: string,
-): Promise<Channel> {
-  const res = await fetch(
-    `${API}/channels/${encodeURIComponent(channelId)}/teams/${encodeURIComponent(teamId)}`,
-    { method: "POST" },
-  );
-  if (!res.ok) throw new Error(await readError(res, "小队加入频道失败"));
-  return res.json() as Promise<Channel>;
+export async function interruptTurn(turnId: string): Promise<void> {
+  const res = await fetch(`${API}/turns/${turnId}/interrupt`, {
+    method: "POST",
+  });
+  if (!res.ok) throw new Error("停止失败");
 }
+
+// ── 健康检查 / 设置 / 引擎 ─────────────────────────────────────────────
 
 export async function fetchHealth(): Promise<HealthResponse> {
   const res = await fetch(`${API}/health`);
@@ -250,9 +338,8 @@ export async function fetchEngineModels(engine: EngineId): Promise<ModelCatalog>
   return res.json() as Promise<ModelCatalog>;
 }
 
-/**
- * Sync 仍属 M5-Sync；账号 HTTP 已落地（TECH §19 / SERVER §6.4）。
- */
+// ── 账号 / 云端同步（M5-Sync） ─────────────────────────────────────────
+
 /** Sync Client 已挂载（M5-Sync）；保留常量供旧测试兼容。 */
 export const SYNC_COMING_SOON = false;
 
@@ -342,6 +429,8 @@ export async function deleteCloudData(
   return res.json() as Promise<{ deleted: true; keepLocal: boolean }>;
 }
 
+// ── Transcript（threadId ≡ sessionId） ─────────────────────────────────
+
 export type TranscriptLine =
   | {
       kind: "message";
@@ -359,16 +448,6 @@ export async function clearTranscript(threadId: string): Promise<void> {
   if (!res.ok) throw new Error("清空会话失败");
 }
 
-const ENGINE_LABEL: Record<string, string> = {
-  cursor: "Cursor Agent",
-  codex: "Codex",
-  codebuddy: "CodeBuddy",
-};
-
-export function engineLabel(engine: string): string {
-  return ENGINE_LABEL[engine] ?? engine;
-}
-
 export async function fetchTranscript(
   threadId: string,
 ): Promise<TranscriptLine[]> {
@@ -378,88 +457,12 @@ export async function fetchTranscript(
   return body.lines;
 }
 
-export type ImageAttachment = { mime: string; base64: string };
+const ENGINE_LABEL: Record<string, string> = {
+  cursor: "Cursor Agent",
+  codex: "Codex",
+  codebuddy: "CodeBuddy",
+};
 
-export async function sendTeamMessage(
-  channelId: string,
-  teamId: string,
-  text: string,
-  images?: ImageAttachment[],
-): Promise<{ turnId: string; threadId: string }> {
-  const res = await fetch(
-    `${API}/channels/${channelId}/teams/${teamId}/messages`,
-    {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ text, ...(images?.length ? { images } : {}) }),
-    },
-  );
-  if (res.status === 409) {
-    throw new Error("当前小队会话正在生成中");
-  }
-  if (!res.ok) throw new Error("发送失败");
-  return res.json() as Promise<{ turnId: string; threadId: string }>;
-}
-
-export async function sendMessage(
-  channelId: string,
-  botId: string,
-  text: string,
-  images?: ImageAttachment[],
-): Promise<{ turnId: string; threadId: string }> {
-  const res = await fetch(
-    `${API}/channels/${channelId}/bots/${botId}/messages`,
-    {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ text, ...(images?.length ? { images } : {}) }),
-    },
-  );
-  if (res.status === 409) {
-    throw new Error("当前会话正在生成中");
-  }
-  if (!res.ok) {
-    const err = (await res.json().catch(() => null)) as {
-      error?: { message?: string };
-    } | null;
-    throw new Error(err?.error?.message ?? "发送失败");
-  }
-  return res.json() as Promise<{ turnId: string; threadId: string }>;
-}
-
-export function parseRuntimeEvent(data: string): RuntimeEvent {
-  return RuntimeEventSchema.parse(JSON.parse(data));
-}
-
-export async function postApproval(
-  approvalId: string,
-  decision: "allow_once" | "allow_dir" | "deny",
-): Promise<void> {
-  const res = await fetch(`${API}/approvals/${approvalId}`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ decision }),
-  });
-  if (!res.ok) throw new Error("审批提交失败");
-}
-
-export async function interruptTurn(turnId: string): Promise<void> {
-  const res = await fetch(`${API}/turns/${turnId}/interrupt`, {
-    method: "POST",
-  });
-  if (!res.ok) throw new Error("停止失败");
-}
-
-export function eventsUrl(channelId: string, botId: string, since?: string): string {
-  const base = `${API}/channels/${channelId}/bots/${botId}/events`;
-  return since ? `${base}?since=${encodeURIComponent(since)}` : base;
-}
-
-export function teamEventsUrl(
-  channelId: string,
-  teamId: string,
-  since?: string,
-): string {
-  const base = `${API}/channels/${channelId}/teams/${teamId}/events`;
-  return since ? `${base}?since=${encodeURIComponent(since)}` : base;
+export function engineLabel(engine: string): string {
+  return ENGINE_LABEL[engine] ?? engine;
 }

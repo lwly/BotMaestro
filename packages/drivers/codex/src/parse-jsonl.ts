@@ -39,9 +39,10 @@ function recordUnhandled(stats: MapCodexStats | undefined, type: string): void {
   stats.unhandledTypes[type] = (stats.unhandledTypes[type] ?? 0) + 1;
 }
 
-function toolFromCommand(command: string): { toolName: string; summary: string } {
+function toolFromCommand(command: string): { toolName: string; summary: string; input: string } {
   const trimmed = command.trim();
-  return { toolName: "Bash", summary: trimmed.length > 120 ? `${trimmed.slice(0, 117)}...` : trimmed };
+  const summary = trimmed.length > 120 ? `${trimmed.slice(0, 117)}...` : trimmed;
+  return { toolName: "Bash", summary, input: trimmed };
 }
 
 function mapItemStarted(
@@ -50,16 +51,27 @@ function mapItemStarted(
 ): RuntimeEvent[] {
   const kind = itemKind(item);
   if (kind === "command_execution" && item.command) {
-    const { toolName, summary } = toolFromCommand(item.command);
-    return [{ ...base, type: "tool.invoked", toolName, summary }];
-  }
-  if (kind === "mcp_tool_call" && item.server && item.tool) {
+    const { toolName, summary, input } = toolFromCommand(item.command);
     return [
       {
         ...base,
         type: "tool.invoked",
-        toolName: `${item.server}/${item.tool}`,
+        toolName,
+        summary,
+        input,
+        stepKey: item.id ?? `${toolName}:${summary}`,
+      },
+    ];
+  }
+  if (kind === "mcp_tool_call" && item.server && item.tool) {
+    const toolName = `${item.server}/${item.tool}`;
+    return [
+      {
+        ...base,
+        type: "tool.invoked",
+        toolName,
         summary: item.status ?? "in_progress",
+        stepKey: item.id ?? toolName,
       },
     ];
   }
@@ -83,12 +95,24 @@ function mapItemCompleted(
     return [];
   }
   if (kind === "command_execution") {
-    if (!item.aggregated_output?.trim()) return [];
-    const out =
-      item.aggregated_output.length > 2000
-        ? `${item.aggregated_output.slice(0, 1997)}...`
-        : item.aggregated_output;
-    return [{ ...base, type: "message.delta", delta: `\n${out}` }];
+    // 输出挂在步骤详情（tool.invoked 更新事件）上，不再重复灌进对话文本
+    const raw = item.aggregated_output?.trim() ?? "";
+    const output = raw.length > 8000 ? `${raw.slice(0, 7997)}…` : raw || undefined;
+    return [
+      {
+        ...base,
+        type: "tool.invoked",
+        toolName: "Bash",
+        summary: item.command
+          ? toolFromCommand(item.command).summary
+          : (item.status ?? "completed"),
+        input: item.command?.trim(),
+        output,
+        failed: typeof item.exit_code === "number" ? item.exit_code !== 0 : undefined,
+        exitCode: typeof item.exit_code === "number" ? item.exit_code : undefined,
+        stepKey: item.id ?? undefined,
+      },
+    ];
   }
   if (kind === "file_change" && item.changes?.length) {
     const paths = item.changes.map((c) => c.path).filter(Boolean).join(", ");
@@ -98,16 +122,21 @@ function mapItemCompleted(
         type: "tool.invoked",
         toolName: "FileChange",
         summary: paths || "file change",
+        input: paths || undefined,
+        stepKey: item.id ?? undefined,
       },
     ];
   }
   if (kind === "mcp_tool_call" && item.server && item.tool) {
+    const toolName = `${item.server}/${item.tool}`;
     return [
       {
         ...base,
         type: "tool.invoked",
-        toolName: `${item.server}/${item.tool}`,
+        toolName,
         summary: item.status ?? "completed",
+        failed: item.status ? item.status === "error" : undefined,
+        stepKey: item.id ?? toolName,
       },
     ];
   }

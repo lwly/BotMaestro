@@ -18,15 +18,25 @@ async function bootApp() {
 }
 
 describe("M0 vertical slice", () => {
-  it("POST message → transcript runtime lines", async () => {
+  it("POST session message → transcript runtime lines", async () => {
     const app = await bootApp();
-    const post = await app.request("/channels/work/bots/eng/messages", {
+    const sess = await app.request("/projects/work/sessions", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ targetType: "bot", targetId: "eng" }),
+    });
+    expect(sess.status).toBe(201);
+    const { id: sessionId } = (await sess.json()) as { id: string };
+
+    const post = await app.request(`/sessions/${sessionId}/messages`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ text: "你好 Harness" }),
     });
     expect(post.status).toBe(202);
     const { threadId } = (await post.json()) as { threadId: string };
+    // threadId ≡ sessionId
+    expect(threadId).toBe(sessionId);
 
     await new Promise((r) => setTimeout(r, 200));
 

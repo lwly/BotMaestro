@@ -17,6 +17,16 @@ async function bootApp(dataDir: string) {
   return createApp(ctx);
 }
 
+async function createEngSession(app: Awaited<ReturnType<typeof bootApp>>) {
+  const sess = await app.request("/projects/work/sessions", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ targetType: "bot", targetId: "eng" }),
+  });
+  expect(sess.status).toBe(201);
+  return ((await sess.json()) as { id: string }).id;
+}
+
 describe("settings + allow_dir", () => {
   it("GET/PATCH /settings", async () => {
     const dataDir = await mkdtemp(join(tmpdir(), "bm-settings-"));
@@ -78,7 +88,8 @@ describe("settings + allow_dir", () => {
     const dataDir = await mkdtemp(join(tmpdir(), "bm-allowdir-"));
     const app = await bootApp(dataDir);
 
-    const post = await app.request("/channels/work/bots/eng/messages", {
+    const sessionId = await createEngSession(app);
+    const post = await app.request(`/sessions/${sessionId}/messages`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ text: "目录审批测试" }),
@@ -105,7 +116,7 @@ describe("settings + allow_dir", () => {
 
     await new Promise((r) => setTimeout(r, 400));
 
-    const post2 = await app.request("/channels/work/bots/eng/messages", {
+    const post2 = await app.request(`/sessions/${sessionId}/messages`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ text: "再来一次目录审批" }),
@@ -137,7 +148,8 @@ describe("settings + allow_dir", () => {
     );
     const app = await bootApp(dataDir);
 
-    const post = await app.request("/channels/work/bots/eng/messages", {
+    const sessionId = await createEngSession(app);
+    const post = await app.request(`/sessions/${sessionId}/messages`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ text: "目录审批 instant" }),

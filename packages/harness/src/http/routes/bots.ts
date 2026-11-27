@@ -23,6 +23,10 @@ export function createBotRoutes(ctx: AppContext): Hono {
 
   app.get("/bots/:botId", (c) => c.json(ctx.bots.get(c.req.param("botId"))));
 
+  app.get("/bots/:botId/impact", (c) =>
+    c.json(ctx.bots.impact(c.req.param("botId"))),
+  );
+
   app.patch("/bots/:botId", async (c) => {
     try {
       const bot = await ctx.bots.patch(

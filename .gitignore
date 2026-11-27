@@ -10,3 +10,4 @@ coverage/
 .workbuddy/
 packages/desktop/release/
 .botmaestro-data/
+vitest.config.ts.timestamp-*.mjs

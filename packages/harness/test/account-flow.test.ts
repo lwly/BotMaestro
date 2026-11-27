@@ -111,8 +111,8 @@ describe("Account register / login / refresh / logout", () => {
 
     // unauthenticated chat path still works (v1.0 compatible)
     await app.request("/account/logout", { method: "POST" });
-    const channels = await app.request("/channels");
-    expect(channels.status).toBe(200);
+    const projects = await app.request("/projects");
+    expect(projects.status).toBe(200);
   });
 
   it("rejects invalid login body with Chinese validation message", async () => {

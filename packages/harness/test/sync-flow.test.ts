@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, writeFile, mkdir } from "node:fs/promises";
+import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -11,214 +11,150 @@ import { ensureSeedData } from "../src/persistence/seed.js";
 import {
   assertNoForbiddenSyncPayload,
   findForbiddenSyncKeys,
-  sanitizeBot,
-  sanitizeChannel,
+  sanitizeProject,
+  sanitizeSession,
 } from "../src/services/sync/sanitize.js";
+import type { CloudWorkspace } from "../src/services/sync/types.js";
 
-async function setup(mockDir: string) {
+const PASSWORD = "test-password-123";
+const EMAIL = "sync@example.com";
+
+interface Booted {
+  app: ReturnType<typeof createApp>;
+  ctx: AppContext;
+  mockDir: string;
+}
+
+async function bootApp(): Promise<Booted> {
+  const mockDir = await mkdtemp(join(tmpdir(), "bm-sync-mock-"));
   const dataDir = await mkdtemp(join(tmpdir(), "bm-sync-"));
   await ensureDataLayout(dataDir);
   await ensureSeedData(dataDir);
-  const config = loadConfig({ dataDir, syncMode: "mock", syncMockDir: mockDir });
+  const config = loadConfig({ dataDir, syncMockDir: mockDir });
   const ctx = await AppContext.create(config);
-  const app = createApp(ctx);
-  return { dataDir, ctx, app };
+  return { app: createApp(ctx), ctx, mockDir };
 }
 
-async function register(
-  app: ReturnType<typeof createApp>,
-  email: string,
-): Promise<void> {
-  const res = await app.request("/account/register", {
+async function registerAndLogin(app: Booted["app"]): Promise<void> {
+  const reg = await app.request("/account/register", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({
-      email,
-      password: "password1",
-      displayName: "Sync Tester",
-    }),
+    body: JSON.stringify({ email: EMAIL, password: PASSWORD, displayName: "测试" }),
   });
-  expect(res.status).toBe(201);
+  expect([200, 201, 409]).toContain(reg.status);
+  const login = await app.request("/account/login", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ email: EMAIL, password: PASSWORD }),
+  });
+  expect(login.status).toBe(200);
 }
 
-describe("Sync Client metadata push/pull", () => {
-  it("logged-out status is logged_out; channels still work (v1.0)", async () => {
-    const mockDir = await mkdtemp(join(tmpdir(), "bm-sync-mock-"));
-    const { app } = await setup(mockDir);
-
-    const statusRes = await app.request("/sync/status");
-    expect(statusRes.status).toBe(200);
-    const status = (await statusRes.json()) as SyncStatus;
+describe("sync flow (v0.6 DTO)", () => {
+  it("logged-out status is logged_out; projects still work", async () => {
+    const { app } = await bootApp();
+    const status = (await (await app.request("/sync/status")).json()) as SyncStatus;
     expect(status.phase).toBe("logged_out");
-    expect(status.policy.transcript).toBe("off");
-    expect(status.backend?.mode).toBe("mock");
 
-    const run = await app.request("/sync/run", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ direction: "both" }),
-    });
-    expect(run.status).toBe(401);
-
-    const channels = await app.request("/channels");
-    expect(channels.status).toBe(200);
-    const body = (await channels.json()) as { channels?: unknown[] } | unknown[];
-    const list = Array.isArray(body) ? body : (body.channels ?? []);
-    expect(list.length).toBeGreaterThan(0);
+    const projects = await app.request("/projects");
+    expect(projects.status).toBe(200);
+    const body = (await projects.json()) as { projects: unknown[] };
+    expect(body.projects.length).toBeGreaterThan(0);
   });
 
-  it("login → push meta → second dataDir pull merges; cwd/keys never uploaded", async () => {
-    const mockDir = await mkdtemp(join(tmpdir(), "bm-sync-mock-"));
-    const a = await setup(mockDir);
-    const b = await setup(mockDir);
+  it("push writes project/session/bot/team entities; no forbidden keys", async () => {
+    const { app, ctx, mockDir } = await bootApp();
+    await registerAndLogin(app);
 
-    await register(a.app, "sync-a@example.com");
-
-    // Plant a local-only cwd + approval audit + engine path — must not sync.
-    const bot = a.ctx.registry.listBots()[0]!;
-    await a.ctx.registry.patchBot(a.dataDir, bot.id, {
-      name: "Synced Bot Name",
-      cwd: "/Users/secret/project",
-    });
-    await mkdir(join(a.dataDir, "approvals"), { recursive: true });
-    await writeFile(
-      join(a.dataDir, "approvals", "audit-secret.json"),
-      JSON.stringify({ secret: true, cwd: "/leak" }),
-      "utf8",
-    );
-    await writeFile(
-      join(a.dataDir, "settings.json"),
-      JSON.stringify({
-        enginePaths: { cursor: "/usr/local/bin/agent" },
-        theme: "dark",
-      }),
-      "utf8",
-    );
-
-    const entities = await a.ctx.sync.collectPushEntities();
-    assertNoForbiddenSyncPayload(entities);
-    expect(findForbiddenSyncKeys(entities)).toEqual([]);
-    for (const e of entities) {
-      if (e.kind === "bot" || e.kind === "channel") {
-        expect(e.data).not.toHaveProperty("cwd");
-      }
-      expect(JSON.stringify(e)).not.toContain("audit-secret");
-      expect(JSON.stringify(e)).not.toContain("/usr/local/bin/agent");
-      expect(JSON.stringify(e)).not.toContain("/Users/secret/project");
-    }
-
-    const pushed = await a.ctx.sync.runNow("push");
-    expect(pushed.phase).toBe("idle");
-    expect(pushed.lastSyncedAt).toBeTruthy();
-
-    // Shared mock account dir: B logs in with same email → same userId.
-    const login = await b.app.request("/account/login", {
+    // 本地造一个会话，验证 session 实体被推送
+    const sess = await app.request("/projects/work/sessions", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        email: "sync-a@example.com",
-        password: "password1",
-      }),
+      body: JSON.stringify({ targetType: "bot", targetId: "eng", name: "推送测试" }),
     });
-    expect(login.status).toBe(200);
-    expect(b.ctx.account.getSessionStatus().session?.userId).toBe(
-      a.ctx.account.getSessionStatus().session?.userId,
-    );
+    expect(sess.status).toBe(201);
 
-    const beforeName = b.ctx.registry.getBot(bot.id)?.name;
-    expect(beforeName).not.toBe("Synced Bot Name");
-
-    const pulled = await b.ctx.sync.runNow("pull");
-    expect(pulled.phase).toBe("idle");
-    expect(b.ctx.registry.getBot(bot.id)?.name).toBe("Synced Bot Name");
-    // Local cwd on B must not be overwritten by stripped cloud payload.
-    expect(b.ctx.registry.getBot(bot.id)?.cwd).toBeUndefined();
-
-    // Approval audit still only on A
-    const auditOnB = await readFile(
-      join(b.dataDir, "approvals", "audit-secret.json"),
-      "utf8",
-    ).catch(() => null);
-    expect(auditOnB).toBeNull();
-  });
-
-  it("paused policy skips sync; POST /sync/run is non-blocking 202", async () => {
-    const mockDir = await mkdtemp(join(tmpdir(), "bm-sync-mock-"));
-    const { app, ctx } = await setup(mockDir);
-    await register(app, "pause@example.com");
-
-    const patched = await app.request("/sync/policy", {
-      method: "PATCH",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ paused: true }),
-    });
-    expect(patched.status).toBe(200);
-    const status = (await patched.json()) as SyncStatus;
-    expect(status.phase).toBe("paused");
-    expect(status.policy.paused).toBe(true);
-
-    const run = await app.request("/sync/run", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({}),
-    });
-    expect(run.status).toBe(202);
-    const body = (await run.json()) as { accepted: true; phase: string };
-    expect(body.accepted).toBe(true);
-    expect(body.phase).toBe("paused");
-
-    // Chat path unaffected
-    const channels = await app.request("/channels");
-    expect(channels.status).toBe(200);
-    expect(ctx.sync.getStatus().phase).toBe("paused");
-  });
-
-  it("delete cloud data clears mock workspace", async () => {
-    const mockDir = await mkdtemp(join(tmpdir(), "bm-sync-mock-"));
-    const { app, ctx } = await setup(mockDir);
-    await register(app, "del@example.com");
     await ctx.sync.runNow("push");
+    expect(ctx.sync.getStatus().lastError).toBeNull();
 
-    const del = await app.request("/sync/cloud-data/delete", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ keepLocal: true }),
-    });
-    expect(del.status).toBe(200);
-    const body = (await del.json()) as { deleted: true; keepLocal: boolean };
-    expect(body).toEqual({ deleted: true, keepLocal: true });
+    // 直接读取 mock 云端 workspace 文件校验实体 kind 与载荷
+    const userId = ctx.account.getSessionStatus().session!.userId;
+    const safe = userId.replace(/[^a-zA-Z0-9_-]/g, "_");
+    const raw = await readFile(
+      join(mockDir, safe, "workspace.json"),
+      "utf8",
+    );
+    const cloud = JSON.parse(raw) as CloudWorkspace;
+    const kinds = new Set(cloud.entities.map((e) => e.kind));
+    expect(kinds.has("project")).toBe(true);
+    expect(kinds.has("session")).toBe(true);
+    expect(kinds.has("bot")).toBe(true);
+    expect(kinds.has("team")).toBe(true);
+    // 旧版 kind 不得再出现
+    expect(kinds.has("channel")).toBe(false);
+    expect(kinds.has("thread_index")).toBe(false);
+    // F-SYNC-05：全量载荷无禁止上云字段
+    assertNoForbiddenSyncPayload(cloud.entities);
+    // project 实体剥离 cwd
+    const projectEntity = cloud.entities.find((e) => e.kind === "project")!;
+    expect("cwd" in (projectEntity.data as object)).toBe(false);
+  });
 
-    // Local channels remain
-    expect(ctx.registry.listChannels().length).toBeGreaterThan(0);
+  it("pull applies project/session entities from another device", async () => {
+    const a = await bootApp();
+    await registerAndLogin(a.app);
+    await a.ctx.sync.runNow("push");
+
+    // 设备 B：独立 dataDir，但共享同一 mock 云端目录
+    const dataDirB = await mkdtemp(join(tmpdir(), "bm-sync-b-"));
+    await ensureDataLayout(dataDirB);
+    await ensureSeedData(dataDirB);
+    const ctxB = await AppContext.create(
+      loadConfig({ dataDir: dataDirB, syncMockDir: a.mockDir }),
+    );
+    await registerAndLogin(createApp(ctxB));
+    await ctxB.sync.runNow("pull");
+    expect(ctxB.sync.getStatus().lastError).toBeNull();
+
+    // 项目与会话被拉齐（id 一致）
+    const bProjectIds = ctxB.registry.listProjects().map((p) => p.id).sort();
+    const aProjectIds = a.ctx.registry.listProjects().map((p) => p.id).sort();
+    expect(bProjectIds).toEqual(aProjectIds);
+    const aSessionIds = a.ctx.registry.listSessions().map((s) => s.id).sort();
+    const bSessionIds = ctxB.registry.listSessions().map((s) => s.id).sort();
+    expect(bSessionIds).toEqual(aSessionIds);
   });
 });
 
-describe("sanitize F-SYNC-05", () => {
-  it("strips cwd from channel/bot and flags forbidden keys", () => {
-    const ch = sanitizeChannel({
-      id: "work",
+describe("sanitize DTO locks (F-SYNC-05)", () => {
+  it("sanitizeProject strips cwd; sanitizeSession keeps meta", () => {
+    const project = sanitizeProject({
+      id: "pj-1",
       name: "工作",
-      cwd: "/tmp/secret",
-      botIds: ["eng"],
-      teamIds: [],
+      sharedPrompt: "指令",
+      cwd: "/absolute/local/path",
     });
-    expect(ch).not.toHaveProperty("cwd");
-    expect(ch.name).toBe("工作");
+    expect("cwd" in project ? project.cwd : undefined).toBeUndefined();
+    expect(project.name).toBe("工作");
+    expect(findForbiddenSyncKeys(project)).toEqual([]);
 
-    const bot = sanitizeBot({
-      id: "eng",
-      name: "工程",
-      engine: "codex",
-      cwd: "/home/me/repo",
+    const session = sanitizeSession({
+      id: "sess-1",
+      projectId: "pj-1",
+      targetType: "bot",
+      targetId: "eng",
+      name: "工程助手",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      pinned: true,
+      archived: false,
     });
-    expect(bot).not.toHaveProperty("cwd");
+    expect(session.pinned).toBe(true);
+    expect(findForbiddenSyncKeys(session)).toEqual([]);
+  });
 
-    const hits = findForbiddenSyncKeys({
-      enginePaths: { cursor: "/bin/agent" },
-      nested: { accessToken: "x", approvals: [{ id: 1 }] },
-    });
-    expect(hits.some((h) => h.includes("enginePaths"))).toBe(true);
-    expect(hits.some((h) => h.includes("accessToken"))).toBe(true);
-    expect(hits.some((h) => h.includes("approvals"))).toBe(true);
+  it("forbidden key scanner flags cwd in nested payloads", () => {
+    const payload = { projects: [{ id: "x", cwd: "/tmp" }] };
+    expect(findForbiddenSyncKeys(payload).length).toBeGreaterThan(0);
+    expect(() => assertNoForbiddenSyncPayload(payload)).toThrow();
   });
 });

@@ -11,37 +11,37 @@ describe("buildTranscriptHistory", () => {
     const dataDir = await mkdtemp(join(tmpdir(), "bm-hist-"));
     await ensureDataLayout(dataDir);
     const store = new TranscriptStore(dataDir);
-    const threadId = "work:eng";
+    const sessionId = "sess-hist-demo";
 
-    await store.append(threadId, {
+    await store.append(sessionId, {
       kind: "message",
       role: "user",
       text: "第一条",
       ts: "1",
     });
-    await store.append(threadId, {
+    await store.append(sessionId, {
       kind: "runtime",
       sseId: "1",
       event: {
         v: 1,
         type: "message.delta",
-        threadId,
+        threadId: sessionId,
         turnId: "t1",
         delta: "回复一",
       },
     });
-    await store.append(threadId, {
+    await store.append(sessionId, {
       kind: "runtime",
       sseId: "2",
       event: {
         v: 1,
         type: "turn.completed",
-        threadId,
+        threadId: sessionId,
         turnId: "t1",
       },
     });
 
-    const history = await buildTranscriptHistory(store, threadId);
+    const history = await buildTranscriptHistory(store, sessionId);
     expect(history).toEqual([
       { role: "user", content: "第一条" },
       { role: "assistant", content: "回复一" },

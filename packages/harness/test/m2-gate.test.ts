@@ -74,22 +74,45 @@ async function userTexts(app: Hono, threadId: string): Promise<string[]> {
     .map((l) => l.text!);
 }
 
+/** 查找 (project, bot) 的既有会话；不存在则创建（同一会话多轮复用）。 */
+async function findOrCreateBotSession(
+  app: Hono,
+  projectId: string,
+  botId: string,
+): Promise<string> {
+  const list = (await (
+    await app.request(`/projects/${projectId}/sessions`)
+  ).json()) as {
+    sessions: { session: { id: string; targetType: string; targetId: string } }[];
+  };
+  const found = list.sessions.find(
+    (s) => s.session.targetType === "bot" && s.session.targetId === botId,
+  );
+  if (found) return found.session.id;
+  const res = await app.request(`/projects/${projectId}/sessions`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ targetType: "bot", targetId: botId }),
+  });
+  expect(res.status).toBe(201);
+  return ((await res.json()) as { id: string }).id;
+}
+
 async function sendBotAndWait(
   app: Hono,
-  channelId: string,
+  projectId: string,
   botId: string,
   text: string,
-  threadId?: string,
+  sessionId?: string,
 ): Promise<{ turnId: string; threadId: string }> {
-  const before = threadId ? await countTurnCompleted(app, threadId) : 0;
-  const post = await app.request(
-    `/channels/${channelId}/bots/${botId}/messages`,
-    {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ text }),
-    },
-  );
+  const target =
+    sessionId ?? (await findOrCreateBotSession(app, projectId, botId));
+  const before = await countTurnCompleted(app, target);
+  const post = await app.request(`/sessions/${target}/messages`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ text }),
+  });
   expect(post.status).toBe(202);
   const body = (await post.json()) as { turnId: string; threadId: string };
   const deadline = Date.now() + 15_000;
@@ -98,7 +121,7 @@ async function sendBotAndWait(
     if (done > before) return body;
     await new Promise((r) => setTimeout(r, 40));
   }
-  throw new Error(`turn did not complete: ${channelId}/${botId} ${text}`);
+  throw new Error(`turn did not complete: ${projectId}/${botId} ${text}`);
 }
 
 async function countOrchestrationCompleted(
@@ -137,12 +160,18 @@ describe("M2 gate (PRD §10 / TECH §15)", () => {
     const { app } = await bootHarness(dataDir);
     const res = await app.request("/health");
     expect(res.status).toBe(200);
-    const body = (await res.json()) as { ok: boolean; engines: unknown[] };
+    const body = (await res.json()) as {
+      ok: boolean;
+      engines: unknown[];
+      lastMigration: unknown;
+    };
     expect(body.ok).toBe(true);
     expect(body.engines.length).toBe(3);
+    // 新安装无迁移
+    expect(body.lastMigration).toBeNull();
   });
 
-  it("multi-bot / multi-thread histories stay isolated", async () => {
+  it("multi-bot / multi-session histories stay isolated", async () => {
     const dataDir = await mkdtemp(join(tmpdir(), "bm-m2-multibot-"));
     const { app } = await bootHarness(dataDir);
 
@@ -156,81 +185,69 @@ describe("M2 gate (PRD §10 / TECH §15)", () => {
       }),
     });
     expect(created.status).toBe(201);
-    expect((await app.request("/channels/work/bots/docs", { method: "POST" })).status).toBe(
-      200,
-    );
 
     const eng = await sendBotAndWait(app, "work", "eng", "eng only A");
     const docs = await sendBotAndWait(app, "work", "docs", "docs only B");
-    expect(eng.threadId).toBe("work:eng");
-    expect(docs.threadId).toBe("work:docs");
+    // threadId ≡ sessionId（sess-* 前缀，无冒号）
+    expect(eng.threadId).toMatch(/^sess-/);
+    expect(docs.threadId).toMatch(/^sess-/);
     expect(eng.threadId).not.toBe(docs.threadId);
 
     expect(await userTexts(app, eng.threadId)).toEqual(["eng only A"]);
     expect(await userTexts(app, docs.threadId)).toEqual(["docs only B"]);
   });
 
-  it("same bot on work/personal: dual-channel history does not cross", async () => {
-    const dataDir = await mkdtemp(join(tmpdir(), "bm-m2-channels-"));
+  it("same bot, two sessions in one project: histories do not cross", async () => {
+    const dataDir = await mkdtemp(join(tmpdir(), "bm-m2-twosess-"));
     const { app } = await bootHarness(dataDir);
 
-    let workThread = "";
-    let personalThread = "";
-    for (let i = 1; i <= 5; i++) {
-      const w = await sendBotAndWait(
-        app,
-        "work",
-        "eng",
-        `work round ${i}`,
-        workThread || undefined,
-      );
-      workThread = w.threadId;
-      const p = await sendBotAndWait(
-        app,
-        "personal",
-        "eng",
-        `personal round ${i}`,
-        personalThread || undefined,
-      );
-      personalThread = p.threadId;
+    const mkSession = async () => {
+      const res = await app.request("/projects/work/sessions", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ targetType: "bot", targetId: "eng" }),
+      });
+      expect(res.status).toBe(201);
+      return ((await res.json()) as { id: string }).id;
+    };
+    const sessA = await mkSession();
+    const sessB = await mkSession();
+    expect(sessA).not.toBe(sessB);
+
+    for (let i = 1; i <= 3; i++) {
+      await sendBotAndWait(app, "work", "eng", `A round ${i}`, sessA);
+      await sendBotAndWait(app, "work", "eng", `B round ${i}`, sessB);
     }
 
-    expect(workThread).toBe("work:eng");
-    expect(personalThread).toBe("personal:eng");
-
-    const workUsers = await userTexts(app, workThread);
-    const personalUsers = await userTexts(app, personalThread);
-    expect(workUsers).toEqual([
-      "work round 1",
-      "work round 2",
-      "work round 3",
-      "work round 4",
-      "work round 5",
-    ]);
-    expect(personalUsers).toEqual([
-      "personal round 1",
-      "personal round 2",
-      "personal round 3",
-      "personal round 4",
-      "personal round 5",
-    ]);
-    expect(workUsers.some((t) => t.startsWith("personal"))).toBe(false);
-    expect(personalUsers.some((t) => t.startsWith("work"))).toBe(false);
-    expect(await countTurnCompleted(app, workThread)).toBe(5);
-    expect(await countTurnCompleted(app, personalThread)).toBe(5);
+    const aUsers = await userTexts(app, sessA);
+    const bUsers = await userTexts(app, sessB);
+    expect(aUsers).toEqual(["A round 1", "A round 2", "A round 3"]);
+    expect(bUsers).toEqual(["B round 1", "B round 2", "B round 3"]);
+    expect(aUsers.some((t) => t.startsWith("B"))).toBe(false);
+    expect(bUsers.some((t) => t.startsWith("A"))).toBe(false);
+    expect(await countTurnCompleted(app, sessA)).toBe(3);
+    expect(await countTurnCompleted(app, sessB)).toBe(3);
   });
 
   it("squad e2e: captain message → member sub-turn → orchestration.completed", async () => {
     const dataDir = await mkdtemp(join(tmpdir(), "bm-m2-squad-"));
     const { app } = await bootHarness(dataDir);
-    const post = await app.request("/channels/work/teams/squad-dev/messages", {
+    const sess = await app.request("/projects/work/sessions", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ targetType: "team", targetId: "squad-dev" }),
+    });
+    expect(sess.status).toBe(201);
+    const { id: sessionId } = (await sess.json()) as { id: string };
+
+    const post = await app.request(`/sessions/${sessionId}/messages`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ text: "请分派成员审查代码" }),
     });
     expect(post.status).toBe(202);
     const { threadId } = (await post.json()) as { threadId: string };
-    expect(threadId).toBe("team:work:squad-dev");
+    expect(threadId).toBe(sessionId);
 
     await waitForTeamOrchestration(app, threadId);
 
@@ -260,38 +277,43 @@ describe("M2 gate (PRD §10 / TECH §15)", () => {
     ).toBe(true);
   });
 
-  it("captain bot: team thread vs bot thread histories do not cross", async () => {
+  it("captain bot: team session vs bot session histories do not cross", async () => {
     const dataDir = await mkdtemp(join(tmpdir(), "bm-m2-captain-iso-"));
     const { app } = await bootHarness(dataDir);
 
-    let botThread = "";
+    let botSession = "";
     for (let i = 1; i <= 3; i++) {
       const r = await sendBotAndWait(
         app,
         "work",
         "eng",
         `bot-thread ${i}`,
-        botThread || undefined,
+        botSession || undefined,
       );
-      botThread = r.threadId;
+      botSession = r.threadId;
     }
 
-    const teamThread = "team:work:squad-dev";
+    const teamSess = await app.request("/projects/work/sessions", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ targetType: "team", targetId: "squad-dev" }),
+    });
+    const teamSession = ((await teamSess.json()) as { id: string }).id;
     for (let i = 1; i <= 3; i++) {
-      const before = await countOrchestrationCompleted(app, teamThread);
-      const post = await app.request("/channels/work/teams/squad-dev/messages", {
+      const before = await countOrchestrationCompleted(app, teamSession);
+      const post = await app.request(`/sessions/${teamSession}/messages`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ text: `请分派 team-thread ${i}` }),
       });
       expect(post.status).toBe(202);
       const body = (await post.json()) as { threadId: string };
-      expect(body.threadId).toBe(teamThread);
-      await waitForTeamOrchestration(app, teamThread, before);
+      expect(body.threadId).toBe(teamSession);
+      await waitForTeamOrchestration(app, teamSession, before);
     }
 
-    const botUsers = await userTexts(app, botThread);
-    const teamUsers = await userTexts(app, teamThread);
+    const botUsers = await userTexts(app, botSession);
+    const teamUsers = await userTexts(app, teamSession);
     expect(botUsers).toEqual(["bot-thread 1", "bot-thread 2", "bot-thread 3"]);
     expect(teamUsers).toEqual([
       "请分派 team-thread 1",
@@ -345,7 +367,6 @@ describe("M2 gate (PRD §10 / TECH §15)", () => {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ id: "bot-codex", name: "Codex", engine: "codex" }),
     });
-    await app.request("/channels/work/bots/bot-codex", { method: "POST" });
     const codexTurn = await sendBotAndWait(app, "work", "bot-codex", "codex gate");
     expect(await countTurnCompleted(app, codexTurn.threadId)).toBe(1);
 
@@ -366,13 +387,7 @@ describe("M2 gate (PRD §10 / TECH §15)", () => {
           engine: "cursor",
         }),
       });
-      await app.request("/channels/work/bots/bot-cursor", { method: "POST" });
-      const cursorTurn = await sendBotAndWait(
-        app,
-        "work",
-        "bot-cursor",
-        "cursor gate",
-      );
+      const cursorTurn = await sendBotAndWait(app, "work", "bot-cursor", "cursor gate");
       expect(await countTurnCompleted(app, cursorTurn.threadId)).toBe(1);
     }
 
@@ -392,13 +407,7 @@ describe("M2 gate (PRD §10 / TECH §15)", () => {
           engine: "codebuddy",
         }),
       });
-      await app.request("/channels/work/bots/bot-codebuddy", { method: "POST" });
-      const cbTurn = await sendBotAndWait(
-        app,
-        "work",
-        "bot-codebuddy",
-        "codebuddy gate",
-      );
+      const cbTurn = await sendBotAndWait(app, "work", "bot-codebuddy", "codebuddy gate");
       expect(await countTurnCompleted(app, cbTurn.threadId)).toBe(1);
     }
   });

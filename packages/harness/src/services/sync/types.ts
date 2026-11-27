@@ -1,10 +1,11 @@
 /** Sync envelope for mock/remote backends (TECH §19 · OQ-12). */
 
+/** v0.6：实体 kind channel→project、新增 session；旧 channel kind 由 pull 侧忽略。 */
 export type SyncEntityKind =
-  | "channel"
+  | "project"
+  | "session"
   | "bot"
   | "team"
-  | "thread_index"
   | "transcript";
 
 export interface SyncEntity {

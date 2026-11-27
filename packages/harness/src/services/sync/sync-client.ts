@@ -1,6 +1,8 @@
 /**
  * Harness Sync Client (M5-Sync / G10).
  * Background push/pull of workspace metadata; never blocks chat.
+ * v0.6：实体 kind project/session/bot/team；旧 channel / thread_index kind 在
+ * pull 侧忽略（开发期云端数据，重置即可）。
  */
 import { createHash } from "node:crypto";
 import {
@@ -9,10 +11,9 @@ import {
   SyncPolicySchema,
   SyncRunRequestSchema,
   SyncStatusSchema,
-  botThreadId,
-  teamThreadId,
   type BotMeta,
-  type Channel,
+  type Project,
+  type SessionMeta,
   type SyncPhase,
   type SyncPolicy,
   type SyncRunRequest,
@@ -25,7 +26,6 @@ import type { Registry } from "../../domain/registry.js";
 import { AppError } from "../../http/middleware/error-handler.js";
 import {
   dataPath,
-  readJsonFile,
   writeJsonAtomic,
 } from "../../persistence/json-store.js";
 import type { TranscriptStore } from "../../persistence/transcript-store.js";
@@ -33,7 +33,8 @@ import { MockSyncBackend } from "./mock-backend.js";
 import {
   assertNoForbiddenSyncPayload,
   sanitizeBot,
-  sanitizeChannel,
+  sanitizeProject,
+  sanitizeSession,
   sanitizeTeam,
 } from "./sanitize.js";
 import {
@@ -61,16 +62,16 @@ export interface SyncClientOptions {
   baseUrl?: string;
 }
 
-interface ThreadIndexFile {
-  version: 1;
-  entries: Record<
-    string,
-    { unread: number; pinned: boolean; updatedAt?: string }
-  >;
-}
-
 const STATE_FILE = ["sync", "state.json"] as const;
-const THREAD_INDEX_FILE = ["threads", "index.json"] as const;
+
+/** pull 侧可识别的实体 kind；其余（含旧 channel / thread_index）忽略。 */
+const SUPPORTED_PULL_KINDS = new Set<SyncEntityKind>([
+  "bot",
+  "team",
+  "project",
+  "session",
+  "transcript",
+]);
 
 export class SyncClient {
   private state: SyncLocalState;
@@ -218,7 +219,6 @@ export class SyncClient {
       if (doPush) {
         await this.pushLocal(userId);
       }
-      // Persist revision watermarks written during collect/merge.
 
       this.state.lastSyncedAt = new Date().toISOString();
       this.state.lastError = null;
@@ -249,16 +249,13 @@ export class SyncClient {
       local.map((e) => [entityKey(e.kind, e.id), e] as const),
     );
 
-    const order: SyncEntityKind[] = [
-      "bot",
-      "team",
-      "channel",
-      "thread_index",
-      "transcript",
-    ];
-    const sorted = [...cloud.entities].sort(
-      (a, b) => order.indexOf(a.kind) - order.indexOf(b.kind),
-    );
+    const order: SyncEntityKind[] = ["bot", "team", "project", "session", "transcript"];
+    const sorted = [...cloud.entities]
+      // 旧版云端实体（channel / thread_index 等未知 kind）pull 时忽略并计 skipped
+      .filter((e) => SUPPORTED_PULL_KINDS.has(e.kind as SyncEntityKind))
+      .sort(
+        (a, b) => order.indexOf(a.kind) - order.indexOf(b.kind),
+      );
 
     for (const remote of sorted) {
       if (remote.kind === "transcript" && this.state.policy.transcript === "off") {
@@ -328,32 +325,35 @@ export class SyncClient {
           this.stamp("team", team.id, sanitizeTeam(team), opts.forPush),
         );
       }
-      for (const channel of this.registry.listChannels()) {
+      for (const project of this.registry.listProjects()) {
         out.push(
           this.stamp(
-            "channel",
-            channel.id,
-            sanitizeChannel(channel),
+            "project",
+            project.id,
+            sanitizeProject(project),
             opts.forPush,
           ),
         );
       }
-      const index = await this.readThreadIndex();
-      out.push(this.stamp("thread_index", "default", index, opts.forPush));
+      for (const session of this.registry.listSessions()) {
+        out.push(
+          this.stamp("session", session.id, sanitizeSession(session), opts.forPush),
+        );
+      }
     }
     if (this.state.policy.transcript === "all") {
       const encrypt = this.state.policy.clientEncryptTranscript;
       const key = encrypt
         ? await loadOrCreateClientEncryptKey(this.opts.dataDir)
         : null;
-      for (const threadId of this.listKnownThreadIds()) {
-        const lines = await this.transcripts.readAll(threadId);
+      for (const sessionId of this.listKnownThreadIds()) {
+        const lines = await this.transcripts.readAll(sessionId);
         // Transcripts never embed approval audit files; lines are chat/runtime only.
         const data =
           encrypt && key
             ? encryptTranscriptLines(lines, key)
             : { lines };
-        out.push(this.stamp("transcript", threadId, data, opts.forPush));
+        out.push(this.stamp("transcript", sessionId, data, opts.forPush));
       }
     }
     return out;
@@ -431,33 +431,44 @@ export class SyncClient {
         }
         break;
       }
-      case "channel": {
-        const data = sanitizeChannel(entity.data as Channel) as Channel;
-        const existing = this.registry.getChannel(data.id);
-        const merged: Channel = {
-          ...data,
-          cwd: existing?.cwd,
-          botIds: data.botIds ?? [],
-          teamIds: data.teamIds ?? [],
-        };
+      case "project": {
+        const data = sanitizeProject(entity.data as Project);
+        const existing = this.registry.getProject(data.id);
         if (existing) {
-          await this.registry.patchChannel(this.opts.dataDir, merged.id, {
-            name: merged.name,
-            sharedPrompt: merged.sharedPrompt,
-            botIds: merged.botIds,
-            teamIds: merged.teamIds,
+          await this.registry.patchProject(this.opts.dataDir, data.id, {
+            name: data.name,
+            sharedPrompt: data.sharedPrompt,
           });
         } else {
-          await this.registry.createChannel(this.opts.dataDir, merged);
+          await this.registry.createProject(this.opts.dataDir, {
+            ...data,
+            // Keep local cwd; never import remote absolute paths.
+            cwd: undefined,
+          });
         }
         break;
       }
-      case "thread_index": {
-        const index = entity.data as ThreadIndexFile;
-        await writeJsonAtomic(
-          dataPath(this.opts.dataDir, ...THREAD_INDEX_FILE),
-          index,
-        );
+      case "session": {
+        const data = sanitizeSession(entity.data as SessionMeta);
+        const existing = this.registry.getSession(data.id);
+        if (existing) {
+          await this.registry.patchSession(this.opts.dataDir, data.id, {
+            name: data.name,
+            pinned: data.pinned,
+            archived: data.archived,
+            extraPrompt: data.extraPrompt,
+          });
+        } else {
+          try {
+            await this.registry.createSession(this.opts.dataDir, {
+              ...data,
+              // Keep local cwd; never import remote absolute paths.
+              cwd: undefined,
+            });
+          } catch {
+            /* project/bot deps may arrive in same batch out of order */
+          }
+        }
         break;
       }
       case "transcript": {
@@ -486,28 +497,13 @@ export class SyncClient {
         break;
       }
       default:
+        // 旧版/未知 kind（channel、thread_index）：忽略，不计入合并
         break;
     }
   }
 
-  private async readThreadIndex(): Promise<ThreadIndexFile> {
-    return readJsonFile<ThreadIndexFile>(
-      dataPath(this.opts.dataDir, ...THREAD_INDEX_FILE),
-      { version: 1, entries: {} },
-    );
-  }
-
   private listKnownThreadIds(): string[] {
-    const ids: string[] = [];
-    for (const ch of this.registry.listChannels()) {
-      for (const botId of ch.botIds) {
-        ids.push(botThreadId(ch.id, botId));
-      }
-      for (const teamId of ch.teamIds) {
-        ids.push(teamThreadId(ch.id, teamId));
-      }
-    }
-    return ids;
+    return this.registry.listSessions().map((s) => s.id);
   }
 
   private requireUserId(): string {
@@ -565,10 +561,7 @@ function hashOf(data: unknown): string {
 }
 
 async function loadState(dataDir: string): Promise<SyncLocalState> {
-  const raw = await readJsonFile<Partial<SyncLocalState> | null>(
-    dataPath(dataDir, ...STATE_FILE),
-    null,
-  );
+  const raw = await readJsonState(dataDir);
   const policy = SyncPolicySchema.parse(raw?.policy ?? {});
   return {
     version: 1,
@@ -582,4 +575,14 @@ async function loadState(dataDir: string): Promise<SyncLocalState> {
     lastError: raw?.lastError ?? null,
     revisions: (raw?.revisions as Record<string, LocalRevision>) ?? {},
   };
+}
+
+async function readJsonState(
+  dataDir: string,
+): Promise<Partial<SyncLocalState> | null> {
+  const { readJsonFile } = await import("../../persistence/json-store.js");
+  return readJsonFile<Partial<SyncLocalState> | null>(
+    dataPath(dataDir, ...STATE_FILE),
+    null,
+  );
 }

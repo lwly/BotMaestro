@@ -175,7 +175,7 @@ export function BotModal({ open, engines, bot, onClose, onSave }: Props) {
                   : "创建中…"
                 : editing
                   ? "保存修改"
-                  : "创建并加入当前频道"}
+                  : "创建 Bot"}
             </button>
             <button type="button" className="secondary" onClick={onClose}>
               取消

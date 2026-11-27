@@ -8,7 +8,8 @@ import type {
 
 export interface TurnContext {
   threadId: string;
-  channelId: string;
+  /** 会话所属项目 id（v0.6：原 channelId 更名，驱动侧仅透传）。 */
+  projectId: string;
   botId: string;
   teamId?: string;
   role?: "captain" | "member";

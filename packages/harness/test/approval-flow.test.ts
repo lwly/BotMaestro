@@ -20,7 +20,13 @@ async function bootApp() {
 describe("approval + interrupt", () => {
   it("approves mock command and completes turn", async () => {
     const app = await bootApp();
-    const post = await app.request("/channels/work/bots/eng/messages", {
+    const sess = await app.request("/projects/work/sessions", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ targetType: "bot", targetId: "eng" }),
+    });
+    const { id: sessionId } = (await sess.json()) as { id: string };
+    const post = await app.request(`/sessions/${sessionId}/messages`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ text: "请执行审批测试" }),

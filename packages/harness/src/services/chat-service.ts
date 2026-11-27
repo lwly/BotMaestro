@@ -1,5 +1,5 @@
 import { SendMessageRequestSchema } from "@botmaestro/protocol";
-import { buildTurnContext } from "../domain/turn-context.js";
+import { buildBotSessionTurnContext } from "../domain/turn-context.js";
 import { withTranscriptHistory } from "../domain/transcript-history.js";
 import type { Registry } from "../domain/registry.js";
 import { saveUploads } from "../persistence/uploads.js";
@@ -16,15 +16,23 @@ export class ChatService {
     private readonly dataDir: string,
   ) {}
 
-  async sendBotMessage(
-    channelId: string,
-    botId: string,
+  /**
+   * 统一消息入口（Bot 与小队）：按 session.targetType 分派。
+   * threadId ≡ sessionId；Bot 与小队两会话天然互不串线。
+   */
+  async sendMessage(
+    sessionId: string,
     body: unknown,
   ): Promise<{ turnId: string; threadId: string; status: "started" }> {
     const payload = SendMessageRequestSchema.parse(body);
-    this.registry.assertBotOnChannel(channelId, botId);
-    const bot = this.registry.getBot(botId)!;
-    const ctx = buildTurnContext(this.registry, channelId, botId, payload.text);
+    const session = this.registry.requireSession(sessionId);
+
+    if (session.targetType === "team") {
+      return this.orchestrator.runTeamTurn(session, payload.text, payload.images);
+    }
+
+    const bot = this.registry.requireBot(session.targetId);
+    const ctx = buildBotSessionTurnContext(this.registry, session, payload.text);
     if (payload.images?.length) {
       ctx.images = payload.images;
       ctx.imagePaths = await saveUploads(this.dataDir, ctx.threadId, payload.images);
@@ -41,14 +49,5 @@ export class ChatService {
 
     const { turnId, threadId } = await this.turns.startBotTurn(withHistory, bot);
     return { turnId, threadId, status: "started" };
-  }
-
-  async sendTeamMessage(
-    channelId: string,
-    teamId: string,
-    body: unknown,
-  ): Promise<{ turnId: string; threadId: string; status: "started" }> {
-    const payload = SendMessageRequestSchema.parse(body);
-    return this.orchestrator.runTeamTurn(channelId, teamId, payload.text, payload.images);
   }
 }

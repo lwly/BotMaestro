@@ -9,7 +9,7 @@ import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { botThreadId, type SyncStatus } from "@botmaestro/protocol";
+import { type SyncStatus } from "@botmaestro/protocol";
 import { AppContext } from "../src/app-context.js";
 import { loadConfig } from "../src/config.js";
 import { createApp } from "../src/http/server.js";
@@ -76,8 +76,8 @@ describe("m5-gate · dual-device secure accept", () => {
     await b.ctx.sync.runNow("pull");
 
     expect(b.ctx.registry.getBot(bot.id)?.name).toBe("Device-A Roster Bot");
-    expect(b.ctx.registry.listChannels().map((c) => c.id).sort()).toEqual(
-      a.ctx.registry.listChannels().map((c) => c.id).sort(),
+    expect(b.ctx.registry.listProjects().map((c) => c.id).sort()).toEqual(
+      a.ctx.registry.listProjects().map((c) => c.id).sort(),
     );
     expect(b.ctx.registry.listTeams().map((t) => t.id).sort()).toEqual(
       a.ctx.registry.listTeams().map((t) => t.id).sort(),
@@ -121,7 +121,7 @@ describe("m5-gate · dual-device secure accept", () => {
     await ctx.sync.runNow("push");
     expect(ctx.sync.getStatus().lastSyncedAt).toBeTruthy();
 
-    const channelsBefore = ctx.registry.listChannels().length;
+    const projectsBefore = ctx.registry.listProjects().length;
     const del = await app.request("/sync/cloud-data/delete", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -129,12 +129,12 @@ describe("m5-gate · dual-device secure accept", () => {
     });
     expect(del.status).toBe(200);
     expect(await del.json()).toEqual({ deleted: true, keepLocal: true });
-    expect(ctx.registry.listChannels().length).toBe(channelsBefore);
+    expect(ctx.registry.listProjects().length).toBe(projectsBefore);
     expect(ctx.sync.getStatus().lastSyncedAt).toBeNull();
 
     // Chat path still works after pause/delete
-    const channels = await app.request("/channels");
-    expect(channels.status).toBe(200);
+    const projects = await app.request("/projects");
+    expect(projects.status).toBe(200);
   });
 
   it("transcript off skips history; all + encrypt uploads ciphertext only", async () => {
@@ -162,9 +162,12 @@ describe("m5-gate · dual-device secure accept", () => {
       }),
     });
 
-    const channel = a.ctx.registry.listChannels()[0]!;
+    const project = a.ctx.registry.listProjects()[0]!;
     const bot = a.ctx.registry.listBots()[0]!;
-    const threadId = botThreadId(channel.id, bot.id);
+    const session = a.ctx.registry
+      .listSessionsByProject(project.id)
+      .find((s) => s.targetType === "bot" && s.targetId === bot.id)!;
+    const threadId = session.id;
     const secret = "SECRET_TRANSCRIPT_PLAINTEXT_G11";
     await a.ctx.transcripts.append(threadId, {
       kind: "message",

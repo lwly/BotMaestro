@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { RuntimeEvent } from "@botmaestro/protocol";
 import { describe, expect, it } from "vitest";
 import {
   mapCodeBuddyJsonlText,
@@ -36,6 +37,25 @@ describe("mapCodeBuddyRowToRuntime", () => {
     expect(events.some((e) => e.type === "tool.invoked" && e.toolName === "Read")).toBe(
       true,
     );
+  });
+
+  it("attaches full input on tool_use and output via tool_result", async () => {
+    const events = mapCodeBuddyJsonlText(
+      await loadFixture("codebuddy-stream-success-sample.jsonl"),
+      ctx,
+    );
+    const tools = events.filter(
+      (e) => e.type === "tool.invoked",
+    ) as Extract<RuntimeEvent, { type: "tool.invoked" }>[];
+    // tool_use 事件带完整入参与 stepKey
+    const invoked = tools.find((e) => e.stepKey === "toolu_01" && e.input);
+    expect(invoked?.input).toBeDefined();
+    // user 行 tool_result 更新同一步骤的输出
+    const result = tools.find(
+      (e) => e.stepKey === "toolu_01" && e.output,
+    );
+    expect(result?.output).toContain("/Users/demo/project/bot");
+    expect(result?.failed).toBeUndefined();
   });
 
   it("maps failed fixture to turn.failed", async () => {

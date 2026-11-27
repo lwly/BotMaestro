@@ -1,6 +1,19 @@
 import type { RuntimeEvent } from "@botmaestro/protocol";
 import type { TranscriptLine } from "./api.js";
 
+export interface ToolStep {
+  /** 组内稳定 id：优先事件 stepKey，否则按序号生成。 */
+  id: string;
+  toolName: string;
+  summary: string;
+  /** 完整入参（未截断命令/路径），展开步骤时展示。 */
+  input?: string;
+  /** 执行输出（completed 更新事件携带）。 */
+  output?: string;
+  failed?: boolean;
+  exitCode?: number;
+}
+
 export interface ChatItem {
   id: string;
   role: "user" | "assistant" | "system";
@@ -9,6 +22,10 @@ export interface ChatItem {
   memberBotId?: string;
   eventKind?: string;
   images?: { mime: string; base64: string }[];
+  /** 本轮工具调用步骤（对话流「N 步」折叠块）。 */
+  steps?: ToolStep[];
+  /** 消息时间（ISO 字符串），对话流气泡底部展示 + 快捷复制用。 */
+  ts?: string;
 }
 
 export function finalizedTurnIdsFromLines(lines: TranscriptLine[]): Set<string> {
@@ -31,16 +48,55 @@ export function shouldSkipReplayedRuntime(
   if (!ev.turnId || !finalized.has(ev.turnId)) return false;
   return (
     ev.type === "message.delta" ||
+    ev.type === "tool.invoked" ||
     ev.type === "turn.started" ||
     ev.type === "turn.completed" ||
     ev.type === "turn.failed"
   );
 }
 
+/** tool.invoked 按 stepKey 归并：completed 更新事件合并进已有步骤。 */
+export function upsertToolStep(
+  steps: ToolStep[],
+  ev: Extract<RuntimeEvent, { type: "tool.invoked" }>,
+): ToolStep[] {
+  const key = ev.stepKey;
+  if (key) {
+    const idx = steps.findIndex((s) => s.id === key);
+    if (idx >= 0) {
+      const copy = [...steps];
+      const prev = copy[idx]!;
+      copy[idx] = {
+        ...prev,
+        // completed 更新事件只补 input/output/failed/exitCode，保留原 toolName/summary
+        toolName: prev.toolName === "tool" && ev.toolName !== "tool" ? ev.toolName : prev.toolName,
+        input: ev.input ?? prev.input,
+        output: ev.output ?? prev.output,
+        failed: ev.failed ?? prev.failed,
+        exitCode: ev.exitCode ?? prev.exitCode,
+      };
+      return copy;
+    }
+  }
+  return [
+    ...steps,
+    {
+      id: key ?? `step-${steps.length}`,
+      toolName: ev.toolName,
+      summary: ev.summary,
+      input: ev.input,
+      output: ev.output,
+      failed: ev.failed,
+      exitCode: ev.exitCode,
+    },
+  ];
+}
+
 export function linesToItems(lines: TranscriptLine[]): ChatItem[] {
   const items: ChatItem[] = [];
   const deltaByTurn = new Map<string, string>();
   const memberByTurn = new Map<string, string | undefined>();
+  const stepsByTurn = new Map<string, ToolStep[]>();
 
   for (const line of lines) {
     if (line.kind === "message") {
@@ -51,6 +107,7 @@ export function linesToItems(lines: TranscriptLine[]): ChatItem[] {
         role,
         text: line.text,
         images: line.images,
+        ts: line.ts,
       });
       continue;
     }
@@ -58,6 +115,10 @@ export function linesToItems(lines: TranscriptLine[]): ChatItem[] {
     if (ev.type === "message.delta") {
       deltaByTurn.set(ev.turnId, (deltaByTurn.get(ev.turnId) ?? "") + ev.delta);
       if (ev.memberBotId) memberByTurn.set(ev.turnId, ev.memberBotId);
+    }
+    if (ev.type === "tool.invoked") {
+      const steps = stepsByTurn.get(ev.turnId) ?? [];
+      stepsByTurn.set(ev.turnId, upsertToolStep(steps, ev));
     }
     if (ev.type === "engine.unavailable") {
       items.push({
@@ -69,33 +130,43 @@ export function linesToItems(lines: TranscriptLine[]): ChatItem[] {
     }
     if (ev.type === "turn.completed" || ev.type === "turn.failed") {
       const text = deltaByTurn.get(ev.turnId) ?? "";
+      const steps = stepsByTurn.get(ev.turnId);
+      const memberBotId = memberByTurn.get(ev.turnId);
       if (text) {
         items.push({
           id: `turn-${ev.turnId}`,
           role: "assistant",
           text,
-          memberBotId: memberByTurn.get(ev.turnId),
+          memberBotId,
+          ts: ev.ts,
+          ...(steps && steps.length > 0 ? { steps } : {}),
         });
         deltaByTurn.delete(ev.turnId);
         memberByTurn.delete(ev.turnId);
+        stepsByTurn.delete(ev.turnId);
       } else if (ev.type === "turn.failed") {
         items.push({
           id: `turn-${ev.turnId}`,
           role: "assistant",
           text: ev.messageZh,
-          memberBotId: memberByTurn.get(ev.turnId),
+          memberBotId,
+          ts: ev.ts,
+          ...(steps && steps.length > 0 ? { steps } : {}),
         });
         memberByTurn.delete(ev.turnId);
+        stepsByTurn.delete(ev.turnId);
       }
     }
   }
 
   for (const [turnId, text] of deltaByTurn) {
+    const steps = stepsByTurn.get(turnId);
     items.push({
       id: `turn-${turnId}`,
       role: "assistant",
       text,
       memberBotId: memberByTurn.get(turnId),
+      ...(steps && steps.length > 0 ? { steps } : {}),
     });
   }
 

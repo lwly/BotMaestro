@@ -20,14 +20,23 @@ export function mountStaticUi(app: { use: Function }, config: HarnessConfig): vo
   app.use("/*", async (c: Context, next: Next) => {
     const path = c.req.path;
     if (path === "/openapi.json") return next();
-    if (path.startsWith("/channels") || path.startsWith("/health")) return next();
-    if (path.startsWith("/transcripts")) return next();
-    if (path.startsWith("/approvals")) return next();
-    if (path.startsWith("/turns")) return next();
-    if (path.startsWith("/engines")) return next();
-    if (path.startsWith("/settings")) return next();
-    if (path.startsWith("/bots")) return next();
-    if (path.startsWith("/teams")) return next();
+    // API route prefixes must match the routes registered in ../server.ts so the
+    // SPA fallback never intercepts backend requests.
+    const apiPrefixes = [
+      "/projects",
+      "/sessions",
+      "/bots",
+      "/teams",
+      "/engines",
+      "/transcripts",
+      "/approvals",
+      "/turns",
+      "/settings",
+      "/account",
+      "/sync",
+      "/health",
+    ];
+    if (apiPrefixes.some((prefix) => path.startsWith(prefix))) return next();
     if (path === "/api" || path.startsWith("/api/")) return next();
 
     if (path !== "/" && existsSync(join(root, path))) {

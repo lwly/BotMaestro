@@ -1,36 +1,42 @@
 import { mkdir, rm } from "node:fs/promises";
-import type { BotMeta, BotPatch, Channel, TeamMeta } from "@botmaestro/protocol";
+import type {
+  BotMeta,
+  BotPatch,
+  Project,
+  SessionMeta,
+  SessionPatch,
+  TeamMeta,
+} from "@botmaestro/protocol";
+import { SESSION_ID_RE } from "@botmaestro/protocol";
 import { dataPath, readJsonFile, writeJsonAtomic } from "../persistence/json-store.js";
 import { AppError } from "../http/middleware/error-handler.js";
 
+export interface RemovedSessions {
+  removedSessionIds: string[];
+}
+
 export class Registry {
-  private channels: Channel[] = [];
+  private projects: Project[] = [];
+  private sessions: SessionMeta[] = [];
   private bots = new Map<string, BotMeta>();
   private teams = new Map<string, TeamMeta>();
 
   static async load(dataDir: string): Promise<Registry> {
     const reg = new Registry();
-    reg.channels = await readJsonFile(dataPath(dataDir, "channels.json"), []);
+    reg.projects = await readJsonFile(dataPath(dataDir, "projects.json"), []);
+    reg.sessions = await readJsonFile(dataPath(dataDir, "sessions.json"), []);
 
-    const botIds = new Set<string>();
-    const teamIds = new Set<string>();
-    for (const ch of reg.channels) {
-      for (const id of ch.botIds) botIds.add(id);
-      for (const id of ch.teamIds) teamIds.add(id);
-    }
-    const diskBots = await reg.loadAllBotIds(dataDir);
-    for (const id of diskBots) botIds.add(id);
-    const diskTeams = await reg.loadAllTeamIds(dataDir);
-    for (const id of diskTeams) teamIds.add(id);
-
-    for (const botId of botIds) {
+    // Bot/小队为全局资源：直接扫描磁盘目录加载
+    const diskBots = await reg.loadAllEntityIds(dataDir, "bots");
+    for (const botId of diskBots) {
       const bot = await readJsonFile<BotMeta | null>(
         dataPath(dataDir, "bots", botId, "meta.json"),
         null,
       );
       if (bot) reg.bots.set(botId, bot);
     }
-    for (const teamId of teamIds) {
+    const diskTeams = await reg.loadAllEntityIds(dataDir, "teams");
+    for (const teamId of diskTeams) {
       const team = await readJsonFile<TeamMeta | null>(
         dataPath(dataDir, "teams", teamId, "meta.json"),
         null,
@@ -40,9 +46,12 @@ export class Registry {
     return reg;
   }
 
-  private async loadAllTeamIds(dataDir: string): Promise<string[]> {
+  private async loadAllEntityIds(
+    dataDir: string,
+    kind: "bots" | "teams",
+  ): Promise<string[]> {
     const { readdir } = await import("node:fs/promises");
-    const root = dataPath(dataDir, "teams");
+    const root = dataPath(dataDir, kind);
     try {
       const entries = await readdir(root, { withFileTypes: true });
       return entries.filter((e) => e.isDirectory()).map((e) => e.name);
@@ -51,37 +60,186 @@ export class Registry {
     }
   }
 
-  private async loadAllBotIds(dataDir: string): Promise<string[]> {
-    const { readdir } = await import("node:fs/promises");
-    const root = dataPath(dataDir, "bots");
-    try {
-      const entries = await readdir(root, { withFileTypes: true });
-      return entries.filter((e) => e.isDirectory()).map((e) => e.name);
-    } catch {
-      return [];
-    }
+  // ── Project ─────────────────────────────────────────────────────────
+
+  listProjects(): Project[] {
+    return [...this.projects];
   }
 
-  listChannels(): Channel[] {
-    return [...this.channels];
+  getProject(projectId: string): Project | undefined {
+    return this.projects.find((p) => p.id === projectId);
   }
+
+  requireProject(projectId: string): Project {
+    const project = this.getProject(projectId);
+    if (!project) {
+      throw new AppError("NOT_FOUND", `项目 ${projectId} 不存在`, 404);
+    }
+    return project;
+  }
+
+  async createProject(dataDir: string, project: Project): Promise<Project> {
+    if (this.getProject(project.id)) {
+      throw new AppError("VALIDATION", `项目 ${project.id} 已存在`, 400);
+    }
+    this.projects.push(project);
+    await this.persistProjects(dataDir);
+    return project;
+  }
+
+  async patchProject(
+    dataDir: string,
+    projectId: string,
+    patch: Partial<Omit<Project, "id">>,
+  ): Promise<Project> {
+    const project = this.requireProject(projectId);
+    const next: Project = { ...project, ...patch, id: projectId };
+    const idx = this.projects.findIndex((p) => p.id === projectId);
+    this.projects[idx] = next;
+    await this.persistProjects(dataDir);
+    return next;
+  }
+
+  /** 删除项目（≥1 约束）并级联删除其下全部会话；返回被删除的会话 id 列表供调用方清理 transcript。 */
+  async deleteProject(
+    dataDir: string,
+    projectId: string,
+  ): Promise<RemovedSessions> {
+    if (this.projects.length <= 1) {
+      throw new AppError("LAST_PROJECT", "至少保留一个项目", 400);
+    }
+    const idx = this.projects.findIndex((p) => p.id === projectId);
+    if (idx < 0) {
+      throw new AppError("NOT_FOUND", `项目 ${projectId} 不存在`, 404);
+    }
+    const removedSessionIds = this.sessions
+      .filter((s) => s.projectId === projectId)
+      .map((s) => s.id);
+    this.projects.splice(idx, 1);
+    this.sessions = this.sessions.filter((s) => s.projectId !== projectId);
+    await this.persistProjects(dataDir);
+    await this.persistSessions(dataDir);
+    return { removedSessionIds };
+  }
+
+  async persistProjects(dataDir: string): Promise<void> {
+    await writeJsonAtomic(dataPath(dataDir, "projects.json"), this.projects);
+  }
+
+  // ── Session ─────────────────────────────────────────────────────────
+
+  listSessions(): SessionMeta[] {
+    return [...this.sessions];
+  }
+
+  listSessionsByProject(projectId: string): SessionMeta[] {
+    return this.sessions.filter((s) => s.projectId === projectId);
+  }
+
+  getSession(sessionId: string): SessionMeta | undefined {
+    return this.sessions.find((s) => s.id === sessionId);
+  }
+
+  requireSession(sessionId: string): SessionMeta {
+    const session = this.getSession(sessionId);
+    if (!session) {
+      throw new AppError("NOT_FOUND", `会话 ${sessionId} 不存在`, 404);
+    }
+    return session;
+  }
+
+  /** 全局引用校验：按 targetType 校验 Bot 或小队存在（一会话一对象）。 */
+  requireTarget(
+    targetType: "bot" | "team",
+    targetId: string,
+  ): BotMeta | TeamMeta {
+    if (targetType === "bot") return this.requireBot(targetId);
+    return this.requireTeam(targetId);
+  }
+
+  /** 引用某全局对象（Bot/小队）的全部会话；级联删除与 impact 统计用。 */
+  sessionsReferencingTarget(
+    targetType: "bot" | "team",
+    targetId: string,
+  ): SessionMeta[] {
+    return this.sessions.filter(
+      (s) => s.targetType === targetType && s.targetId === targetId,
+    );
+  }
+
+  async createSession(
+    dataDir: string,
+    meta: SessionMeta,
+  ): Promise<SessionMeta> {
+    if (meta.id.includes(":") || !SESSION_ID_RE.test(meta.id)) {
+      throw new AppError(
+        "VALIDATION",
+        `非法 sessionId ${meta.id}（禁止包含 ":"）`,
+        400,
+      );
+    }
+    this.requireProject(meta.projectId);
+    this.requireTarget(meta.targetType, meta.targetId);
+    if (this.getSession(meta.id)) {
+      throw new AppError("VALIDATION", `会话 ${meta.id} 已存在`, 400);
+    }
+    this.sessions.push(meta);
+    await this.persistSessions(dataDir);
+    return meta;
+  }
+
+  /**
+   * PATCH 会话：cwd/extraPrompt 显式 null 为「清除该字段」，
+   * undefined 保持原值不动（对齐 patchBot 的 nullish 语义）。
+   */
+  async patchSession(
+    dataDir: string,
+    sessionId: string,
+    patch: SessionPatch,
+  ): Promise<SessionMeta> {
+    const session = this.requireSession(sessionId);
+    const next: SessionMeta = { ...session };
+    for (const [key, value] of Object.entries(patch)) {
+      if (value === undefined) continue;
+      if (value === null) {
+        delete next[key as keyof SessionMeta];
+      } else {
+        (next as Record<string, unknown>)[key] = value;
+      }
+    }
+    next.id = sessionId;
+    const idx = this.sessions.findIndex((s) => s.id === sessionId);
+    this.sessions[idx] = next;
+    await this.persistSessions(dataDir);
+    return next;
+  }
+
+  /** 删除会话（不删除 Bot/小队本身）；返回该会话 id 供调用方清理 transcript。 */
+  async deleteSession(dataDir: string, sessionId: string): Promise<string> {
+    this.requireSession(sessionId);
+    this.sessions = this.sessions.filter((s) => s.id !== sessionId);
+    await this.persistSessions(dataDir);
+    return sessionId;
+  }
+
+  async persistSessions(dataDir: string): Promise<void> {
+    await writeJsonAtomic(dataPath(dataDir, "sessions.json"), this.sessions);
+  }
+
+  // ── Bot（全局资源） ─────────────────────────────────────────────────
 
   listBots(): BotMeta[] {
     return [...this.bots.values()];
   }
 
-  listTeams(): TeamMeta[] {
-    return [...this.teams.values()];
+  getBot(botId: string): BotMeta | undefined {
+    return this.bots.get(botId);
   }
 
-  getTeam(teamId: string): TeamMeta | undefined {
-    return this.teams.get(teamId);
-  }
-
-  requireTeam(teamId: string): TeamMeta {
-    const team = this.getTeam(teamId);
-    if (!team) throw new AppError("NOT_FOUND", `小队 ${teamId} 不存在`, 404);
-    return team;
+  requireBot(botId: string): BotMeta {
+    const bot = this.getBot(botId);
+    if (!bot) throw new AppError("NOT_FOUND", `Bot ${botId} 不存在`, 404);
+    return bot;
   }
 
   botReferencedByTeam(botId: string): string | null {
@@ -92,82 +250,10 @@ export class Registry {
     return null;
   }
 
-  getChannel(channelId: string): Channel | undefined {
-    return this.channels.find((c) => c.id === channelId);
-  }
-
-  getBot(botId: string): BotMeta | undefined {
-    return this.bots.get(botId);
-  }
-
-  requireChannel(channelId: string): Channel {
-    const ch = this.getChannel(channelId);
-    if (!ch) throw new AppError("NOT_FOUND", `频道 ${channelId} 不存在`, 404);
-    return ch;
-  }
-
-  requireBot(botId: string): BotMeta {
-    const bot = this.getBot(botId);
-    if (!bot) throw new AppError("NOT_FOUND", `Bot ${botId} 不存在`, 404);
-    return bot;
-  }
-
-  assertTeamOnChannel(channelId: string, teamId: string): void {
-    const channel = this.requireChannel(channelId);
-    if (!channel.teamIds.includes(teamId)) {
-      throw new AppError("NOT_FOUND", `小队 ${teamId} 不在该频道`, 404);
-    }
-    this.requireTeam(teamId);
-  }
-
-  assertBotOnChannel(channelId: string, botId: string): void {
-    const channel = this.requireChannel(channelId);
-    if (!channel.botIds.includes(botId)) {
-      throw new AppError("NOT_FOUND", `Bot ${botId} 不在该频道`, 404);
-    }
-    this.requireBot(botId);
-  }
-
-  async persistChannels(dataDir: string): Promise<void> {
-    await writeJsonAtomic(dataPath(dataDir, "channels.json"), this.channels);
-  }
-
   async saveBot(dataDir: string, bot: BotMeta): Promise<void> {
     await mkdir(dataPath(dataDir, "bots", bot.id), { recursive: true });
     await writeJsonAtomic(dataPath(dataDir, "bots", bot.id, "meta.json"), bot);
     this.bots.set(bot.id, bot);
-  }
-
-  async createChannel(dataDir: string, channel: Channel): Promise<Channel> {
-    if (this.getChannel(channel.id)) {
-      throw new AppError("VALIDATION", `频道 ${channel.id} 已存在`, 400);
-    }
-    this.channels.push(channel);
-    await this.persistChannels(dataDir);
-    return channel;
-  }
-
-  async patchChannel(
-    dataDir: string,
-    channelId: string,
-    patch: Partial<Omit<Channel, "id">>,
-  ): Promise<Channel> {
-    const ch = this.requireChannel(channelId);
-    const next: Channel = { ...ch, ...patch, id: channelId };
-    const idx = this.channels.findIndex((c) => c.id === channelId);
-    this.channels[idx] = next;
-    await this.persistChannels(dataDir);
-    return next;
-  }
-
-  async deleteChannel(dataDir: string, channelId: string): Promise<void> {
-    if (this.channels.length <= 1) {
-      throw new AppError("LAST_CHANNEL", "至少保留一个频道", 400);
-    }
-    const idx = this.channels.findIndex((c) => c.id === channelId);
-    if (idx < 0) throw new AppError("NOT_FOUND", `频道 ${channelId} 不存在`, 404);
-    this.channels.splice(idx, 1);
-    await this.persistChannels(dataDir);
   }
 
   async createBot(dataDir: string, bot: BotMeta): Promise<BotMeta> {
@@ -198,7 +284,11 @@ export class Registry {
     return next;
   }
 
-  async deleteBot(dataDir: string, botId: string): Promise<void> {
+  /**
+   * 删除 Bot（OQ-N9）：小队引用校验保留（REFERENCED 409）；级联删除引用该 Bot
+   * 的全部会话。返回被删除的会话 id 列表供调用方清理 transcript。
+   */
+  async deleteBot(dataDir: string, botId: string): Promise<RemovedSessions> {
     this.requireBot(botId);
     const teamRef = this.botReferencedByTeam(botId);
     if (teamRef) {
@@ -210,42 +300,36 @@ export class Registry {
         409,
       );
     }
-    // 校验全部通过后再级联移出频道并删除，保证要么全成功、要么无副作用。
-    for (const ch of this.channels) {
-      if (ch.botIds.includes(botId)) {
-        await this.removeBotFromChannel(dataDir, ch.id, botId);
-      }
-    }
+    const removedSessionIds = this.sessionsReferencingTarget("bot", botId).map(
+      (s) => s.id,
+    );
+    this.sessions = this.sessions.filter(
+      (s) => !(s.targetType === "bot" && s.targetId === botId),
+    );
+    await this.persistSessions(dataDir);
     this.bots.delete(botId);
-    // 删除整个 Bot 数据目录（meta.json、transcript 等），不留空壳
+    // 删除整个 Bot 数据目录（meta.json 等），不留空壳
     await rm(dataPath(dataDir, "bots", botId), {
       recursive: true,
       force: true,
     });
+    return { removedSessionIds };
   }
 
-  async addBotToChannel(
-    dataDir: string,
-    channelId: string,
-    botId: string,
-  ): Promise<Channel> {
-    this.requireBot(botId);
-    const ch = this.requireChannel(channelId);
-    if (ch.botIds.includes(botId)) return ch;
-    return this.patchChannel(dataDir, channelId, {
-      botIds: [...ch.botIds, botId],
-    });
+  // ── Team（全局资源） ────────────────────────────────────────────────
+
+  listTeams(): TeamMeta[] {
+    return [...this.teams.values()];
   }
 
-  async removeBotFromChannel(
-    dataDir: string,
-    channelId: string,
-    botId: string,
-  ): Promise<Channel> {
-    const ch = this.requireChannel(channelId);
-    return this.patchChannel(dataDir, channelId, {
-      botIds: ch.botIds.filter((id) => id !== botId),
-    });
+  getTeam(teamId: string): TeamMeta | undefined {
+    return this.teams.get(teamId);
+  }
+
+  requireTeam(teamId: string): TeamMeta {
+    const team = this.getTeam(teamId);
+    if (!team) throw new AppError("NOT_FOUND", `小队 ${teamId} 不存在`, 404);
+    return team;
   }
 
   async saveTeam(dataDir: string, team: TeamMeta): Promise<void> {
@@ -275,43 +359,22 @@ export class Registry {
     return next;
   }
 
-  async deleteTeam(dataDir: string, teamId: string): Promise<void> {
+  /** 删除小队（OQ-N9）：级联删除引用该小队的全部会话。 */
+  async deleteTeam(dataDir: string, teamId: string): Promise<RemovedSessions> {
     this.requireTeam(teamId);
-    // 级联移出所有频道后删除，保证要么全成功、要么无副作用。
-    for (const ch of this.channels) {
-      if (ch.teamIds.includes(teamId)) {
-        await this.removeTeamFromChannel(dataDir, ch.id, teamId);
-      }
-    }
+    const removedSessionIds = this.sessionsReferencingTarget("team", teamId).map(
+      (s) => s.id,
+    );
+    this.sessions = this.sessions.filter(
+      (s) => !(s.targetType === "team" && s.targetId === teamId),
+    );
+    await this.persistSessions(dataDir);
     this.teams.delete(teamId);
     // 删除整个小队数据目录
     await rm(dataPath(dataDir, "teams", teamId), {
       recursive: true,
       force: true,
     });
-  }
-
-  async addTeamToChannel(
-    dataDir: string,
-    channelId: string,
-    teamId: string,
-  ): Promise<Channel> {
-    this.requireTeam(teamId);
-    const ch = this.requireChannel(channelId);
-    if (ch.teamIds.includes(teamId)) return ch;
-    return this.patchChannel(dataDir, channelId, {
-      teamIds: [...ch.teamIds, teamId],
-    });
-  }
-
-  async removeTeamFromChannel(
-    dataDir: string,
-    channelId: string,
-    teamId: string,
-  ): Promise<Channel> {
-    const ch = this.requireChannel(channelId);
-    return this.patchChannel(dataDir, channelId, {
-      teamIds: ch.teamIds.filter((id) => id !== teamId),
-    });
+    return { removedSessionIds };
   }
 }

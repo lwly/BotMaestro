@@ -29,10 +29,20 @@ async function countTurnCompleted(app: Hono, threadId: string): Promise<number> 
 async function sendAndWaitTurn(
   app: Hono,
   text: string,
-  threadId?: string,
+  sessionId?: string,
 ): Promise<{ turnId: string; threadId: string }> {
-  const before = threadId ? await countTurnCompleted(app, threadId) : 0;
-  const post = await app.request("/channels/work/bots/eng/messages", {
+  let target = sessionId;
+  if (!target) {
+    const sess = await app.request("/projects/work/sessions", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ targetType: "bot", targetId: "eng" }),
+    });
+    expect(sess.status).toBe(201);
+    target = ((await sess.json()) as { id: string }).id;
+  }
+  const before = await countTurnCompleted(app, target);
+  const post = await app.request(`/sessions/${target}/messages`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ text }),
@@ -49,7 +59,7 @@ async function sendAndWaitTurn(
 }
 
 describe("M1 gate (TECH §15)", () => {
-  it("completes 10 sequential turns on one thread", async () => {
+  it("completes 10 sequential turns on one session", async () => {
     const dataDir = await mkdtemp(join(tmpdir(), "bm-m1-10-"));
     const { app } = await bootHarness(dataDir);
     let threadId = "";
@@ -69,7 +79,13 @@ describe("M1 gate (TECH §15)", () => {
   it("interrupt stops an in-flight turn", async () => {
     const dataDir = await mkdtemp(join(tmpdir(), "bm-m1-int-"));
     const { app } = await bootHarness(dataDir);
-    const post = await app.request("/channels/work/bots/eng/messages", {
+    const sess = await app.request("/projects/work/sessions", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ targetType: "bot", targetId: "eng" }),
+    });
+    const { id: sessionId } = (await sess.json()) as { id: string };
+    const post = await app.request(`/sessions/${sessionId}/messages`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ text: "interrupt me" }),
