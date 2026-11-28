@@ -99,7 +99,7 @@ export function ManagePanel({
                       <span className={`sub${bad ? " bad" : ""}`}>
                         {engineLabel(b.engine)}
                         {b.model ? ` · ${b.model}` : ""}
-                        {bad ? " · 不可用" : probe ? ` · ${engineStatusLabel(probe)}` : ""}
+                        {probe ? ` · ${engineStatusLabel(probe)}` : ""}
                       </span>
                       {b.prompt && <span className="preview">{b.prompt}</span>}
                     </div>
@@ -180,9 +180,16 @@ export function ManagePanel({
           </span>
           <ul className="engine-status-list">
             {engines.map((e) => (
-              <li key={e.engine} className={e.installed ? "ok" : "bad"}>
+              <li
+                key={e.engine}
+                className={e.installed ? "ok" : "bad"}
+                title={e.detail ?? undefined}
+              >
                 <strong>{engineLabel(e.engine)}</strong>
                 <span>{engineStatusLabel(e)}</span>
+                {!e.installed && e.detail && (
+                  <span className="engine-hint">{e.detail}</span>
+                )}
               </li>
             ))}
           </ul>

@@ -2536,3 +2536,225 @@ button.small {
     width: 232px !important;
   }
 }
+
+/* ── 浅色主题（html[data-theme="light"]）────────────────────────────
+   深色为默认；浅色仅覆盖变量 + 少量暗色硬编码色值，组件样式零改动。 */
+:root[data-theme="light"] {
+  --bg-app: #f5f6fa;
+  --bg-elevated: #ffffff;
+  --bg-input: #f2f3f7;
+  --bg-card: #ffffff;
+  --bg-hover: rgba(15, 23, 42, 0.05);
+  --bg-overlay: #eef0f5;
+  --border: rgba(15, 23, 42, 0.1);
+  --border-strong: rgba(15, 23, 42, 0.2);
+  --text: #1c1e24;
+  --text-secondary: #3d4350;
+  --text-muted: #6b7280;
+  --accent: #4f46e5;
+  --accent-soft: rgba(79, 70, 229, 0.1);
+  --codex: #059669;
+  --danger: #dc2626;
+  --ok: #059669;
+  --focus-ring: 0 0 0 2px var(--bg-app), 0 0 0 4px rgba(79, 70, 229, 0.7);
+  color-scheme: light;
+}
+
+[data-theme="light"] body {
+  background: radial-gradient(ellipse at top, #eef1f9, #e2e6ef 60%);
+}
+
+/* 浅色滚动条 */
+[data-theme="light"] * {
+  scrollbar-color: rgba(15, 23, 42, 0.22) transparent;
+}
+
+[data-theme="light"] *::-webkit-scrollbar-thumb {
+  background: rgba(15, 23, 42, 0.22);
+}
+
+[data-theme="light"] *::-webkit-scrollbar-thumb:hover {
+  background: rgba(15, 23, 42, 0.35);
+}
+
+/* 侧栏 / 顶栏中暗色硬编码背景的替换 */
+[data-theme="light"] .tree-project-row .tree-chevron:hover {
+  background: rgba(15, 23, 42, 0.06);
+}
+
+[data-theme="light"] .tree-count {
+  background: rgba(15, 23, 42, 0.06);
+}
+
+[data-theme="light"] .badge {
+  background: rgba(15, 23, 42, 0.05);
+}
+
+[data-theme="light"] .detail-strip {
+  background: rgba(15, 23, 42, 0.03);
+}
+
+[data-theme="light"] .ctx-mono {
+  background: rgba(15, 23, 42, 0.06);
+}
+
+/* Markdown 块：暗底改浅底 */
+[data-theme="light"] .md pre {
+  background: #f0f1f6;
+}
+
+[data-theme="light"] .md .inline-code {
+  background: rgba(79, 70, 229, 0.08);
+}
+
+[data-theme="light"] .md th {
+  background: rgba(79, 70, 229, 0.08);
+}
+
+/* 输入卡片：阴影减淡 + hover 浅底 */
+[data-theme="light"] .composer-card {
+  border-color: rgba(15, 23, 42, 0.14);
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08), 0 2px 8px rgba(15, 23, 42, 0.05);
+}
+
+[data-theme="light"] .composer-card:hover {
+  background: #edeff5;
+}
+
+[data-theme="light"] .composer-card:focus-within {
+  border-color: rgba(99, 102, 241, 0.55);
+  box-shadow: 0 4px 18px rgba(15, 23, 42, 0.08),
+    0 0 0 3px rgba(79, 70, 229, 0.1);
+}
+
+[data-theme="light"] .empty-state .empty-icon {
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
+}
+
+/* 弹层：浅色阴影 + 更淡遮罩 */
+[data-theme="light"] .modal-backdrop {
+  background: rgba(15, 23, 42, 0.35);
+}
+
+[data-theme="light"] .modal-panel {
+  box-shadow: 0 24px 80px rgba(15, 23, 42, 0.25);
+}
+
+[data-theme="light"] .session-menu {
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.18);
+}
+
+[data-theme="light"] .msg-copy {
+  background: rgba(255, 255, 255, 0.95);
+}
+
+[data-theme="light"] .msg-copy:hover {
+  border-color: rgba(15, 23, 42, 0.25);
+}
+
+/* 工具步骤折叠块 */
+[data-theme="light"] .tool-steps-head:hover {
+  background: rgba(15, 23, 42, 0.04);
+}
+
+[data-theme="light"] .tool-steps-toolbar button:hover {
+  border-color: rgba(15, 23, 42, 0.25);
+}
+
+[data-theme="light"] .tool-step-detail pre {
+  background: rgba(15, 23, 42, 0.05);
+}
+
+/* 危险操作 hover：暗红底改淡红底 */
+[data-theme="light"] button.danger:hover,
+[data-theme="light"] .session-menu button.danger:hover {
+  background: rgba(220, 38, 38, 0.08);
+  color: #dc2626;
+}
+
+[data-theme="light"] .session-item .icon-btn.danger-hover:hover {
+  background: rgba(220, 38, 38, 0.1);
+  color: #dc2626;
+}
+
+[data-theme="light"] .tool-stop:hover:not(:disabled) {
+  color: #dc2626;
+  border-color: rgba(220, 38, 38, 0.4);
+  background: rgba(220, 38, 38, 0.08);
+}
+
+/* 浅底上不可读的浅色警示文字统一压深 */
+[data-theme="light"] .detail-strip .warn-strip,
+[data-theme="light"] .bot-list .engine.bad,
+[data-theme="light"] .form-engines label.warn span,
+[data-theme="light"] .field-warn,
+[data-theme="light"] .status.bad,
+[data-theme="light"] .form-error,
+[data-theme="light"] .tool-step.failed .tool-step-kind,
+[data-theme="light"] .tool-step.failed .tool-step-summary,
+[data-theme="light"] .tool-step-error {
+  color: #dc2626;
+}
+
+[data-theme="light"] .pill.unavailable {
+  color: #dc2626;
+}
+
+[data-theme="light"] .pill.engine-codex {
+  color: #059669;
+}
+
+[data-theme="light"] .pill.engine-cursor {
+  color: #7c3aed;
+}
+
+[data-theme="light"] .pill.engine-codebuddy {
+  color: #2563eb;
+}
+
+/* 顶栏错误提示 / 断连横幅 / 迁移横幅：浅色配色 */
+[data-theme="light"] .toast {
+  background: #fee2e2;
+  border-color: rgba(220, 38, 38, 0.35);
+  color: #991b1b;
+  box-shadow: 0 12px 40px rgba(15, 23, 42, 0.18);
+}
+
+[data-theme="light"] .toast-close {
+  color: #b91c1c;
+}
+
+[data-theme="light"] .toast-close:hover {
+  background: rgba(185, 28, 28, 0.12);
+}
+
+[data-theme="light"] .disconnect-banner {
+  color: #991b1b;
+  background: rgba(254, 226, 226, 0.9);
+  border-bottom-color: rgba(220, 38, 38, 0.3);
+}
+
+[data-theme="light"] .disconnect-banner button.secondary {
+  border-color: rgba(185, 28, 28, 0.35);
+  color: #991b1b;
+}
+
+[data-theme="light"] .migration-banner {
+  color: #065f46;
+  background: rgba(209, 250, 229, 0.9);
+  border-bottom-color: rgba(5, 150, 105, 0.3);
+}
+
+[data-theme="light"] .migration-banner button.secondary {
+  border-color: rgba(6, 95, 70, 0.35);
+  color: #065f46;
+}
+
+/* 引擎状态条目的原因提示（如 DeepSeek 未配置密钥的解决指引） */
+.engine-status-list .engine-hint {
+  color: var(--text-muted);
+  font-family: var(--font);
+  font-size: 0.7rem;
+  line-height: 1.45;
+  word-break: break-all;
+}

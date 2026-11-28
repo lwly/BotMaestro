@@ -80,9 +80,21 @@ export function App() {
   );
   const [sidebarWidth, setSidebarWidth] = useState(264);
   const [detailWidth, setDetailWidth] = useState(256);
+  // 主题：默认深色，localStorage 记忆用户选择（botmaestro.theme）
+  const [theme, setTheme] = useState<"dark" | "light">(() =>
+    window.localStorage.getItem("botmaestro.theme") === "light"
+      ? "light"
+      : "dark",
+  );
   const fileInputRef = useRef<HTMLInputElement>(null);
   const transcriptRef = useRef<HTMLElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
+
+  // 主题生效：写到 <html data-theme>，样式层据此切换变量
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    window.localStorage.setItem("botmaestro.theme", theme);
+  }, [theme]);
 
   // 会话菜单打开期间点击外部（菜单与 ⋯ 按钮之外）即关闭
   useEffect(() => {
@@ -683,6 +695,15 @@ export function App() {
             )}
           </div>
           <div className="top-actions">
+            <button
+              type="button"
+              className="icon-btn top-toggle"
+              title={theme === "dark" ? "切换浅色主题" : "切换深色主题"}
+              aria-label={theme === "dark" ? "切换浅色主题" : "切换深色主题"}
+              onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
+            >
+              {theme === "dark" ? "☀️" : "🌙"}
+            </button>
             <button
               type="button"
               className="icon-btn top-toggle"

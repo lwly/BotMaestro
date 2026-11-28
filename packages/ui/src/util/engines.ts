@@ -11,7 +11,11 @@ export function findEngineProbe(
 
 export function engineStatusLabel(probe: ProbeResult | undefined): string {
   if (!probe) return "未知";
-  if (!probe.installed) return "不可用";
+  if (!probe.installed) {
+    // API 型引擎（如 DeepSeek）没有 CLI，「未安装」实际是未配置密钥，给用户可执行的提示
+    if (probe.detail?.includes("API Key")) return "未配置密钥";
+    return "不可用";
+  }
   if (probe.loggedIn === false) return "未登录";
   if (probe.loggedIn === true) return "已登录";
   return probe.version ? `已安装 · ${probe.version}` : "已安装";
