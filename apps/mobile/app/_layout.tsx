@@ -42,6 +42,10 @@ export default function RootLayout(): JSX.Element | null {
       >
         <Stack.Screen name="index" options={{ headerShown: false }} />
         <Stack.Screen
+          name="(tabs)"
+          options={{ headerShown: false }} // tabs 自带各页标题栏，不显示路由组名
+        />
+        <Stack.Screen
           name="pair"
           options={{ headerShown: false }}
           listeners={{

@@ -72,11 +72,12 @@ export class RelayClient {
   async start(): Promise<void> {
     if (!this.stopped) return;
     this.stopped = false;
+    // 云端地址：settings.json 覆盖优先，否则 env/默认（config.relayUrl）
+    const effectiveUrl = await this.ctx.settings.getRelayUrl();
     this.credentials =
-      (await loadRelayCredentials()) ??
-      newRelayCredentials(this.ctx.config.relayUrl);
-    // 凭据里的 relayUrl 以当前配置为准（env 变更后无需清凭据）
-    this.credentials = { ...this.credentials, relayUrl: this.ctx.config.relayUrl };
+      (await loadRelayCredentials()) ?? newRelayCredentials(effectiveUrl);
+    // 凭据里的 relayUrl 以当前配置为准（设置/env 变更后无需清凭据）
+    this.credentials = { ...this.credentials, relayUrl: effectiveUrl };
     await saveRelayCredentials(this.credentials);
 
     this.forwarder = new EventForwarder(this.ctx.hub, (outbound) => {
@@ -116,6 +117,38 @@ export class RelayClient {
         setTimeout(resolve, 1_000).unref();
       });
     }
+  }
+
+  /**
+   * 运行时切换云端地址（设置页修改后调用）：更新凭据并立即重连。
+   * 鉴权失败（desktop.ready !ok）会置 disabled，此时改址重连可恢复。
+   */
+  async applyUrl(url: string): Promise<void> {
+    if (!this.credentials) {
+      throw new AppError("CONFLICT", "远程指挥未启用", 409);
+    }
+    const trimmed = url.trim();
+    if (!/^wss?:\/\/.+/.test(trimmed)) {
+      throw new AppError("VALIDATION", "云端地址必须是 ws:// 或 wss:// 开头", 400);
+    }
+    this.credentials = { ...this.credentials, relayUrl: trimmed };
+    await saveRelayCredentials(this.credentials);
+    // 中断现有连接/重连计时，退避归零后立即按新地址建连
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    this.backoffMs = BACKOFF_INITIAL_MS;
+    const ws = this.ws;
+    this.ws = null;
+    if (ws) {
+      try {
+        ws.close();
+      } catch {
+        /* 忽略关闭失败 */
+      }
+    }
+    this.connect();
   }
 
   /**

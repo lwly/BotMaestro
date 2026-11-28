@@ -9,7 +9,7 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
-import { router } from "expo-router";
+import { router, useFocusEffect } from "expo-router";
 import { useColorScheme } from "react-native";
 import { themeFor } from "../src/theme";
 import { bindAndConnect } from "../src/lib/connection";
@@ -30,11 +30,19 @@ export default function PairPage(): JSX.Element {
   const [error, setError] = useState<string | null>(null);
   const [relayHttpBase, setRelayHttpBase] = useState(DEFAULT_RELAY_HTTP);
 
-  useEffect(() => {
+  const reloadRelayOverride = (): void => {
     void getRelayOverride().then((url) => {
       if (url) setRelayHttpBase(url.replace(/^ws/, "http").replace(/\/ws$/, ""));
+      else setRelayHttpBase(DEFAULT_RELAY_HTTP);
     });
+  };
+
+  useEffect(() => {
+    reloadRelayOverride();
   }, []);
+
+  // 从设置页改完云端地址返回后立即生效（无需重启 App）
+  useFocusEffect(reloadRelayOverride);
 
   const submit = async (): Promise<void> => {
     if (code.length !== 6 || status !== "idle") return;
@@ -146,6 +154,14 @@ export default function PairPage(): JSX.Element {
             <Text style={{ color: theme.primary }}>扫码配对</Text>
           </TouchableOpacity>
         )}
+        <TouchableOpacity
+          style={styles.scanBtn}
+          onPress={() => router.push("/settings")}
+        >
+          <Text style={{ color: theme.textDim, fontSize: 13 }}>
+            云端地址：{relayHttpBase}（点击修改）
+          </Text>
+        </TouchableOpacity>
       </View>
     </KeyboardAvoidingView>
   );

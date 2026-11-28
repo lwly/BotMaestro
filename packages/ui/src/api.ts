@@ -484,6 +484,17 @@ export async function fetchRelayStatus(): Promise<RelayStatusInfo> {
   return res.json() as Promise<RelayStatusInfo>;
 }
 
+/** 修改云端中转地址（ws:// 或 wss://）：持久化并立即重连。 */
+export async function saveRelayUrl(url: string): Promise<RelayStatusInfo> {
+  const res = await fetch(`${API}/relay/url`, {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ url }),
+  });
+  if (!res.ok) throw new Error(await readError(res, "保存云端地址失败"));
+  return res.json() as Promise<RelayStatusInfo>;
+}
+
 export type PairingCodeInfo = {
   code: string;
   expiresAt: string;

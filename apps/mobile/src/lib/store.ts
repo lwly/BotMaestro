@@ -1,8 +1,10 @@
 import { create } from "zustand";
 import type {
+  BotMeta,
   Project,
   RuntimeEvent,
   SessionSummary,
+  TeamMeta,
 } from "@botmaestro/protocol";
 import type { HistoryLine } from "@botmaestro/protocol";
 
@@ -55,6 +57,9 @@ interface MobileState {
   unauthorized: boolean;
   projects: Project[];
   sessions: SessionSummary[];
+  /** 目标对象清单（新建会话选 Bot/小队用）。 */
+  bots: BotMeta[];
+  teams: TeamMeta[];
   messages: Record<string, ChatItem[]>;
   unread: Record<string, number>;
   /** per-session 已收到的最大 sseId（补发去重游标）。 */
@@ -72,6 +77,8 @@ interface MobileState {
   applyBootstrap: (payload: {
     projects: Project[];
     sessions: SessionSummary[];
+    bots?: BotMeta[];
+    teams?: TeamMeta[];
   }) => void;
   applyHistory: (sessionId: string, lines: HistoryLine[]) => void;
   applyRuntime: (sessionId: string, sseId: string, event: RuntimeEvent) => void;
@@ -90,6 +97,8 @@ export const useMobileStore = create<MobileState>((set, get) => ({
   unauthorized: false,
   projects: [],
   sessions: [],
+  bots: [],
+  teams: [],
   messages: {},
   unread: {},
   sseWatermark: {},
@@ -108,7 +117,8 @@ export const useMobileStore = create<MobileState>((set, get) => ({
       return { activeSessionId: sessionId, unread };
     }),
 
-  applyBootstrap: ({ projects, sessions }) => set({ projects, sessions }),
+  applyBootstrap: ({ projects, sessions, bots, teams }) =>
+    set({ projects, sessions, bots: bots ?? [], teams: teams ?? [] }),
 
   applyHistory: (sessionId: string, lines: HistoryLine[]) =>
     set((state: MobileState) => {

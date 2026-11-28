@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ProjectSchema } from "./api.js";
+import { BotMetaSchema, ProjectSchema, SessionMetaSchema, TargetTypeSchema, TeamMetaSchema } from "./api.js";
 import { RuntimeEventSchema } from "./events.js";
 import { SessionSummarySchema } from "./resources.js";
 
@@ -45,6 +45,7 @@ export const RpcMethodSchema = z.enum([
   "interrupt",
   "resolve_approval",
   "events.subscribe",
+  "session.create",
 ]);
 export type RpcMethod = z.infer<typeof RpcMethodSchema>;
 
@@ -58,8 +59,25 @@ export const BootstrapResultSchema = z.object({
   }),
   projects: z.array(ProjectSchema),
   sessions: z.array(SessionSummarySchema),
+  /** 目标对象清单（手机端「新建会话」选择 Bot/小队用）；旧电脑端缺省时为空数组兼容。 */
+  bots: z.array(BotMetaSchema).optional(),
+  teams: z.array(TeamMetaSchema).optional(),
 });
 export type BootstrapResult = z.infer<typeof BootstrapResultSchema>;
+
+/** 手机端新建会话（session.create）：对象必须已存在于电脑端；name 缺省取对象名。 */
+export const SessionCreateParamsSchema = z.object({
+  projectId: z.string().min(1),
+  targetType: TargetTypeSchema,
+  targetId: z.string().min(1),
+  name: z.string().max(100).optional(),
+});
+export type SessionCreateParams = z.infer<typeof SessionCreateParamsSchema>;
+
+export const SessionCreateResultSchema = z.object({
+  session: SessionMetaSchema,
+});
+export type SessionCreateResult = z.infer<typeof SessionCreateResultSchema>;
 
 export const HistoryParamsSchema = z.object({
   sessionId: z.string().min(1),

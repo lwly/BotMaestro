@@ -16,6 +16,7 @@ import {
   setNotificationPref,
   getRelayOverride,
   setRelayOverride,
+  clearRelayOverride,
 } from "../src/lib/settings";
 
 /** 设置页（F-MB-10）：通知开关、云端地址、退出登录。 */
@@ -25,6 +26,7 @@ export default function SettingsPage(): JSX.Element {
   const [notifications, setNotifications] = useState(true);
   const [relayUrl, setRelayUrl] = useState("");
   const [saved, setSaved] = useState<string | null>(null);
+  const [errorSaved, setErrorSaved] = useState<string | null>(null);
 
   useEffect(() => {
     void getNotificationPref().then(setNotifications);
@@ -67,18 +69,45 @@ export default function SettingsPage(): JSX.Element {
           placeholder="ws://127.0.0.1:8790/ws"
           placeholderTextColor={theme.textDim}
           autoCapitalize="none"
-          onChangeText={setRelayUrl}
+          autoCorrect={false}
+          onChangeText={(t) => {
+            setRelayUrl(t);
+            setSaved(null);
+          }}
         />
         <TouchableOpacity
           style={[styles.saveBtn, { backgroundColor: theme.primary }]}
           onPress={() => {
-            void setRelayOverride(relayUrl.trim());
-            setSaved("已保存（重新配对后生效）");
+            const url = relayUrl.trim();
+            if (url !== "" && !/^(ws|wss|http|https):\/\/.+/.test(url)) {
+              setSaved(null);
+              setErrorSaved("地址需以 ws://、wss://、http:// 或 https:// 开头");
+              return;
+            }
+            void setRelayOverride(url);
+            setSaved(
+              url === ""
+                ? "已恢复默认云端地址（重新配对后生效）"
+                : "已保存（重新配对后生效）",
+            );
+            setErrorSaved(null);
           }}
         >
           <Text style={{ color: theme.primaryText, fontWeight: "600" }}>保存云端地址</Text>
         </TouchableOpacity>
+        <TouchableOpacity
+          style={[styles.resetBtn, { borderColor: theme.border }]}
+          onPress={() => {
+            void clearRelayOverride();
+            setRelayUrl("");
+            setErrorSaved(null);
+            setSaved("已恢复默认云端地址（重新配对后生效）");
+          }}
+        >
+          <Text style={{ color: theme.textDim, fontSize: 13 }}>恢复默认（ws://127.0.0.1:8790/ws）</Text>
+        </TouchableOpacity>
         {saved && <Text style={{ color: theme.ok, fontSize: 13, marginTop: 8 }}>{saved}</Text>}
+        {errorSaved && <Text style={{ color: theme.danger, fontSize: 13, marginTop: 8 }}>{errorSaved}</Text>}
       </View>
 
       <View style={{ padding: 16 }}>
@@ -111,6 +140,13 @@ const styles = StyleSheet.create({
     marginTop: 12,
     paddingVertical: 12,
     borderRadius: 12,
+    alignItems: "center",
+  },
+  resetBtn: {
+    marginTop: 10,
+    paddingVertical: 10,
+    borderRadius: 12,
+    borderWidth: 1,
     alignItems: "center",
   },
 });

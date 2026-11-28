@@ -89,6 +89,32 @@ export class SettingsService {
     return this.approvalRules.getRules();
   }
 
+  /**
+   * 云端中转 WSS 地址（远程指挥）：settings.json 覆盖优先，
+   * 否则回落 env/默认（config.relayUrl）。
+   */
+  async getRelayUrl(): Promise<string> {
+    const stored = UserSettingsSchema.parse(
+      await readJsonFile(dataPath(this.config.dataDir, "settings.json"), {}),
+    );
+    return stored.relayUrl ?? this.config.relayUrl;
+  }
+
+  /** 保存云端地址覆盖；传 null 清除覆盖（回落 env/默认）。 */
+  async setRelayUrl(url: string | null): Promise<string> {
+    const current = UserSettingsSchema.parse(
+      await readJsonFile(dataPath(this.config.dataDir, "settings.json"), {}),
+    );
+    const next = UserSettingsSchema.parse({ ...current });
+    if (url == null || url.trim() === "") {
+      delete next.relayUrl;
+    } else {
+      next.relayUrl = url.trim();
+    }
+    await writeJsonAtomic(dataPath(this.config.dataDir, "settings.json"), next);
+    return next.relayUrl ?? this.config.relayUrl;
+  }
+
   secretsStatus(): EngineSecretsStatus {
     return {
       cursor: Boolean(this.memoryKeys.cursor || process.env[CURSOR_ENV]),

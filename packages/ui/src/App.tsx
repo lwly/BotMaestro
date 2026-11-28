@@ -15,7 +15,6 @@ import { ApprovalCard } from "./components/ApprovalCard.js";
 import { BotModal } from "./components/BotModal.js";
 import { ConfirmDialog } from "./components/ConfirmDialog.js";
 import { DetailPanel } from "./components/DetailPanel.js";
-import { ManagePanel } from "./components/ManagePanel.js";
 import { Markdown } from "./components/Markdown.js";
 import { MessageMeta } from "./components/MessageMeta.js";
 import { ProjectModal } from "./components/ProjectModal.js";
@@ -49,7 +48,6 @@ export function App() {
     null,
   );
   const [sessionCreateModal, setSessionCreateModal] = useState(false);
-  const [managePanel, setManagePanel] = useState(false);
   const [botModal, setBotModal] = useState<
     { mode: "create" } | { mode: "edit"; bot: BotMeta } | null
   >(null);
@@ -181,7 +179,7 @@ export function App() {
       // 向上拖增高、向下拖减低
       const next = Math.min(
         420,
-        Math.max(44, drag.startH - (e.clientY - drag.startY)),
+        Math.max(72, drag.startH - (e.clientY - drag.startY)),
       );
       setComposerHeight(next);
     };
@@ -199,6 +197,7 @@ export function App() {
   }, [composerResizing]);
 
   // composer 高度：手动拖拽优先，否则随内容自适应多行内容（仅视觉行为）
+  // 默认至少 3 行高，避免空内容时输入框过扁
   useEffect(() => {
     const el = composerRef.current;
     if (!el) return;
@@ -207,7 +206,7 @@ export function App() {
       return;
     }
     el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
+    el.style.height = `${Math.min(Math.max(el.scrollHeight, 72), 200)}px`;
   }, [chat.draft, composerHeight]);
 
   // 切换项目时自动展开对应树形节点（纯 UI）
@@ -569,13 +568,6 @@ export function App() {
             <footer className="sidebar-footer">
               <button
                 type="button"
-                onClick={() => setManagePanel(true)}
-                disabled={!harnessConnected}
-              >
-                🛠 管理
-              </button>
-              <button
-                type="button"
                 className="secondary"
                 onClick={() => setSettingsModal(true)}
                 disabled={!harnessConnected}
@@ -587,28 +579,67 @@ export function App() {
         )}
 
         {sidebarCollapsed && (
-          <div className="sidebar-rail">
-            <button
-              type="button"
-              className="icon-btn rail-btn"
-              title="管理"
-              aria-label="管理"
-              disabled={!harnessConnected}
-              onClick={() => setManagePanel(true)}
+          <>
+            {/* 收起态：App 图标（含连接状态点） */}
+            <div
+              className="rail-app-icon"
+              title={`BotMaestro${harnessConnected ? "（已连接）" : "（未连接）"}`}
             >
-              🛠
-            </button>
-            <button
-              type="button"
-              className="icon-btn rail-btn"
-              title="设置"
-              aria-label="设置"
-              disabled={!harnessConnected}
-              onClick={() => setSettingsModal(true)}
-            >
-              ⚙
-            </button>
-          </div>
+              B
+              <span
+                className={`rail-status-dot${harnessConnected ? " on" : ""}`}
+                aria-hidden="true"
+              />
+            </div>
+
+            {/* 收起态：项目列表（点击选中并展开侧栏） */}
+            <ul className="rail-projects" aria-label="项目列表">
+              {ws.projects.map((p) => {
+                const count = (ws.sessionsByProject[p.id] ?? []).filter(
+                  (s) => !s.session.archived,
+                ).length;
+                return (
+                  <li key={p.id}>
+                    <button
+                      type="button"
+                      className={`rail-project-btn${
+                        p.id === ws.activeProjectId ? " active" : ""
+                      }`}
+                      title={`${p.name}（${count} 个会话）`}
+                      aria-label={p.name}
+                      onClick={() => {
+                        if (p.id !== ws.activeProjectId) {
+                          void ws.selectProject(p.id);
+                        }
+                        setSidebarCollapsed(false);
+                      }}
+                    >
+                      {p.name.slice(0, 1)}
+                      {count > 0 && <em className="rail-count">{count}</em>}
+                    </button>
+                  </li>
+                );
+              })}
+              {ws.projects.length === 0 && (
+                <li className="rail-empty" title="暂无项目">
+                  …
+                </li>
+              )}
+            </ul>
+
+            <div className="sidebar-rail">
+              <button
+                type="button"
+                className="icon-btn rail-btn"
+                title="设置"
+                aria-label="设置"
+                disabled={!harnessConnected}
+                onClick={() => setSettingsModal(true)}
+              >
+                ⚙
+              </button>
+            </div>
+          </>
         )}
       </aside>
 
@@ -1046,16 +1077,6 @@ export function App() {
                   <span aria-hidden="true">💬</span>
                   <span>新会话</span>
                 </button>
-                <button
-                  type="button"
-                  className="tool-btn"
-                  title="管理 Bot 与小队"
-                  disabled={!harnessConnected}
-                  onClick={() => setManagePanel(true)}
-                >
-                  <span aria-hidden="true">🛠</span>
-                  <span>管理</span>
-                </button>
               </div>
               <div className="tool-spacer" />
               {(chat.busy || chat.activeTurnId) && (
@@ -1176,30 +1197,20 @@ export function App() {
         }
       />
 
-      <ConfirmDialog
-        open={confirmDelete !== null}
-        title={confirmDeleteTitle(confirmDelete)}
-        message={confirmDeleteMessage(confirmDelete)}
-        confirmLabel="删除"
-        busy={deleting}
-        onClose={() => setConfirmDelete(null)}
-        onConfirm={() => {
-          if (!confirmDelete) return;
-          setDeleting(true);
-          const done = () => {
-            setDeleting(false);
-            setConfirmDelete(null);
-          };
-          const run =
-            confirmDelete.kind === "bot"
-              ? ws.deleteBot(confirmDelete.bot.id)
-              : confirmDelete.kind === "team"
-                ? ws.deleteTeam(confirmDelete.team.id)
-                : confirmDelete.kind === "project"
-                  ? ws.deleteProject(confirmDelete.project.id)
-                  : ws.deleteSession(confirmDelete.session.id);
-          void run.then(done).catch(() => setDeleting(false));
-        }}
+      {/* 弹窗按 DOM 顺序堆叠：设置在最底层，Bot/小队等子弹窗盖在其上，删除确认最顶层 */}
+      <SettingsModal
+        open={settingsModal}
+        onClose={() => setSettingsModal(false)}
+        bots={ws.allBots}
+        teams={ws.allTeams}
+        engines={ws.engines}
+        onRefreshEngines={() => void ws.refreshEngines()}
+        onCreateBot={() => setBotModal({ mode: "create" })}
+        onEditBot={(bot) => setBotModal({ mode: "edit", bot })}
+        onDeleteBot={(bot) => requestDeleteBot(bot)}
+        onCreateTeam={() => setTeamModal({ mode: "create" })}
+        onEditTeam={(team) => setTeamModal({ mode: "edit", team })}
+        onDeleteTeam={(team) => requestDeleteTeam(team)}
       />
 
       <ProjectModal
@@ -1223,21 +1234,6 @@ export function App() {
         onCreate={async (input) => {
           await ws.createSession(input);
         }}
-      />
-
-      <ManagePanel
-        open={managePanel}
-        bots={ws.allBots}
-        teams={ws.allTeams}
-        engines={ws.engines}
-        onRefreshEngines={() => void ws.refreshEngines()}
-        onClose={() => setManagePanel(false)}
-        onCreateBot={() => setBotModal({ mode: "create" })}
-        onEditBot={(bot) => setBotModal({ mode: "edit", bot })}
-        onDeleteBot={(bot) => requestDeleteBot(bot)}
-        onCreateTeam={() => setTeamModal({ mode: "create" })}
-        onEditTeam={(team) => setTeamModal({ mode: "edit", team })}
-        onDeleteTeam={(team) => requestDeleteTeam(team)}
       />
 
       <BotModal
@@ -1268,9 +1264,30 @@ export function App() {
         }}
       />
 
-      <SettingsModal
-        open={settingsModal}
-        onClose={() => setSettingsModal(false)}
+      <ConfirmDialog
+        open={confirmDelete !== null}
+        title={confirmDeleteTitle(confirmDelete)}
+        message={confirmDeleteMessage(confirmDelete)}
+        confirmLabel="删除"
+        busy={deleting}
+        onClose={() => setConfirmDelete(null)}
+        onConfirm={() => {
+          if (!confirmDelete) return;
+          setDeleting(true);
+          const done = () => {
+            setDeleting(false);
+            setConfirmDelete(null);
+          };
+          const run =
+            confirmDelete.kind === "bot"
+              ? ws.deleteBot(confirmDelete.bot.id)
+              : confirmDelete.kind === "team"
+                ? ws.deleteTeam(confirmDelete.team.id)
+                : confirmDelete.kind === "project"
+                  ? ws.deleteProject(confirmDelete.project.id)
+                  : ws.deleteSession(confirmDelete.session.id);
+          void run.then(done).catch(() => setDeleting(false));
+        }}
       />
     </div>
   );

@@ -15,4 +15,26 @@ config.resolver.nodeModulesPaths = [
   path.resolve(workspaceRoot, "node_modules"),
 ];
 
+// 3) 支持 TS NodeNext 风格的 ".js" 后缀导入：./store.js -> ./store.ts
+const defaultResolveRequest = config.resolver.resolveRequest;
+config.resolver.resolveRequest = (context, moduleName, platform) => {
+  if (
+    moduleName.startsWith(".") &&
+    moduleName.endsWith(".js")
+  ) {
+    const tsName = moduleName.slice(0, -3);
+    for (const ext of [".ts", ".tsx"]) {
+      try {
+        return context.resolveRequest(context, tsName + ext, platform);
+      } catch (_) {
+        // 继续尝试下一个扩展名
+      }
+    }
+  }
+  if (defaultResolveRequest) {
+    return defaultResolveRequest(context, moduleName, platform);
+  }
+  return context.resolveRequest(context, moduleName, platform);
+};
+
 module.exports = config;

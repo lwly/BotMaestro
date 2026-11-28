@@ -60,8 +60,8 @@ export function SessionCreateModal({ open, bots, teams, onClose, onCreate }: Pro
 
   const emptyHint =
     tab === "bot"
-      ? "暂无 Bot，可先在「管理」中新建 Bot。"
-      : "暂无小队，可先在「管理」中新建小队。";
+      ? "暂无 Bot，可先在「设置 → Bot 管理」中新建。"
+      : "暂无小队，可先在「设置 → 小队管理」中新建。";
 
   return (
     <div className="modal" role="dialog" aria-modal="true">

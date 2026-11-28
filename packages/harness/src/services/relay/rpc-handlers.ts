@@ -3,10 +3,12 @@ import {
   HistoryParamsSchema,
   ResolveApprovalParamsSchema,
   SendMessageParamsSchema,
+  SessionCreateParamsSchema,
   type HistoryLine,
   type HistoryResult,
   type RpcMethod,
   type RuntimeEvent,
+  type SessionMeta,
   type SessionSummary,
 } from "@botmaestro/protocol";
 import { HARNESS_VERSION } from "../../config.js";
@@ -44,10 +46,12 @@ export class RpcHandlers {
         return this.resolveApproval(params);
       case "events.subscribe":
         return this.eventsSubscribe(params);
+      case "session.create":
+        return this.sessionCreate(params);
     }
   }
 
-  /** 设备信息 + 全部项目与会话列表（含 target 内联与 preview）。 */
+  /** 设备信息 + 全部项目与会话列表（含 target 内联与 preview）+ Bot/小队清单（新建会话选目标用）。 */
   private async bootstrap(): Promise<unknown> {
     const projects = this.ctx.projects.list();
     const sessions: SessionSummary[] = [];
@@ -62,7 +66,20 @@ export class RpcHandlers {
       },
       projects,
       sessions,
+      bots: this.ctx.registry.listBots(),
+      teams: this.ctx.registry.listTeams(),
     };
+  }
+
+  /** 手机端新建会话：复用电脑端 SessionService.create（projectId/target 校验、id 生成一致）。 */
+  private async sessionCreate(params: unknown): Promise<{ session: SessionMeta }> {
+    const input = SessionCreateParamsSchema.parse(params);
+    const session = await this.ctx.sessions.create(input.projectId, {
+      targetType: input.targetType,
+      targetId: input.targetId,
+      ...(input.name ? { name: input.name } : {}),
+    });
+    return { session };
   }
 
   /**

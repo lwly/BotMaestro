@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import type { BotMeta, ProbeResult, TeamMeta } from "@botmaestro/protocol";
 import type { SessionStatus, SyncStatus } from "../api.js";
 import {
   SYNC_COMING_SOON,
@@ -12,8 +13,14 @@ import {
   patchSyncPolicy,
   registerAccount,
   runSync,
+  saveRelayUrl,
 } from "../api.js";
 import type { PairingCodeInfo, RelayStatusInfo } from "../api.js";
+import {
+  BotManageSection,
+  EngineStatusSection,
+  TeamManageSection,
+} from "./ManagePanel.js";
 import { useDialogEscape } from "../hooks/useDialogEscape.js";
 import { QrCode } from "./QrCode.js";
 import {
@@ -25,7 +32,34 @@ import {
 type Props = {
   open: boolean;
   onClose: () => void;
+  bots: BotMeta[];
+  teams: TeamMeta[];
+  engines: ProbeResult[];
+  onRefreshEngines: () => void;
+  onCreateBot: () => void;
+  onEditBot: (bot: BotMeta) => void;
+  onDeleteBot: (bot: BotMeta) => void;
+  onCreateTeam: () => void;
+  onEditTeam: (team: TeamMeta) => void;
+  onDeleteTeam: (team: TeamMeta) => void;
 };
+
+type SettingsTab =
+  | "account"
+  | "sync"
+  | "relay"
+  | "bots"
+  | "teams"
+  | "engines";
+
+const SETTINGS_TABS: Array<{ key: SettingsTab; label: string }> = [
+  { key: "account", label: "账号" },
+  { key: "sync", label: "同步" },
+  { key: "relay", label: "远程指挥" },
+  { key: "bots", label: "Bot 管理" },
+  { key: "teams", label: "小队管理" },
+  { key: "engines", label: "引擎密钥" },
+];
 
 const SYNC_PHASE_LABEL: Record<string, string> = {
   idle: "空闲",
@@ -45,7 +79,21 @@ function formatSyncTime(iso: string): string {
   }
 }
 
-export function SettingsModal({ open, onClose }: Props) {
+export function SettingsModal({
+  open,
+  onClose,
+  bots,
+  teams,
+  engines,
+  onRefreshEngines,
+  onCreateBot,
+  onEditBot,
+  onDeleteBot,
+  onCreateTeam,
+  onEditTeam,
+  onDeleteTeam,
+}: Props) {
+  const [activeTab, setActiveTab] = useState<SettingsTab>("account");
   const [cursorKey, setCursorKey] = useState("");
   const [deepseekKey, setDeepseekKey] = useState("");
   const [cursorDirty, setCursorDirty] = useState(false);
@@ -67,6 +115,11 @@ export function SettingsModal({ open, onClose }: Props) {
   const [syncError, setSyncError] = useState<string | null>(null);
   const [syncMessage, setSyncMessage] = useState<string | null>(null);
   const [relay, setRelay] = useState<RelayStatusInfo | null>(null);
+  const [relayUrlInput, setRelayUrlInput] = useState("");
+  const [relayUrlDirty, setRelayUrlDirty] = useState(false);
+  const [relayUrlBusy, setRelayUrlBusy] = useState(false);
+  const [relayUrlError, setRelayUrlError] = useState<string | null>(null);
+  const [relayUrlMessage, setRelayUrlMessage] = useState<string | null>(null);
   const [pairing, setPairing] = useState<PairingCodeInfo | null>(null);
   const [pairingError, setPairingError] = useState<string | null>(null);
   const [pairingBusy, setPairingBusy] = useState(false);
@@ -74,6 +127,7 @@ export function SettingsModal({ open, onClose }: Props) {
 
   useEffect(() => {
     if (!open) return;
+    setActiveTab("account");
     setCursorKey("");
     setDeepseekKey("");
     setCursorDirty(false);
@@ -92,6 +146,10 @@ export function SettingsModal({ open, onClose }: Props) {
     setPairing(null);
     setPairingError(null);
     setPairingBusy(false);
+    setRelayUrlError(null);
+    setRelayUrlMessage(null);
+    setRelayUrlBusy(false);
+    setRelayUrlDirty(false);
     void loadEngineSecretsStatus()
       .then(({ engineSecrets, desktopKeychain }) => {
         setConfigured(Boolean(engineSecrets.cursor));
@@ -111,7 +169,11 @@ export function SettingsModal({ open, onClose }: Props) {
         setSync(null);
       });
     void fetchRelayStatus()
-      .then(setRelay)
+      .then((info) => {
+        setRelay(info);
+        setRelayUrlInput(info.url);
+        setRelayUrlDirty(false);
+      })
       .catch(() => setRelay(null));
   }, [open]);
 
@@ -246,6 +308,43 @@ export function SettingsModal({ open, onClose }: Props) {
           </button>
         </header>
 
+        <div className="settings-body">
+          <nav className="settings-side" role="tablist" aria-label="设置分类">
+            {SETTINGS_TABS.map((tab) => (
+              <button
+                key={tab.key}
+                type="button"
+                role="tab"
+                aria-selected={activeTab === tab.key}
+                className={`settings-side-item${
+                  activeTab === tab.key ? " active" : ""
+                }`}
+                onClick={() => setActiveTab(tab.key)}
+              >
+                <span className="settings-side-label">{tab.label}</span>
+                {tab.key === "sync" && SYNC_COMING_SOON && (
+                  <span className="coming-soon-badge">即将推出</span>
+                )}
+                {tab.key === "relay" && relay && (
+                  <span
+                    className={`status ${
+                      relay.connected ? "ok" : relay.enabled ? "bad" : ""
+                    }`}
+                  >
+                    {relay.enabled
+                      ? relay.connected
+                        ? "已连接"
+                        : "未连接"
+                      : "未启用"}
+                  </span>
+                )}
+              </button>
+            ))}
+          </nav>
+
+          <div className="settings-content">
+
+        {activeTab === "account" && (
         <section className="settings-section" aria-labelledby="settings-account">
           <div className="settings-section-head">
             <h3 id="settings-account">账号</h3>
@@ -316,13 +415,12 @@ export function SettingsModal({ open, onClose }: Props) {
             </div>
           )}
         </section>
+        )}
 
+        {activeTab === "sync" && (
         <section className="settings-section" aria-labelledby="settings-sync">
           <div className="settings-section-head">
             <h3 id="settings-sync">同步</h3>
-            {SYNC_COMING_SOON && (
-              <span className="coming-soon-badge">即将推出</span>
-            )}
           </div>
           <p className="form-hint sync-meta">
             <span
@@ -454,7 +552,9 @@ export function SettingsModal({ open, onClose }: Props) {
             </div>
           </div>
         </section>
+        )}
 
+        {activeTab === "relay" && (
         <section className="settings-section" aria-labelledby="settings-relay">
           <div className="settings-section-head">
             <h3 id="settings-relay">远程指挥</h3>
@@ -477,12 +577,57 @@ export function SettingsModal({ open, onClose }: Props) {
             启用方式：以环境变量 <code>BOTMAESTRO_RELAY_ENABLED=true</code>{" "}
             启动 Harness，并运行云端中转（pnpm dev:relay）。
           </p>
-          {relay?.enabled && (
-            <p className="form-hint">云端地址：{relay.url}</p>
-          )}
-          {pairingError && <p className="form-error">{pairingError}</p>}
           <div className="form-grid">
+            {relay?.enabled && (
+              <label className="field">
+                <span className="field-label">云端地址</span>
+                <input
+                  type="text"
+                  value={relayUrlInput}
+                  placeholder="ws://127.0.0.1:8790/ws"
+                  spellCheck={false}
+                  autoComplete="off"
+                  onChange={(e) => {
+                    setRelayUrlInput(e.target.value);
+                    setRelayUrlDirty(true);
+                    setRelayUrlMessage(null);
+                  }}
+                />
+              </label>
+            )}
             <div className="modal-actions">
+              {relay?.enabled && (
+                <button
+                  type="button"
+                  disabled={relayUrlBusy}
+                  onClick={() => {
+                    if (relayUrlBusy) return;
+                    const url = relayUrlInput.trim();
+                    if (!/^wss?:\/\/.+/.test(url)) {
+                      setRelayUrlError("云端地址必须是 ws:// 或 wss:// 开头");
+                      return;
+                    }
+                    setRelayUrlBusy(true);
+                    setRelayUrlError(null);
+                    setRelayUrlMessage(null);
+                    void saveRelayUrl(url)
+                      .then((info) => {
+                        setRelay(info);
+                        setRelayUrlInput(info.url);
+                        setRelayUrlDirty(false);
+                        setRelayUrlMessage("已保存，正在按新地址重连云端…");
+                      })
+                      .catch((err: unknown) => {
+                        setRelayUrlError(
+                          err instanceof Error ? err.message : "保存云端地址失败",
+                        );
+                      })
+                      .finally(() => setRelayUrlBusy(false));
+                  }}
+                >
+                  {relayUrlBusy ? "保存中…" : "保存并重连"}
+                </button>
+              )}
               <button
                 type="button"
                 disabled={!relay?.enabled || pairingBusy}
@@ -507,6 +652,11 @@ export function SettingsModal({ open, onClose }: Props) {
                     : "生成手机配对码"}
               </button>
             </div>
+            {relayUrlMessage && (
+              <p className="form-hint">{relayUrlMessage}</p>
+            )}
+            {relayUrlError && <p className="form-error">{relayUrlError}</p>}
+            {pairingError && <p className="form-error">{pairingError}</p>}
             {pairing && (
               <div className="pairing-box">
                 <QrCode
@@ -532,7 +682,29 @@ export function SettingsModal({ open, onClose }: Props) {
             )}
           </div>
         </section>
+        )}
 
+        {activeTab === "bots" && (
+          <BotManageSection
+            bots={bots}
+            engines={engines}
+            onCreateBot={onCreateBot}
+            onEditBot={onEditBot}
+            onDeleteBot={onDeleteBot}
+          />
+        )}
+
+        {activeTab === "teams" && (
+          <TeamManageSection
+            bots={bots}
+            teams={teams}
+            onCreateTeam={onCreateTeam}
+            onEditTeam={onEditTeam}
+            onDeleteTeam={onDeleteTeam}
+          />
+        )}
+
+        {activeTab === "engines" && (
         <section className="settings-section" aria-labelledby="settings-engines">
           <div className="settings-section-head">
             <h3 id="settings-engines">引擎密钥</h3>
@@ -633,6 +805,15 @@ export function SettingsModal({ open, onClose }: Props) {
             </div>
           </form>
         </section>
+        )}
+        {activeTab === "engines" && (
+          <EngineStatusSection
+            engines={engines}
+            onRefreshEngines={onRefreshEngines}
+          />
+        )}
+          </div>
+        </div>
       </div>
     </div>
   );

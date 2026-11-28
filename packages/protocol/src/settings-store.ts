@@ -15,6 +15,11 @@ export const UserSettingsSchema = z.object({
   maxGlobalActiveTurns: z.number().int().positive().optional(),
   approvalTimeoutMs: z.number().int().positive().optional(),
   logLevel: z.enum(["debug", "info", "warn", "error"]).optional(),
+  /** 云端中转 WSS 地址覆盖（远程指挥）；未设置时用 env/默认 ws://127.0.0.1:8790/ws。 */
+  relayUrl: z
+    .string()
+    .regex(/^wss?:\/\/.+/)
+    .optional(),
 });
 export type UserSettings = z.infer<typeof UserSettingsSchema>;
 

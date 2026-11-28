@@ -33,6 +33,19 @@ async function handleRequest(
   const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`);
   const route = `${req.method ?? "GET"} ${url.pathname}`;
 
+  // CORS：手机 Web 端（如 localhost:8081）跨端口调用 REST；WebSocket 不受同源策略限制
+  if (req.headers.origin) {
+    res.setHeader("access-control-allow-origin", req.headers.origin);
+    res.setHeader("vary", "Origin");
+    res.setHeader("access-control-allow-methods", "GET, POST, OPTIONS");
+    res.setHeader("access-control-allow-headers", "content-type");
+  }
+  if (req.method === "OPTIONS") {
+    res.writeHead(204);
+    res.end();
+    return;
+  }
+
   if (route === "GET /health") {
     const stats = store.stats();
     respondJson(res, 200, {

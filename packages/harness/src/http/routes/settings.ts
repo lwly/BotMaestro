@@ -26,12 +26,34 @@ export function createSettingsRoutes(ctx: AppContext): Hono {
 
   // ── 远程指挥（relay） ─────────────────────────────────────────────
 
-  app.get("/relay/status", (c) => {
+  app.get("/relay/status", async (c) => {
     return c.json({
       enabled: ctx.config.relayEnabled,
       connected: ctx.relay?.status === "online",
       status: ctx.relay?.status ?? "disabled",
-      url: ctx.config.relayUrl,
+      url: await ctx.settings.getRelayUrl(),
+      deviceId: ctx.relay?.deviceId ?? null,
+    });
+  });
+
+  /** 设置页修改云端地址：持久化覆盖 + 立即按新地址重连。 */
+  app.put("/relay/url", async (c) => {
+    const body = (await c.req.json().catch(() => null)) as {
+      url?: unknown;
+    } | null;
+    const url = typeof body?.url === "string" ? body.url.trim() : "";
+    if (!/^wss?:\/\/.+/.test(url)) {
+      throw new AppError("VALIDATION", "云端地址必须是 ws:// 或 wss:// 开头", 400);
+    }
+    const effective = await ctx.settings.setRelayUrl(url);
+    if (ctx.relay) {
+      await ctx.relay.applyUrl(effective);
+    }
+    return c.json({
+      enabled: ctx.config.relayEnabled,
+      connected: ctx.relay?.status === "online",
+      status: ctx.relay?.status ?? "disabled",
+      url: effective,
       deviceId: ctx.relay?.deviceId ?? null,
     });
   });
