@@ -7,3 +7,4 @@ export * from "./assignments.js";
 export * from "./settings-store.js";
 export * from "./resources.js";
 export * from "./account-sync.js";
+export * from "./relay.js";

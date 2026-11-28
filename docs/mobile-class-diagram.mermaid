@@ -1,0 +1,122 @@
+classDiagram
+    %% ===== protocol（三端共享） =====
+    class RelayEnvelope {
+        <<discriminated union·kind>>
+        +v: 1
+    }
+    class DesktopHelloFrame {
+        +deviceId: string
+        +deviceToken: string
+    }
+    class MobileHelloFrame {
+        +token: string
+    }
+    class RpcFrame {
+        +id: string
+        +method: RpcMethod
+        +params: unknown
+    }
+    class RpcResultFrame {
+        +id: string
+        +ok: boolean
+        +result? ErrorShape
+    }
+    class RuntimeForwardFrame {
+        +sessionId: string
+        +sseId: string
+        +event: RuntimeEvent
+    }
+    class PresenceFrame {
+        +deviceId: string
+        +online: boolean
+        +deviceName: string
+    }
+    class QrPayload {
+        +relayUrl: string
+        +deviceId: string
+        +code: string
+    }
+
+    %% ===== relay-server（云端，无 transcript 持久化） =====
+    class RelayStore {
+        -devices: Map~deviceId, DeviceRecord~
+        -mobiles: Map~mobileId, MobileRecord~
+        -bindings: Map~mobileId, Set~deviceId~~
+        -pairingCodes: Map~code, PairingRecord~
+        -desktopSockets: Map~deviceId, WebSocket~
+        -mobileSockets: Map~mobileId, WebSocket~
+        +registerDevice() DeviceCredentials
+        +createPairingCode(deviceId) PairingRecord
+        +claimCode(code, deviceName) MobileCredentials
+        +routeToDesktop(deviceId, frame) void
+        +routeToMobile(mobileId, frame) void
+        +setOnline(deviceId, online) void
+    }
+    class PairingRecord {
+        +code: string(6位)
+        +deviceId: string
+        +expiresAt: Date(5min)
+        +used: boolean
+    }
+    class DeviceRecord {
+        +deviceId: string
+        +deviceName: string
+        +online: boolean
+        +lastSeenAt: Date
+    }
+
+    %% ===== harness Relay Client（电脑端） =====
+    class RelayClient {
+        -ws: WebSocket?
+        -backoffMs: number(1s→30s)
+        +start() void
+        +stop() void
+        -onRpc(frame) void
+        -forwardEvent(ev, sseId) void
+    }
+    class RpcHandlers {
+        -ctx: AppContext
+        +bootstrap() BootstrapResult
+        +history(sessionId, before?, limit) HistoryResult
+        +sendMessage(sessionId, text) SendResult
+        +interrupt(turnId) void
+        +resolveApproval(approvalId, decision) void
+        +eventsSubscribe(sinceMap) void
+    }
+    class RelayCredentials {
+        +deviceId: string
+        +deviceToken: string
+        +relayUrl: string
+    }
+
+    %% ===== 手机端 =====
+    class MobileRelayClient {
+        -ws: WebSocket?
+        -pendingRpc: Map~id, resolver~
+        -sinceMap: Map~sessionId, sseId~
+        +connect(token) void
+        +rpc(method, params) Promise
+        -resubscribeAll(sinceMap) void
+    }
+    class MobileStore {
+        +connection: "online"|"reconnecting"|"offline"
+        +device: DeviceInfo?
+        +sessions: SessionSummary[]
+        +messages: Map~sessionId, ChatItem[]~
+        +streaming: Map~turnId, string~
+        +unread: Map~sessionId, number~
+        +applyRuntime(sessionId, sseId, ev) void
+    }
+
+    RelayEnvelope <|-- DesktopHelloFrame
+    RelayEnvelope <|-- MobileHelloFrame
+    RelayEnvelope <|-- RpcFrame
+    RelayEnvelope <|-- RpcResultFrame
+    RelayEnvelope <|-- RuntimeForwardFrame
+    RelayEnvelope <|-- PresenceFrame
+    RelayClient --> RpcHandlers : 分发 RPC
+    RelayClient --> RelayCredentials : 读取本机凭据
+    RelayStore o-- PairingRecord
+    RelayStore o-- DeviceRecord
+    MobileRelayClient --> MobileStore : runtime 事件写入
+    RpcHandlers --> AppContext : 调既有 services

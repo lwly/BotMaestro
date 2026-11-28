@@ -8,6 +8,8 @@ type Subscriber = (ev: RuntimeOutbound) => void;
 export class EventHub {
   private readonly subs = new Map<string, Set<Subscriber>>();
   private readonly seq = new Map<string, number>();
+  /** 全局 tap：不区分 thread，发布时全部回调（Relay 事件转发用）。 */
+  private readonly taps = new Set<Subscriber>();
 
   constructor(private readonly transcripts: TranscriptStore) {}
 
@@ -36,8 +38,15 @@ export class EventHub {
     return () => set!.delete(fn);
   }
 
+  /** 全局订阅所有 thread 的发布事件（含 sseId）；返回取消函数。 */
+  tap(fn: Subscriber): () => void {
+    this.taps.add(fn);
+    return () => this.taps.delete(fn);
+  }
+
   closeAll(): void {
     this.subs.clear();
+    this.taps.clear();
   }
 
   async publish(threadId: string, event: RuntimeEvent): Promise<RuntimeOutbound> {
@@ -52,6 +61,7 @@ export class EventHub {
     if (set) {
       for (const fn of set) fn(outbound);
     }
+    for (const fn of this.taps) fn(outbound);
     return outbound;
   }
 }

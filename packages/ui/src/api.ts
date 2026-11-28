@@ -467,3 +467,32 @@ const ENGINE_LABEL: Record<string, string> = {
 export function engineLabel(engine: string): string {
   return ENGINE_LABEL[engine] ?? engine;
 }
+
+// ── 远程指挥（relay / 手机配对） ─────────────────────────────────────
+
+export type RelayStatusInfo = {
+  enabled: boolean;
+  connected: boolean;
+  status: "disabled" | "connecting" | "online" | "reconnecting";
+  url: string;
+  deviceId: string | null;
+};
+
+export async function fetchRelayStatus(): Promise<RelayStatusInfo> {
+  const res = await fetch(`${API}/relay/status`);
+  if (!res.ok) throw new Error("加载远程指挥状态失败");
+  return res.json() as Promise<RelayStatusInfo>;
+}
+
+export type PairingCodeInfo = {
+  code: string;
+  expiresAt: string;
+  qrPayload: { relayUrl: string; deviceId: string; code: string };
+};
+
+/** 生成一次性配对码（5 分钟过期）；需 Harness 已启用并连上云端。 */
+export async function createPairingCode(): Promise<PairingCodeInfo> {
+  const res = await fetch(`${API}/relay/pairing-code`, { method: "POST" });
+  if (!res.ok) throw new Error(await readError(res, "生成配对码失败"));
+  return res.json() as Promise<PairingCodeInfo>;
+}

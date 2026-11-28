@@ -1,4 +1,4 @@
-import { homedir } from "node:os";
+import { homedir, hostname } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Settings } from "@botmaestro/protocol";
@@ -15,6 +15,12 @@ export interface HarnessConfig extends Settings {
   /** 多 dataDir 共用的 mock 云端根目录。 */
   syncMockDir: string;
   syncBaseUrl?: string;
+  /** 远程指挥（手机端）开关；env BOTMAESTRO_RELAY_ENABLED=true。 */
+  relayEnabled: boolean;
+  /** 云端中转 WSS 地址；env BOTMAESTRO_RELAY_URL。 */
+  relayUrl: string;
+  /** 在手机端/云端展示的设备名；默认主机名。 */
+  relayDeviceName: string;
 }
 
 const defaultDataDir = join(homedir(), ".botmaestro");
@@ -44,6 +50,18 @@ export function loadConfig(
   const syncBaseUrl =
     process.env.BOTMAESTRO_SYNC_BASE_URL ?? overrides.syncBaseUrl;
 
+  const relayEnabled =
+    overrides.relayEnabled ??
+    process.env.BOTMAESTRO_RELAY_ENABLED === "true";
+  const relayUrl =
+    process.env.BOTMAESTRO_RELAY_URL ??
+    overrides.relayUrl ??
+    "ws://127.0.0.1:8790/ws";
+  const relayDeviceName =
+    process.env.BOTMAESTRO_RELAY_DEVICE_NAME ??
+    overrides.relayDeviceName ??
+    hostname();
+
   return {
     host,
     port,
@@ -56,6 +74,9 @@ export function loadConfig(
     syncMode,
     syncMockDir,
     syncBaseUrl,
+    relayEnabled,
+    relayUrl,
+    relayDeviceName,
     ...overrides,
   };
 }

@@ -6,6 +6,8 @@
   "scripts": {
     "build": "pnpm -r run build",
     "dev": "pnpm --filter @botmaestro/harness dev",
+    "dev:relay": "pnpm --filter @botmaestro/relay-server dev",
+    "dev:mobile": "pnpm --filter mobile web",
     "dev:ui": "pnpm --filter @botmaestro/ui dev",
     "dev:web": "pnpm exec concurrently -k -n harness,ui -c blue,green \"pnpm dev\" \"pnpm dev:ui\"",
     "desktop:dev": "pnpm --filter @botmaestro/ui build && pnpm --filter @botmaestro/harness build && pnpm --filter @botmaestro/desktop dev",

@@ -121,6 +121,13 @@ async function main(): Promise<void> {
       );
     },
   );
+
+  // 远程指挥：Harness 起来后再连云端（主动连出，不占本地端口）
+  if (ctx.relay) {
+    void ctx.relay.start().then(() => {
+      console.info(`Relay Client 已启动 → ${ctx.config.relayUrl}`);
+    });
+  }
 }
 
 void main();

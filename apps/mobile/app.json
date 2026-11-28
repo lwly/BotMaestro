@@ -1,0 +1,40 @@
+{
+  "expo": {
+    "name": "BotMaestro",
+    "slug": "botmaestro-mobile",
+    "version": "0.0.1",
+    "scheme": "botmaestro",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "splash": {
+      "resizeMode": "contain",
+      "backgroundColor": "#ffffff"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.botmaestro.mobile"
+    },
+    "android": {
+      "package": "com.botmaestro.mobile"
+    },
+    "web": {
+      "bundler": "metro",
+      "output": "single",
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "扫描电脑端配对二维码需要使用相机"
+        }
+      ],
+      "expo-secure-store"
+    ],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}

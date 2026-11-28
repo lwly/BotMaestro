@@ -17,6 +17,7 @@ import { TeamService } from "./services/team-service.js";
 import { ChatService } from "./services/chat-service.js";
 import { SettingsService } from "./services/settings-service.js";
 import { SyncClient } from "./services/sync/sync-client.js";
+import { RelayClient } from "./services/relay/relay-client.js";
 
 export class AppContext {
   readonly registry: Registry;
@@ -37,6 +38,11 @@ export class AppContext {
   readonly teams: TeamService;
   /** 本次启动执行过的 v0.5→v0.6 迁移摘要；未迁移为 null（/health.lastMigration）。 */
   readonly lastMigration: MigrationSummary | null;
+  /**
+   * 远程指挥 Relay Client；仅 relayEnabled 时实例化（create 后附加，
+   * 避免 RelayClient ↔ AppContext 构造循环依赖）。
+   */
+  relay: RelayClient | null;
 
   private constructor(
     readonly config: HarnessConfig,
@@ -75,6 +81,7 @@ export class AppContext {
     this.bots = bots;
     this.teams = teams;
     this.lastMigration = lastMigration;
+    this.relay = null;
   }
 
   static async create(
@@ -130,7 +137,7 @@ export class AppContext {
     const sessions = new SessionService(registry, config.dataDir, transcripts);
     const bots = new BotService(registry, config.dataDir, transcripts);
     const teams = new TeamService(registry, config.dataDir, transcripts);
-    return new AppContext(
+    const ctx = new AppContext(
       config,
       registry,
       transcripts,
@@ -150,9 +157,17 @@ export class AppContext {
       teams,
       lastMigration,
     );
+    // 远程指挥：仅显式开启时实例化（连接启动由 main.ts 负责）
+    if (config.relayEnabled) {
+      ctx.relay = new RelayClient(ctx);
+    }
+    return ctx;
   }
 
   async shutdown(): Promise<void> {
+    if (this.relay) {
+      await this.relay.stop();
+    }
     await this.turns.cancelAll();
     this.hub.closeAll();
     await this.transcripts.drain();

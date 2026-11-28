@@ -1,0 +1,94 @@
+sequenceDiagram
+    participant UI as 桌面设置页
+    participant H as Harness+RelayClient
+    participant R as relay-server
+    participant M as 手机 App
+
+    UI->>H: POST /relay/pairing-code
+    H->>H: 生成 6 位码 + qrPayload(deviceId,code,relayUrl)
+    H->>R: WSS pairing.created {code, expiresAt, qrPayload}
+    H-->>UI: 返回 QR + 码（5 分钟倒计时展示）
+    M->>M: 扫码解析 qrPayload（或手输码）
+    M->>R: POST /pairing/claim {code, deviceName}
+    alt 码有效且未过期
+        R->>R: 消费码，签发 mobileToken，建立绑定 mobileId↔deviceId
+        R-->>M: 200 {mobileToken, deviceId, deviceName}
+        M->>M: SecureStore 存 token，转会话列表
+        R->>H: pairing.claimed {mobileId}
+        H-->>UI: 「手机 xxx 已连接」
+        M->>R: WSS mobile.hello {token}
+        R-->>M: mobile.ready {deviceId, online:true}
+    else 码过期/已用/不存在
+        R-->>M: 410/404 中文提示，允许重试
+    end
+
+sequenceDiagram
+    participant M as 手机 App
+    participant R as relay-server
+    participant H as Harness(RelayClient)
+    participant T as TurnManager/Driver
+
+    M->>R: rpc {id, method:"send_message", params:{sessionId, text}}
+    R->>H: 路由到绑定设备的 desktop 连接
+    H->>T: chat.sendMessage(sessionId, {text})
+    alt thread 空闲
+        T-->>H: 202 {turnId}
+        H-->>R: rpc.result {ok:true, result:{turnId}}
+        loop 每个 RuntimeEvent（含 sseId）
+            T-->>H: hub 事件 turn.started / message.delta / tool.invoked / turn.completed
+            H->>R: runtime 帧 {sessionId, sseId, event}（原样透传）
+            R->>M: 转发给该设备的所有绑定手机
+            M->>M: 按 sseId 去重 → delta 追加气泡 / Markdown 渲染
+        end
+    else 生成中（409）
+        T-->>H: AppError BUSY
+        H-->>R: rpc.result {ok:false, error:{code:"BUSY"}}
+        R-->>M: 手机输入区显示「生成中…」置灰（F-MB-04）
+    end
+
+sequenceDiagram
+    participant D as Driver(电脑端CLI)
+    participant B as PermissionBroker
+    participant H as RelayClient
+    participant R as relay-server
+    participant M as 手机 App
+
+    D->>B: 请求审批（command/path/diff）
+    B->>B: 注册 pending，启动 5 分钟超时定时器
+    B-->>H: approval.required 事件（hub 广播）
+    H->>R: runtime 帧透传
+    R->>M: 转发
+    M->>M: 会话流插入审批卡片（命令原文完整可见）
+    alt 用户点「允许一次」
+        M->>R: rpc resolve_approval {approvalId, decision:"allow_once"}
+        R->>H: 路由 RPC
+        H->>B: broker.respond(approvalId, allow_once)
+        B-->>D: 唤醒等待的 Promise，CLI 继续执行
+        B-->>H: approval.resolved {decision}
+        H->>R: runtime 帧透传 → M 卡片折叠「已允许」
+    else 用户点「拒绝」或 5 分钟超时
+        B-->>D: deny，turn 中止（本机逻辑不变）
+        B-->>H: approval.resolved {deny} → 透传 → M 卡片「已拒绝/已超时拒绝」
+    end
+
+sequenceDiagram
+    participant M as 手机 App
+    participant R as relay-server
+    participant H as Harness(RelayClient)
+
+    Note over M,R: 断网 30s（App 侧 WSS 断开，电脑端连接不受影响）
+    M->>M: sinceMap 记录各会话已收到的最大 sseId
+    loop 指数退避（1s→2s→…→30s 封顶）
+        M->>R: 重连 WSS mobile.hello {token}
+        R-->>M: mobile.ready {deviceId, online}
+    end
+    M->>R: rpc events.subscribe {since: {sessionId: sseId}}
+    R->>H: 路由 RPC
+    H->>H: transcripts.readRuntimeSince(sessionId, since) 逐会话重放缺失段
+    loop 缺失事件（按原 sseId）
+        H->>R: runtime 帧透传
+        R->>M: 转发
+        M->>M: 按 sseId 去重后入 store（不丢不重）
+    end
+    H-->>M: 之后进入实时流
+    M->>M: 刷新未读角标；桌面端不在线时 ConnectionBanner 显示「电脑端离线」

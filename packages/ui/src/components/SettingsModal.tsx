@@ -2,7 +2,9 @@ import { useEffect, useState } from "react";
 import type { SessionStatus, SyncStatus } from "../api.js";
 import {
   SYNC_COMING_SOON,
+  createPairingCode,
   deleteCloudData,
+  fetchRelayStatus,
   fetchSessionStatus,
   fetchSyncStatus,
   loginAccount,
@@ -11,7 +13,9 @@ import {
   registerAccount,
   runSync,
 } from "../api.js";
+import type { PairingCodeInfo, RelayStatusInfo } from "../api.js";
 import { useDialogEscape } from "../hooks/useDialogEscape.js";
+import { QrCode } from "./QrCode.js";
 import {
   isDesktopShell,
   loadEngineSecretsStatus,
@@ -62,6 +66,11 @@ export function SettingsModal({ open, onClose }: Props) {
   const [syncBusy, setSyncBusy] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [syncMessage, setSyncMessage] = useState<string | null>(null);
+  const [relay, setRelay] = useState<RelayStatusInfo | null>(null);
+  const [pairing, setPairing] = useState<PairingCodeInfo | null>(null);
+  const [pairingError, setPairingError] = useState<string | null>(null);
+  const [pairingBusy, setPairingBusy] = useState(false);
+  const [pairingLeftSec, setPairingLeftSec] = useState(0);
 
   useEffect(() => {
     if (!open) return;
@@ -80,6 +89,9 @@ export function SettingsModal({ open, onClose }: Props) {
     setSyncError(null);
     setSyncMessage(null);
     setSyncBusy(false);
+    setPairing(null);
+    setPairingError(null);
+    setPairingBusy(false);
     void loadEngineSecretsStatus()
       .then(({ engineSecrets, desktopKeychain }) => {
         setConfigured(Boolean(engineSecrets.cursor));
@@ -98,7 +110,29 @@ export function SettingsModal({ open, onClose }: Props) {
         setSession({ authenticated: false, session: null });
         setSync(null);
       });
+    void fetchRelayStatus()
+      .then(setRelay)
+      .catch(() => setRelay(null));
   }, [open]);
+
+  // 配对码 5 分钟倒计时
+  useEffect(() => {
+    if (!pairing) {
+      setPairingLeftSec(0);
+      return;
+    }
+    const tick = (): void => {
+      const left = Math.max(
+        0,
+        Math.ceil((Date.parse(pairing.expiresAt) - Date.now()) / 1000),
+      );
+      setPairingLeftSec(left);
+      if (left <= 0) setPairing(null);
+    };
+    tick();
+    const timer = setInterval(tick, 1000);
+    return () => clearInterval(timer);
+  }, [pairing]);
 
   useDialogEscape(open, onClose);
 
@@ -418,6 +452,84 @@ export function SettingsModal({ open, onClose }: Props) {
                 删除云端数据
               </button>
             </div>
+          </div>
+        </section>
+
+        <section className="settings-section" aria-labelledby="settings-relay">
+          <div className="settings-section-head">
+            <h3 id="settings-relay">远程指挥</h3>
+            {relay && (
+              <span
+                className={`status ${
+                  relay.connected ? "ok" : relay.enabled ? "bad" : ""
+                }`}
+              >
+                {relay.enabled
+                  ? relay.connected
+                    ? "云端已连接"
+                    : "未连接"
+                  : "未启用"}
+              </span>
+            )}
+          </div>
+          <p className="form-hint">
+            用手机 App 远程查看会话、下发消息与审批。
+            启用方式：以环境变量 <code>BOTMAESTRO_RELAY_ENABLED=true</code>{" "}
+            启动 Harness，并运行云端中转（pnpm dev:relay）。
+          </p>
+          {relay?.enabled && (
+            <p className="form-hint">云端地址：{relay.url}</p>
+          )}
+          {pairingError && <p className="form-error">{pairingError}</p>}
+          <div className="form-grid">
+            <div className="modal-actions">
+              <button
+                type="button"
+                disabled={!relay?.enabled || pairingBusy}
+                onClick={() => {
+                  if (!relay?.enabled || pairingBusy) return;
+                  setPairingBusy(true);
+                  setPairingError(null);
+                  void createPairingCode()
+                    .then(setPairing)
+                    .catch((err: unknown) => {
+                      setPairingError(
+                        err instanceof Error ? err.message : "生成配对码失败",
+                      );
+                    })
+                    .finally(() => setPairingBusy(false));
+                }}
+              >
+                {pairingBusy
+                  ? "生成中…"
+                  : pairing
+                    ? "重新生成配对码"
+                    : "生成手机配对码"}
+              </button>
+            </div>
+            {pairing && (
+              <div className="pairing-box">
+                <QrCode
+                  value={JSON.stringify({
+                    relayUrl: pairing.qrPayload.relayUrl,
+                    deviceId: pairing.qrPayload.deviceId,
+                    code: pairing.qrPayload.code,
+                  })}
+                />
+                <p className="form-hint">
+                  配对码：
+                  <strong>
+                    <code>{pairing.code}</code>
+                  </strong>
+                  （{Math.floor(pairingLeftSec / 60)}:
+                  {String(pairingLeftSec % 60).padStart(2, "0")}
+                  后过期，一次性使用）
+                </p>
+                <p className="form-hint">
+                  手机 App 扫码或手动输入配对码即可绑定本机。
+                </p>
+              </div>
+            )}
           </div>
         </section>
 
