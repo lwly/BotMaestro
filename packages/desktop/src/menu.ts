@@ -109,7 +109,7 @@ export function buildAppMenu(getMainWindow: () => BrowserWindow | null): Menu {
           label: "BotMaestro Docs",
           click: async () => {
             await shell.openExternal(
-              "https://gitee.com/lwly/BotMaestro",
+              "https://github.com/lwly/BotMaestro",
             );
           },
         },

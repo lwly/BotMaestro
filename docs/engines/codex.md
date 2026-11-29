@@ -1,6 +1,6 @@
 # Codex CLI（OQ-1）
 
-**记录环境**：macOS · `codex-cli 0.162.0-alpha.17.2` · `/Users/lwl/.local/bin/codex`
+**记录环境**：macOS · `codex-cli 0.162.0-alpha.17.2` · `~/.local/bin/codex`
 
 ## 探测
 

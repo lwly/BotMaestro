@@ -7,11 +7,14 @@ import shutil
 import subprocess
 import tempfile
 
+from pathlib import Path
+
 from PIL import Image, ImageDraw
 
-SRC = "/Users/lwl/work/project/bot/generated-images/macOS_Big_Sur_style_app_icon_a_2026-11-27T16-12-42.png"
-DESKTOP_ASSETS = "/Users/lwl/work/project/bot/packages/desktop/assets"
-UI_PUBLIC = "/Users/lwl/work/project/bot/packages/ui/public"
+REPO_ROOT = Path(__file__).resolve().parent.parent
+SRC = REPO_ROOT / "generated-images" / "macOS_Big_Sur_style_app_icon_a_2026-11-27T16-12-42.png"
+DESKTOP_ASSETS = REPO_ROOT / "packages" / "desktop" / "assets"
+UI_PUBLIC = REPO_ROOT / "packages" / "ui" / "public"
 WORK = tempfile.mkdtemp(prefix="bm-icon-")
 
 # ── 1. 载入并去水印（右下角区域用同行左侧背景色水平延展覆盖） ──────────
@@ -67,7 +70,7 @@ clean.resize((256, 256), Image.LANCZOS).save(f"{UI_PUBLIC}/favicon.png")
 clean.resize((32, 32), Image.LANCZOS).save(f"{UI_PUBLIC}/favicon-32.png")
 
 # ── 4b. 手机端 App 图标（uni-app / HBuilderX）：方形原画，系统自带圆角遮罩 ──
-MOBILE_ICONS = "/Users/lwl/work/project/bot/apps/mobile-uniapp/src/static/icons"
+MOBILE_ICONS = REPO_ROOT / "apps" / "mobile-uniapp" / "src" / "static" / "icons"
 ANDROID_SIZES = {"hdpi-72": 72, "xhdpi-96": 96, "xxhdpi-144": 144, "xxxhdpi-192": 192}
 IOS_SIZES = {
     "appstore-1024": 1024,

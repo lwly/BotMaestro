@@ -2,6 +2,7 @@
   "name": "botmaestro",
   "private": true,
   "version": "0.0.0",
+  "license": "MIT",
   "packageManager": "pnpm@9.15.0",
   "scripts": {
     "build": "pnpm -r run build",

@@ -125,3 +125,7 @@ pnpm dev:mobile-uniapp   # 浏览器开 http://localhost:5174，真机用 HBuild
 
 - 不引入 Playwright 全量 E2E（冒烟见 `pnpm m4:internal` / `m5:gate` + 内测人工项）
 - 公网生产账号实名、远程 VM（M5 双设备用本机两 dataDir / 两 Harness）
+
+## 许可证
+
+[MIT](LICENSE)
