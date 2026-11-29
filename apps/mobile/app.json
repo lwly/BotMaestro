@@ -16,7 +16,11 @@
       "bundleIdentifier": "com.botmaestro.mobile"
     },
     "android": {
-      "package": "com.botmaestro.mobile"
+      "package": "com.botmaestro.mobile",
+      "permissions": [
+        "android.permission.CAMERA",
+        "android.permission.RECORD_AUDIO"
+      ]
     },
     "web": {
       "bundler": "metro",
@@ -35,6 +39,15 @@
     ],
     "experiments": {
       "typedRoutes": true
-    }
+    },
+    "extra": {
+      "router": {
+        "origin": false
+      },
+      "eas": {
+        "projectId": "83aed56c-c162-416e-ace6-8f35f6b596ba"
+      }
+    },
+    "owner": "lwl7209"
   }
 }
