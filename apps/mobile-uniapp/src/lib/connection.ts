@@ -4,6 +4,7 @@ import { MobileRelayClient } from "./relay-client";
 import {
   clearBinding,
   loadBinding,
+  resolveRelayWsUrl,
   saveBinding,
   type BindingInfo,
 } from "./settings";
@@ -74,7 +75,10 @@ export function ensureConnected(): BindingInfo | null {
   binding = info;
 
   const store = useMobileStore();
-  const c = new MobileRelayClient(info.relayUrl);
+  // 云端地址以「设置页覆盖值」为准（改完即生效，无需重新配对）
+  const relayWsUrl = resolveRelayWsUrl();
+  binding = { ...info, relayUrl: relayWsUrl };
+  const c = new MobileRelayClient(relayWsUrl);
   client = c;
 
   c.onStatus = (status) => useMobileStore().setConnection(status);
@@ -99,13 +103,26 @@ export function ensureConnected(): BindingInfo | null {
     store.setUnauthorized();
     clearBinding();
   };
-  c.connect(info.mobileToken);
+  c.connect(binding.mobileToken);
   useMobileStore().setDevice({
-    deviceId: info.deviceId,
-    deviceName: info.deviceName,
+    deviceId: binding.deviceId,
+    deviceName: binding.deviceName,
     online: false,
   });
-  return info;
+  return binding;
+}
+
+/**
+ * 云端地址变更后调用：已绑定时按新地址重建连接（免重新配对）。
+ * 未绑定时无操作（配对页 claim 时会直接用新地址）。
+ */
+export function applyRelayUrlChange(): void {
+  if (!client || !binding) return;
+  client.disconnect();
+  client = null;
+  binding = { ...binding, relayUrl: resolveRelayWsUrl() };
+  saveBinding(binding);
+  ensureConnected();
 }
 
 /** 配对成功后调用：保存绑定并立即建连。 */

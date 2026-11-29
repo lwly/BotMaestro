@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref } from "vue";
 import { useTheme } from "../../theme";
+import { applyRelayUrlChange } from "../../lib/connection";
 import {
   getNotificationPref,
   setNotificationPref,
@@ -35,8 +36,10 @@ function saveRelayUrl(): void {
     return;
   }
   setRelayOverride(url);
+  // 已绑定时按新地址立即重连（未绑定则配对时生效）
+  applyRelayUrlChange();
   saved.value =
-    url === "" ? "已恢复默认云端地址（重新配对后生效）" : "已保存（重新配对后生效）";
+    url === "" ? "已恢复默认云端地址" : "已保存，云端地址已切换";
   errorSaved.value = null;
 }
 
@@ -44,7 +47,8 @@ function resetRelayUrl(): void {
   clearRelayOverride();
   relayUrl.value = "";
   errorSaved.value = null;
-  saved.value = "已恢复默认云端地址（重新配对后生效）";
+  applyRelayUrlChange();
+  saved.value = "已恢复默认云端地址";
 }
 
 function goBack(): void {
@@ -135,6 +139,9 @@ function goBack(): void {
 <style scoped>
 .page {
   flex: 1;
+  /* 自定义导航：内容避让状态栏 */
+  padding-top: var(--status-bar-height);
+  box-sizing: border-box;
 }
 .row {
   display: flex;

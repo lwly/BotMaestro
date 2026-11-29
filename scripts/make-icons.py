@@ -66,6 +66,33 @@ clean = Image.open(f"{WORK}/clean.png")
 clean.resize((256, 256), Image.LANCZOS).save(f"{UI_PUBLIC}/favicon.png")
 clean.resize((32, 32), Image.LANCZOS).save(f"{UI_PUBLIC}/favicon-32.png")
 
+# ── 4b. 手机端 App 图标（uni-app / HBuilderX）：方形原画，系统自带圆角遮罩 ──
+MOBILE_ICONS = "/Users/lwl/work/project/bot/apps/mobile-uniapp/src/static/icons"
+ANDROID_SIZES = {"hdpi-72": 72, "xhdpi-96": 96, "xxhdpi-144": 144, "xxxhdpi-192": 192}
+IOS_SIZES = {
+    "appstore-1024": 1024,
+    "app@2x-120": 120,
+    "app@3x-180": 180,
+    "spotlight@2x-80": 80,
+    "spotlight@3x-120": 120,
+    "settings@2x-58": 58,
+    "settings@3x-87": 87,
+    "notification@2x-40": 40,
+    "notification@3x-60": 60,
+    "ipad-app-76": 76,
+    "ipad-app@2x-152": 152,
+    "ipad-proapp@2x-167": 167,
+    "ipad-spotlight-40": 40,
+    "ipad-spotlight@2x-80": 80,
+    "ipad-settings-29": 29,
+    "ipad-settings@2x-58": 58,
+    "ipad-notification-20": 20,
+    "ipad-notification@2x-40": 40,
+}
+os.makedirs(MOBILE_ICONS, exist_ok=True)
+for name, size in {**ANDROID_SIZES, **IOS_SIZES}.items():
+    clean.resize((size, size), Image.LANCZOS).save(f"{MOBILE_ICONS}/{name}.png")
+
 # ── 5. 托盘图标 32×32：手绘机器人头（青色，透明背景） ────────────────
 S = 32
 tray = Image.new("RGBA", (S, S), (0, 0, 0, 0))

@@ -1,36 +1,70 @@
 {
-  "name": "BotMaestro",
-  "appid": "",
-  "description": "BotMaestro 手机指挥端：远程指挥你电脑上的 AI 团队",
-  "versionName": "0.0.1",
-  "versionCode": "1",
-  "transformPx": false,
-  "vueVersion": "3",
-  "locale": "zh-Hans",
-  "app-plus": {
-    "usingComponents": true,
-    "nvueStyleCompiler": "uni-app",
-    "compilerVersion": 3,
-    "splashscreen": {
-      "alwaysShowBeforeRender": true,
-      "waiting": true,
-      "autoclose": true
+    "name" : "BotMaestro",
+    "appid" : "__UNI__5570959",
+    "description" : "BotMaestro 手机指挥端：远程指挥你电脑上的 AI 团队",
+    "versionName" : "0.0.1",
+    "versionCode" : "1",
+    "transformPx" : false,
+    "vueVersion" : "3",
+    "locale" : "zh-Hans",
+    "app-plus" : {
+        "usingComponents" : true,
+        "nvueStyleCompiler" : "uni-app",
+        "compilerVersion" : 3,
+        "splashscreen" : {
+            "alwaysShowBeforeRender" : true,
+            "waiting" : true,
+            "autoclose" : true
+        },
+        "modules" : {},
+        "distribute" : {
+            "icons" : {
+                "android" : {
+                    "hdpi" : "static/icons/hdpi-72.png",
+                    "xhdpi" : "static/icons/xhdpi-96.png",
+                    "xxhdpi" : "static/icons/xxhdpi-144.png",
+                    "xxxhdpi" : "static/icons/xxxhdpi-192.png"
+                },
+                "ios" : {
+                    "appstore" : "static/icons/appstore-1024.png",
+                    "iphone" : {
+                        "app@2x" : "static/icons/app@2x-120.png",
+                        "app@3x" : "static/icons/app@3x-180.png",
+                        "spotlight@2x" : "static/icons/spotlight@2x-80.png",
+                        "spotlight@3x" : "static/icons/spotlight@3x-120.png",
+                        "settings@2x" : "static/icons/settings@2x-58.png",
+                        "settings@3x" : "static/icons/settings@3x-87.png",
+                        "notification@2x" : "static/icons/notification@2x-40.png",
+                        "notification@3x" : "static/icons/notification@3x-60.png"
+                    },
+                    "ipad" : {
+                        "app" : "static/icons/ipad-app-76.png",
+                        "app@2x" : "static/icons/ipad-app@2x-152.png",
+                        "proapp@2x" : "static/icons/ipad-proapp@2x-167.png",
+                        "spotlight" : "static/icons/ipad-spotlight-40.png",
+                        "spotlight@2x" : "static/icons/ipad-spotlight@2x-80.png",
+                        "settings" : "static/icons/ipad-settings-29.png",
+                        "settings@2x" : "static/icons/ipad-settings@2x-58.png",
+                        "notification" : "static/icons/ipad-notification-20.png",
+                        "notification@2x" : "static/icons/ipad-notification@2x-40.png"
+                    }
+                }
+            },
+            "android" : {
+                "permissions" : [
+                    "<uses-permission android:name=\"android.permission.INTERNET\"/>",
+                    "<uses-permission android:name=\"android.permission.ACCESS_NETWORK_STATE\"/>"
+                ]
+            },
+            "ios" : {
+                "dSYMs" : false
+            }
+        }
     },
-    "modules": {},
-    "distribute": {
-      "android": {
-        "permissions": [
-          "<uses-permission android:name=\"android.permission.INTERNET\"/>",
-          "<uses-permission android:name=\"android.permission.ACCESS_NETWORK_STATE\"/>"
-        ]
-      },
-      "ios": {}
+    "h5" : {
+        "title" : "BotMaestro",
+        "router" : {
+            "mode" : "hash"
+        }
     }
-  },
-  "h5": {
-    "title": "BotMaestro",
-    "router": {
-      "mode": "hash"
-    }
-  }
 }

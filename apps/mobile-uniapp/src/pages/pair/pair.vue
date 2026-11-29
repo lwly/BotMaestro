@@ -3,10 +3,11 @@ import { onShow } from "@dcloudio/uni-app";
 import { ref } from "vue";
 import { useTheme } from "../../theme";
 import { bindAndConnect } from "../../lib/connection";
-import { getRelayOverride } from "../../lib/settings";
-
-/** 原型默认：本机 relay-server；远程部署时在设置页改「云端地址」。 */
-const DEFAULT_RELAY_HTTP = "http://127.0.0.1:8790";
+import {
+  resolveRelayHttpBase,
+  resolveRelayWsUrl,
+  setRelayOverride,
+} from "../../lib/settings";
 
 /**
  * 配对页（F-MB-01）：手动输 6 位码（主路径）+ 扫码（真机增强）。
@@ -16,17 +17,12 @@ const theme = useTheme();
 const code = ref("");
 const status = ref<"idle" | "claiming" | "connecting">("idle");
 const error = ref<string | null>(null);
-const relayHttpBase = ref(DEFAULT_RELAY_HTTP);
-
-function reloadRelayOverride(): void {
-  const url = getRelayOverride();
-  relayHttpBase.value = url
-    ? url.replace(/^ws/, "http").replace(/\/ws$/, "")
-    : DEFAULT_RELAY_HTTP;
-}
+const relayHttpBase = ref(resolveRelayHttpBase());
 
 // 从设置页改完云端地址返回后立即生效（无需重启 App）
-onShow(reloadRelayOverride);
+onShow(() => {
+  relayHttpBase.value = resolveRelayHttpBase();
+});
 
 async function submit(): Promise<void> {
   if (code.value.length !== 6 || status.value !== "idle") return;
@@ -66,8 +62,7 @@ async function submit(): Promise<void> {
     status.value = "connecting";
     await bindAndConnect({
       mobileToken: body.mobileToken,
-      // claim 只返回 REST 地址；WSS 地址按端口约定推导（原型期默认 8790）
-      relayUrl: relayHttpBase.value.replace(/^http/, "ws") + "/ws",
+      relayUrl: resolveRelayWsUrl(),
       deviceId: body.deviceId,
       deviceName: body.deviceName,
     });
@@ -94,15 +89,34 @@ function onCodeChange(text: string): void {
 function scanPair(): void {
   uni.scanCode({
     success: (res) => {
-      const digits = String(res.result ?? "").replace(/\D/g, "");
+      const raw = String(res.result ?? "").trim();
+      // 电脑端二维码是 JSON：{ relayUrl, deviceId, code } —— 扫码同时带出云端地址
+      try {
+        const payload = JSON.parse(raw) as { relayUrl?: string; code?: string };
+        if (payload.relayUrl) {
+          setRelayOverride(payload.relayUrl);
+          relayHttpBase.value = resolveRelayHttpBase();
+        }
+        const payloadCode = String(payload.code ?? "").replace(/\D/g, "");
+        if (payloadCode.length === 6) {
+          onCodeChange(payloadCode);
+          return;
+        }
+      } catch {
+        /* 非 JSON：按纯配对码处理 */
+      }
+      const digits = raw.replace(/\D/g, "");
       if (digits.length >= 6) {
         onCodeChange(digits.slice(-6));
       } else {
         error.value = "二维码内容不是有效配对码，请手动输入";
       }
     },
-    fail: () => {
-      error.value = "扫码取消或失败，请手动输入配对码";
+    fail: (e) => {
+      // 用户主动取消扫码不算错误，不显示红字
+      const msg = (e as { errMsg?: string })?.errMsg ?? "";
+      if (/cancel/i.test(msg)) return;
+      error.value = "扫码失败，请检查相机权限或手动输入配对码";
     },
   });
 }
@@ -174,19 +188,24 @@ function gotoSettings(): void {
 
 <style scoped>
 .container {
-  flex: 1;
+  /* uni 页面 body 默认无高度，flex:1 不生效 → 内容顶到状态栏下；
+     用 min-height + 状态栏安全区 padding 让内容真正垂直居中 */
+  min-height: 100vh;
+  box-sizing: border-box;
   align-items: center;
   justify-content: center;
-  padding: 24px;
+  padding: calc(var(--status-bar-height) + 24px) 24px 24px;
 }
 .title {
   font-size: 32px;
   font-weight: 700;
+  text-align: center;
 }
 .slogan {
   margin-top: 6px;
   margin-bottom: 40px;
   font-size: 14px;
+  text-align: center;
 }
 .form {
   width: 100%;

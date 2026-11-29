@@ -110,3 +110,24 @@ export function setRelayOverride(url: string): void {
 export function clearRelayOverride(): void {
   removeKey(K_RELAY_OVERRIDE);
 }
+
+const DEFAULT_RELAY_HTTP = "http://127.0.0.1:8790";
+
+/**
+ * 归一化为 REST 基址（http(s)://host[:port]，去掉 /ws 结尾）。
+ * 覆盖值允许 ws://、wss://、http://、https:// 任一写法。
+ */
+export function resolveRelayHttpBase(): string {
+  const override = getRelayOverride();
+  if (!override) return DEFAULT_RELAY_HTTP;
+  const url = override.replace(/^ws(s?):/, "http$1:").replace(/\/ws\/?$/, "");
+  return url.replace(/\/$/, "");
+}
+
+/** 归一化为 WSS 基址（ws(s)://host[:port]/ws）。 */
+export function resolveRelayWsUrl(): string {
+  const override = getRelayOverride();
+  if (!override) return DEFAULT_RELAY_HTTP.replace(/^http/, "ws") + "/ws";
+  const url = override.replace(/^http(s?):/, "ws$1:");
+  return /\/ws\/?$/.test(url) ? url : url.replace(/\/$/, "") + "/ws";
+}

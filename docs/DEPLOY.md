@@ -8,7 +8,7 @@ BotMaestro 的四种部署形态、环境变量清单、健康自检与常见问
 |------|------|------|----------|
 | ① 本机单端口（推荐） | Harness（托管 UI） | `8799` | 个人日常使用，最简 |
 | ② Electron 桌面应用 | 主进程 spawn Harness | 系统窗口 | 不想开浏览器的桌面体验 |
-| ③ 开发模式（全链路） | Harness + Vite UI + relay + mobile | `8799/5173/8790/8081` | 联调电脑端 + 手机端 |
+| ③ 开发模式（全链路） | Harness + Vite UI + relay + mobile | `8799/5173/8790/5174` | 联调电脑端 + 手机端 |
 | ④ 远程指挥（生产） | relay-server（公网 WSS）+ Harness + 手机 App | `8790` 对外 | 手机远程指挥家里/公司电脑 |
 
 ## 环境要求
@@ -61,15 +61,15 @@ pnpm desktop:pack   # 本机平台打包 → packages/desktop/release/
 pnpm dev:relay      # 云端中转 relay-server → 0.0.0.0:8790（ws /ws，health /health）
 BOTMAESTRO_RELAY_ENABLED=true pnpm dev        # Harness → 127.0.0.1:8799，并连接云端
 pnpm dev:ui         # Web 管理面板（Vite） → 127.0.0.1:5173（API 代理 :8799）
-pnpm dev:mobile     # 手机端 Expo → http://localhost:8081（Metro）
+pnpm dev:mobile-uniapp   # 手机端 uni-app H5 → http://localhost:5174（Vite；5173 被 UI 占用自动顺延）
 ```
 
 > **环境变量全名是 `BOTMAESTRO_RELAY_ENABLED`**（不是 `RELAY_ENABLED`）；不开启时 Harness 不连云端，「远程指挥」显示未启用。
 
 手机端两种打开方式：
 
-1. 浏览器访问 http://localhost:8081（Expo Web）；
-2. 真机装 Expo Go，扫 Metro 输出的二维码（`exp://<局域网IP>:8081`），手机与电脑同一网络。
+1. 浏览器访问 http://localhost:5174（uni-app H5 版）；
+2. 真机：`pnpm build:mobile-uniapp` 出 App 包（uni-app 打包），或 HBuilderX 导入 `apps/mobile-uniapp` 真机运行。
 
 ## 形态四：远程指挥（生产）
 
@@ -95,7 +95,7 @@ node packages/cli/dist/cli.js serve
 ### 3. 手机端配对
 
 1. 电脑端 Web 面板 → 设置 → 远程指挥 → **生成手机配对码**（6 位，5 分钟有效，一次性）；
-2. 手机 App 输入配对码 → 换取 `mobileToken`（存 SecureStore）→ WebSocket 直连云端；
+2. 手机 App 输入配对码 → 换取 `mobileToken`（本地安全存储）→ WebSocket 直连云端；
 3. 之后手机可：查看会话、发消息、中断生成、审批裁决；断线按 sseId 水位自动补发。
 
 ### 安全模型（U1/U4）
@@ -160,7 +160,6 @@ pnpm typecheck && pnpm test                     # 类型检查 + 全仓测试
 | 手机配对报「网络异常」 | Web 端跨端口调 relay 被浏览器同源策略拦截——relay-server 已内置 CORS（反射 Origin），自建反代需放行 `OPTIONS` 与 `Access-Control-Allow-Origin` |
 | 配对码报「不存在/已使用/已过期」 | 配对码一次性且 5 分钟过期；relay 重启后内存清空，重新生成即可 |
 | 云端重启后手机全部掉线 | 内存态设计：电脑端自动重连，手机需重新配对（令牌失效 App 会自动回配对页） |
-| mobile web 端白屏报 `queryString.stringify is not a function` | `query-string` 必须用 CJS 版（仓库已固定 `7.1.3`），装成 v9+ 纯 ESM 会构建通过但运行时崩 |
 | 改了 protocol 后 harness/relay 崩 `does not provide an export` | protocol 被以 `dist` 引用，先 `pnpm --filter @botmaestro/protocol build` |
 | Electron 打包拉不动依赖 | `export ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/` |
 | 手机端新建会话按钮置灰 | 电脑端没有任何 Bot/小队，先在 Web 面板创建 |
