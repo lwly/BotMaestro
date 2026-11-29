@@ -1,0 +1,50 @@
+{
+  "pages": [
+    {
+      "path": "pages/index/index",
+      "style": { "navigationStyle": "custom", "backgroundColor": "#101214" }
+    },
+    {
+      "path": "pages/pair/pair",
+      "style": { "navigationStyle": "custom" }
+    },
+    {
+      "path": "pages/sessions/sessions",
+      "style": { "navigationStyle": "custom" }
+    },
+    {
+      "path": "pages/devices/devices",
+      "style": { "navigationStyle": "custom" }
+    },
+    {
+      "path": "pages/me/me",
+      "style": { "navigationStyle": "custom" }
+    },
+    {
+      "path": "pages/session/session",
+      "style": { "navigationStyle": "custom" }
+    },
+    {
+      "path": "pages/settings/settings",
+      "style": { "navigationStyle": "custom" }
+    }
+  ],
+  "tabBar": {
+    "color": "#9aa0a6",
+    "selectedColor": "#2563eb",
+    "backgroundColor": "#ffffff",
+    "borderStyle": "black",
+    "list": [
+      { "pagePath": "pages/sessions/sessions", "text": "💬 会话" },
+      { "pagePath": "pages/devices/devices", "text": "🖥 设备" },
+      { "pagePath": "pages/me/me", "text": "👤 我的" }
+    ]
+  },
+  "globalStyle": {
+    "navigationStyle": "custom",
+    "navigationBarTextStyle": "black",
+    "navigationBarTitleText": "BotMaestro",
+    "navigationBarBackgroundColor": "#ffffff",
+    "backgroundColor": "#f5f6f8"
+  }
+}

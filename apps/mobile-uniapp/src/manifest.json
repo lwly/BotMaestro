@@ -1,0 +1,36 @@
+{
+  "name": "BotMaestro",
+  "appid": "",
+  "description": "BotMaestro 手机指挥端：远程指挥你电脑上的 AI 团队",
+  "versionName": "0.0.1",
+  "versionCode": "1",
+  "transformPx": false,
+  "vueVersion": "3",
+  "locale": "zh-Hans",
+  "app-plus": {
+    "usingComponents": true,
+    "nvueStyleCompiler": "uni-app",
+    "compilerVersion": 3,
+    "splashscreen": {
+      "alwaysShowBeforeRender": true,
+      "waiting": true,
+      "autoclose": true
+    },
+    "modules": {},
+    "distribute": {
+      "android": {
+        "permissions": [
+          "<uses-permission android:name=\"android.permission.INTERNET\"/>",
+          "<uses-permission android:name=\"android.permission.ACCESS_NETWORK_STATE\"/>"
+        ]
+      },
+      "ios": {}
+    }
+  },
+  "h5": {
+    "title": "BotMaestro",
+    "router": {
+      "mode": "hash"
+    }
+  }
+}

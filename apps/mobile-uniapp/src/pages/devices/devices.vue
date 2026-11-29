@@ -1,0 +1,124 @@
+<script setup lang="ts">
+import { computed } from "vue";
+import { useTheme } from "../../theme";
+import { getBinding, getRelayClient, logout } from "../../lib/connection";
+import { httpPost } from "../../lib/connection";
+import { useMobileStore } from "../../lib/store";
+
+/** 设备页（F-MB-02）：当前绑定电脑端、在线状态、解绑/重新配对。 */
+const theme = useTheme();
+const store = useMobileStore();
+
+const online = computed(() => store.device?.online && store.connection === "online");
+
+async function unbind(): Promise<void> {
+  // 云端解绑：REST（凭 token），失败也本地退出（token 失效由云端重启/超时兜底）
+  const client = getRelayClient();
+  const binding = getBinding();
+  if (client && binding) {
+    try {
+      const httpBase = binding.relayUrl.replace(/^ws/, "http").replace(/\/ws$/, "");
+      await httpPost(`${httpBase}/binding/unbind`, { mobileToken: binding.mobileToken });
+    } catch {
+      /* 网络失败时仍本地退出 */
+    }
+  }
+  logout();
+  uni.reLaunch({ url: "/pages/pair/pair" });
+}
+
+function repair(): void {
+  uni.navigateTo({ url: "/pages/pair/pair" });
+}
+</script>
+
+<template>
+  <view class="page" :style="{ backgroundColor: theme.bg }">
+    <view
+      class="row"
+      :style="{ backgroundColor: theme.card, borderBottomColor: theme.border }"
+    >
+      <view class="avatar" :style="{ backgroundColor: online ? theme.ok : theme.textDim }">
+        <text>🖥</text>
+      </view>
+      <view class="info">
+        <text class="deviceName" :style="{ color: theme.text }">
+          {{ store.device?.deviceName ?? "未绑定设备" }}
+        </text>
+        <text class="status" :style="{ color: theme.textDim }">
+          {{ store.device ? (online ? "在线（Harness 运行中）" : "离线") : "尚未配对" }}
+        </text>
+      </view>
+    </view>
+
+    <view class="actions">
+      <view class="btn" :style="{ backgroundColor: theme.primary }" @click="repair">
+        <text class="btnTextPrimary">+ 添加设备（重新配对）</text>
+      </view>
+      <view
+        class="btn"
+        :style="{
+          backgroundColor: theme.card,
+          borderWidth: 1,
+          borderStyle: 'solid',
+          borderColor: theme.danger,
+        }"
+        @click="unbind"
+      >
+        <text class="btnTextDanger" :style="{ color: theme.danger }">解绑当前设备</text>
+      </view>
+    </view>
+  </view>
+</template>
+
+<style scoped>
+.page {
+  flex: 1;
+}
+.row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  padding: 14px 16px;
+  border-bottom-width: 1px;
+  border-bottom-style: solid;
+}
+.avatar {
+  width: 44px;
+  height: 44px;
+  border-radius: 22px;
+  align-items: center;
+  justify-content: center;
+  display: flex;
+}
+.info {
+  flex: 1;
+  margin-left: 12px;
+}
+.deviceName {
+  font-weight: 600;
+  font-size: 15px;
+}
+.status {
+  font-size: 12px;
+  margin-top: 2px;
+}
+.actions {
+  padding: 16px;
+}
+.btn {
+  padding: 12px 0;
+  border-radius: 12px;
+  align-items: center;
+  justify-content: center;
+  display: flex;
+  margin-bottom: 12px;
+}
+.btnTextPrimary {
+  color: #ffffff;
+  font-weight: 600;
+}
+.btnTextDanger {
+  font-weight: 600;
+}
+</style>
