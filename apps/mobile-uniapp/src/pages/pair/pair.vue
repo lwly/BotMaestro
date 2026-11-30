@@ -116,6 +116,22 @@ function scanPair(): void {
       // 用户主动取消扫码不算错误，不显示红字
       const msg = (e as { errMsg?: string })?.errMsg ?? "";
       if (/cancel/i.test(msg)) return;
+      if (/权限|permission|denied|restricted/i.test(msg)) {
+        // 相机权限被拒：引导去系统设置开启
+        uni.showModal({
+          title: "需要相机权限",
+          content: "扫码配对需要使用相机。请在系统设置中允许 BotMaestro 访问相机。",
+          confirmText: "去设置",
+          success: (r) => {
+            if (r.confirm) {
+              // #ifdef APP-PLUS
+              plus.runtime.openURL("app-settings:");
+              // #endif
+            }
+          },
+        });
+        return;
+      }
       error.value = "扫码失败，请检查相机权限或手动输入配对码";
     },
   });
@@ -219,6 +235,8 @@ function gotoSettings(): void {
 }
 .codeInput {
   width: 100%;
+  /* uni input 默认 content-box，100% 宽 + padding/border 会溢出屏幕 */
+  box-sizing: border-box;
   border-width: 1px;
   border-style: solid;
   border-radius: 12px;
