@@ -23,8 +23,8 @@ function toggleNotifications(e: unknown): void {
   setNotificationPref(v);
 }
 
-function onRelayInput(e: unknown): void {
-  relayUrl.value = (e as { detail?: { value?: string } })?.detail?.value ?? "";
+function onRelayInput(): void {
+  // v-model 已同步 relayUrl，这里仅在输入时清除保存/报错提示
   saved.value = null;
 }
 
@@ -95,7 +95,7 @@ function goBack(): void {
       </text>
       <input
         class="input"
-        :value="relayUrl"
+        v-model="relayUrl"
         placeholder="ws://127.0.0.1:8790/ws"
         placeholder-style="color:#9aa0a6"
         :style="{
