@@ -51,6 +51,21 @@ function resetRelayUrl(): void {
   saved.value = "已恢复默认云端地址";
 }
 
+/** 兜底：内嵌输入框软键盘弹不出（小窗/外接键盘残留）时，用系统弹窗填写。 */
+function fillByModal(): void {
+  uni.showModal({
+    title: "云端中转地址",
+    editable: true,
+    content: relayUrl.value,
+    placeholderText: "https://…/?sharecode=…（留空即恢复默认）",
+    success: (res) => {
+      if (!res.confirm) return;
+      relayUrl.value = String(res.content ?? "").trim();
+      saveRelayUrl();
+    },
+  });
+}
+
 function goBack(): void {
   uni.navigateBack({ delta: 1 });
 }
@@ -115,6 +130,11 @@ function goBack(): void {
       >
         <text :style="{ color: theme.textDim, fontSize: '13px' }">
           恢复默认（ws://127.0.0.1:8790/ws）
+        </text>
+      </view>
+      <view class="modalFill" @click="fillByModal">
+        <text :style="{ color: theme.primary, fontSize: '13px' }">
+          键盘弹不出来？点此用弹窗填写
         </text>
       </view>
       <text v-if="saved" :style="{ color: theme.ok, fontSize: '13px', marginTop: 8 }">
@@ -198,6 +218,12 @@ function goBack(): void {
   border-radius: 10px;
   border-width: 1px;
   border-style: solid;
+  align-items: center;
+  justify-content: center;
+  display: flex;
+}
+.modalFill {
+  margin-top: 10px;
   align-items: center;
   justify-content: center;
   display: flex;
