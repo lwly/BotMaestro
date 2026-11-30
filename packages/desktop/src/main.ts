@@ -38,6 +38,13 @@ let unregisterDirectoryIpc: (() => void) | undefined;
 let appQuitting = false;
 let appTray: AppTray | null = null;
 let harnessStatus: HarnessCoarseStatus = "exited";
+/** 重启流程进行中：期间子进程再退出不再弹窗（由重启结果统一反馈）。 */
+let restartInFlight = false;
+/** 连续退出弹窗计数（重启成功后清零），防崩溃循环刷屏。 */
+let exitDialogCount = 0;
+const MAX_CONSECUTIVE_EXIT_DIALOGS = 3;
+/** 最近一次子进程退出原因，用于失败弹窗透出。 */
+let lastHarnessExit = "";
 
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
@@ -179,9 +186,16 @@ async function spawnOrReuseHarness(): Promise<string> {
     setHarnessStatus("running");
     harnessChild.on("exit", (code, signal) => {
       console.info(`Harness exited code=${code} signal=${signal}`);
+      lastHarnessExit = `code=${code ?? "-"} signal=${signal ?? "-"}`;
       harnessChild = undefined;
       setHarnessStatus("exited");
-      if (!stopping && !appQuitting) {
+      if (
+        !stopping &&
+        !appQuitting &&
+        !restartInFlight &&
+        exitDialogCount < MAX_CONSECUTIVE_EXIT_DIALOGS
+      ) {
+        exitDialogCount += 1;
         void notifyHarnessExited();
       }
     });
@@ -228,7 +242,8 @@ async function notifyHarnessExited(): Promise<void> {
 }
 
 async function restartHarnessFromTray(): Promise<void> {
-  if (stopping) return;
+  if (stopping || restartInFlight) return;
+  restartInFlight = true;
   try {
     await stopHarness(harnessChild);
     harnessChild = undefined;
@@ -237,15 +252,21 @@ async function restartHarnessFromTray(): Promise<void> {
     if (mainWindow && !mainWindow.isDestroyed()) {
       await mainWindow.loadURL(url);
     }
+    exitDialogCount = 0;
   } catch (err) {
     console.error("Failed to restart Harness:", err);
     setHarnessStatus("exited");
+    const detail = err instanceof Error ? err.message : String(err);
     await dialog.showMessageBox({
       type: "error",
       title: "BotMaestro",
       message: "重启 Harness 失败",
-      detail: err instanceof Error ? err.message : String(err),
+      detail: lastHarnessExit
+        ? `${detail}\n\n子进程上次退出：${lastHarnessExit}`
+        : detail,
     });
+  } finally {
+    restartInFlight = false;
   }
 }
 
