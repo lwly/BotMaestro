@@ -9,6 +9,7 @@ import type { ChildProcess } from "node:child_process";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  ensureGuiPath,
   spawnHarness,
   stopHarness,
   waitForHealth,
@@ -47,6 +48,8 @@ if (!gotLock) {
   });
 
   void app.whenReady().then(async () => {
+    // GUI 启动不继承 shell PATH：先补全（node / 引擎 CLI 探测都依赖它）
+    ensureGuiPath();
     secretStore = new SecretStore(
       join(app.getPath("userData"), "engine-secrets.enc.json"),
       {

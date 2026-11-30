@@ -1,5 +1,8 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { dirname } from "node:path";
+import { execFileSync } from "node:child_process";
+import { existsSync, readdirSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
 
 export interface HarnessSpawnOptions {
   nodeBin?: string;
@@ -22,6 +25,81 @@ export interface WaitForHealthOptions {
 
 const defaultSleep = (ms: number): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * GUI 启动（Finder/Dock）的 App 不继承 shell 的 PATH，导致 spawn node /
+ * 探测引擎 CLI 全部 ENOENT。启动早期从用户登录 shell 取一次完整 PATH
+ * 合并进 process.env；失败则至少补上常见 Homebrew 目录。
+ */
+export function ensureGuiPath(): void {
+  if (process.env.BOTMAESTRO_GUI_PATH_FIXED === "1") return;
+  process.env.BOTMAESTRO_GUI_PATH_FIXED = "1";
+  const fallbackDirs = ["/opt/homebrew/bin", "/usr/local/bin"];
+  try {
+    const shell = process.env.SHELL || "/bin/zsh";
+    // 取最后一行：登录/交互 shell 的 rc 文件可能往 stdout 打杂输出
+    const out = execFileSync(shell, ["-l", "-i", "-c", "echo $PATH"], {
+      encoding: "utf8",
+      timeout: 8_000,
+    });
+    const lines = out.trim().split("\n");
+    const p = lines[lines.length - 1]?.trim();
+    if (p && p.includes("/")) {
+      process.env.PATH = `${p}:${fallbackDirs.join(":")}`;
+      return;
+    }
+  } catch {
+    /* shell 查询失败，走 fallback */
+  }
+  process.env.PATH = `${process.env.PATH}:${fallbackDirs.join(":")}`;
+}
+
+/** 常见安装位置的 node 候选（nvm/fnm 取版本号最大的一个）。 */
+function nodeCandidates(): string[] {
+  const home = homedir();
+  const list = [
+    "/opt/homebrew/bin/node",
+    "/usr/local/bin/node",
+    "/usr/bin/node",
+    join(home, ".volta/bin/node"),
+  ];
+  try {
+    const nvmRoot = join(home, ".nvm/versions/node");
+    const versions = readdirSync(nvmRoot).sort();
+    const latest = versions[versions.length - 1];
+    if (latest) list.push(join(nvmRoot, latest, "bin/node"));
+  } catch {
+    /* no nvm */
+  }
+  try {
+    const fnmRoot = join(home, ".local/share/fnm/node-versions");
+    const versions = readdirSync(fnmRoot).sort();
+    const latest = versions[versions.length - 1];
+    if (latest) list.push(join(fnmRoot, latest, "installation/bin/node"));
+  } catch {
+    /* no fnm */
+  }
+  return list;
+}
+
+export interface ResolvedNode {
+  bin: string;
+  /** true = 用 Electron 自带 Node 跑（ELECTRON_RUN_AS_NODE），无外部依赖。 */
+  runAsNode: boolean;
+}
+
+/**
+ * 解析用于 spawn Harness 的 node 可执行文件：
+ * 显式指定 → 常见路径探测 → 兜底 process.execPath（Electron 内置 Node）。
+ */
+export function resolveNodeBin(explicit?: string): ResolvedNode {
+  const fromEnv = (explicit ?? process.env.BOTMAESTRO_NODE_BIN ?? "").trim();
+  if (fromEnv && existsSync(fromEnv)) return { bin: fromEnv, runAsNode: false };
+  for (const p of nodeCandidates()) {
+    if (existsSync(p)) return { bin: p, runAsNode: false };
+  }
+  return { bin: process.execPath, runAsNode: true };
+}
 
 /** Poll `GET /health` until `{ ok: true }` or timeout. */
 export async function waitForHealth(
@@ -60,7 +138,7 @@ export async function waitForHealth(
 }
 
 export function spawnHarness(options: HarnessSpawnOptions): ChildProcess {
-  const nodeBin = options.nodeBin ?? process.env.BOTMAESTRO_NODE_BIN ?? "node";
+  const { bin, runAsNode } = resolveNodeBin(options.nodeBin);
   const host = options.host ?? process.env.BOTMAESTRO_HOST ?? "127.0.0.1";
   const port = String(
     options.port ?? Number(process.env.BOTMAESTRO_PORT ?? "8799"),
@@ -74,15 +152,26 @@ export function spawnHarness(options: HarnessSpawnOptions): ChildProcess {
     BOTMAESTRO_UI_DIST: options.uiDistDir,
     BOTMAESTRO_SERVE_UI: "true",
   };
+  if (runAsNode) {
+    // Electron 主进程二进制当 Node 用，跑 harness 子进程
+    env.ELECTRON_RUN_AS_NODE = "1";
+  }
   if (options.dataDir) {
     env.BOTMAESTRO_DATA_DIR = options.dataDir;
   }
 
-  const child = spawn(nodeBin, [options.harnessEntry], {
+  const child = spawn(bin, [options.harnessEntry], {
     env,
     cwd: dirname(options.harnessEntry),
     stdio: options.stdio ?? "inherit",
     windowsHide: true,
+  });
+
+  // spawn 失败（ENOENT 等）会触发 'error' 事件：不挂监听会变成
+  // 未捕获异常直接崩掉主进程。这里兜底记日志，由 waitForHealth
+  // 超时给出用户可读的错误。
+  child.on("error", (err) => {
+    console.error(`Harness spawn error (${bin}):`, err);
   });
 
   return child;
