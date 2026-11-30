@@ -157,7 +157,8 @@ export class AppContext {
       teams,
       lastMigration,
     );
-    // 远程指挥：仅显式开启时实例化（连接启动由 main.ts 负责）
+    // 远程指挥：默认开启（BOTMAESTRO_RELAY_ENABLED=false 显式关闭），
+    // 连接启动由 main.ts 负责
     if (config.relayEnabled) {
       ctx.relay = new RelayClient(ctx);
     }

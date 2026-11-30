@@ -15,7 +15,10 @@ export interface HarnessConfig extends Settings {
   /** 多 dataDir 共用的 mock 云端根目录。 */
   syncMockDir: string;
   syncBaseUrl?: string;
-  /** 远程指挥（手机端）开关；env BOTMAESTRO_RELAY_ENABLED=true。 */
+  /**
+   * 远程指挥（手机端）开关；默认开启，env BOTMAESTRO_RELAY_ENABLED=false 显式关闭。
+   * 未连接 relay-server 时客户端按退避静默重连，不影响本地功能。
+   */
   relayEnabled: boolean;
   /** 云端中转 WSS 地址；env BOTMAESTRO_RELAY_URL。 */
   relayUrl: string;
@@ -52,7 +55,7 @@ export function loadConfig(
 
   const relayEnabled =
     overrides.relayEnabled ??
-    process.env.BOTMAESTRO_RELAY_ENABLED === "true";
+    (process.env.BOTMAESTRO_RELAY_ENABLED ?? "true") !== "false";
   const relayUrl =
     process.env.BOTMAESTRO_RELAY_URL ??
     overrides.relayUrl ??
