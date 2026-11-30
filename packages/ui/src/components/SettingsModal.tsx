@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { BotMeta, ProbeResult, TeamMeta } from "@botmaestro/protocol";
 import type { SessionStatus, SyncStatus } from "../api.js";
 import {
@@ -117,6 +117,7 @@ export function SettingsModal({
   const [relay, setRelay] = useState<RelayStatusInfo | null>(null);
   const [relayUrlInput, setRelayUrlInput] = useState("");
   const [relayUrlDirty, setRelayUrlDirty] = useState(false);
+  const relayUrlDirtyRef = useRef(false);
   const [relayUrlBusy, setRelayUrlBusy] = useState(false);
   const [relayUrlError, setRelayUrlError] = useState<string | null>(null);
   const [relayUrlMessage, setRelayUrlMessage] = useState<string | null>(null);
@@ -172,6 +173,7 @@ export function SettingsModal({
       .then((info) => {
         setRelay(info);
         setRelayUrlInput(info.url);
+        relayUrlDirtyRef.current = false;
         setRelayUrlDirty(false);
       })
       .catch(() => setRelay(null));
@@ -195,6 +197,22 @@ export function SettingsModal({
     const timer = setInterval(tick, 1000);
     return () => clearInterval(timer);
   }, [pairing]);
+
+  // 远程指挥状态自动刷新：设置弹窗打开期间每 3s 轮询，
+  // 保存重连 / 断线 / 恢复都能自动反映，无需手动刷新页面。
+  useEffect(() => {
+    if (!open) return;
+    const timer = setInterval(() => {
+      void fetchRelayStatus()
+        .then((info) => {
+          setRelay(info);
+          if (!relayUrlDirtyRef.current) setRelayUrlInput(info.url);
+          if (info.connected) setRelayUrlMessage(null);
+        })
+        .catch(() => {});
+    }, 3000);
+    return () => clearInterval(timer);
+  }, [open]);
 
   useDialogEscape(open, onClose);
 
@@ -589,6 +607,7 @@ export function SettingsModal({
                   autoComplete="off"
                   onChange={(e) => {
                     setRelayUrlInput(e.target.value);
+                    relayUrlDirtyRef.current = true;
                     setRelayUrlDirty(true);
                     setRelayUrlMessage(null);
                   }}
@@ -614,6 +633,7 @@ export function SettingsModal({
                       .then((info) => {
                         setRelay(info);
                         setRelayUrlInput(info.url);
+                        relayUrlDirtyRef.current = false;
                         setRelayUrlDirty(false);
                         setRelayUrlMessage("已保存，正在按新地址重连云端…");
                       })
