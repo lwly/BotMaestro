@@ -241,12 +241,14 @@ function goBack(): void {
   flex: 1;
   display: flex;
   flex-direction: column;
+  padding-top: var(--status-bar-height);
+  box-sizing: border-box;
 }
 .topBar {
   display: flex;
   flex-direction: row;
   align-items: center;
-  padding: 10px;
+  padding: 12px 14px;
   border-bottom-width: 1px;
   border-bottom-style: solid;
 }
@@ -301,7 +303,7 @@ function goBack(): void {
   display: flex;
   flex-direction: row;
   align-items: flex-end;
-  padding: 8px 10px;
+  padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
   border-top-width: 1px;
   border-top-style: solid;
 }
@@ -309,14 +311,14 @@ function goBack(): void {
   flex: 1;
   border-width: 1px;
   border-style: solid;
-  border-radius: 12px;
+  border-radius: 10px;
   padding: 10px 12px;
   max-height: 110px;
   font-size: 15px;
   height: 44px;
 }
 .sendBtn {
-  border-radius: 12px;
+  border-radius: 10px;
   padding: 12px 16px;
   margin-left: 8px;
   align-items: center;

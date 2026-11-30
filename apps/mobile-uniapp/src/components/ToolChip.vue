@@ -16,7 +16,7 @@ const theme = useTheme();
     :style="{ backgroundColor: theme.bg, borderColor: theme.border }"
   >
     <text :style="{ fontSize: '12px', color: props.item.failed ? theme.danger : theme.textDim }">
-      {{ props.item.failed ? "✗" : "⚙" }} {{ props.item.summary }}
+      {{ props.item.failed ? "失败" : "工具" }} {{ props.item.summary }}
     </text>
   </view>
 </template>

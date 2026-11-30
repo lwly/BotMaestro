@@ -139,6 +139,8 @@ function goBack(): void {
 <style scoped>
 .page {
   flex: 1;
+  min-height: 100vh;
+  min-height: 100dvh;
   /* 自定义导航：内容避让状态栏 */
   padding-top: var(--status-bar-height);
   box-sizing: border-box;
@@ -148,7 +150,7 @@ function goBack(): void {
   flex-direction: row;
   align-items: center;
   justify-content: space-between;
-  padding: 14px 16px;
+  padding: 15px 16px;
   border-bottom-width: 1px;
   border-bottom-style: solid;
 }
@@ -163,13 +165,15 @@ function goBack(): void {
   font-size: 15px;
 }
 .section {
-  padding: 16px;
+  padding: 18px 16px 8px;
 }
 .hint {
   font-size: 13px;
   margin-bottom: 8px;
 }
 .input {
+  box-sizing: border-box;
+  width: 100%;
   border-width: 1px;
   border-style: solid;
   border-radius: 10px;
@@ -179,7 +183,7 @@ function goBack(): void {
 .saveBtn {
   margin-top: 12px;
   padding: 12px 0;
-  border-radius: 12px;
+  border-radius: 10px;
   align-items: center;
   justify-content: center;
   display: flex;
@@ -191,7 +195,7 @@ function goBack(): void {
 .resetBtn {
   margin-top: 10px;
   padding: 10px 0;
-  border-radius: 12px;
+  border-radius: 10px;
   border-width: 1px;
   border-style: solid;
   align-items: center;

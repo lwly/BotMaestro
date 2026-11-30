@@ -36,10 +36,10 @@ function repair(): void {
   <view class="page" :style="{ backgroundColor: theme.bg }">
     <view
       class="row"
-      :style="{ backgroundColor: theme.card, borderBottomColor: theme.border }"
+      :style="{ backgroundColor: theme.card, borderColor: theme.border }"
     >
       <view class="avatar" :style="{ backgroundColor: online ? theme.ok : theme.textDim }">
-        <text>🖥</text>
+        <text>PC</text>
       </view>
       <view class="info">
         <text class="deviceName" :style="{ color: theme.text }">
@@ -74,14 +74,18 @@ function repair(): void {
 <style scoped>
 .page {
   flex: 1;
+  padding: var(--status-bar-height) 16px 16px;
+  box-sizing: border-box;
 }
 .row {
   display: flex;
   flex-direction: row;
   align-items: center;
-  padding: 14px 16px;
-  border-bottom-width: 1px;
-  border-bottom-style: solid;
+  padding: 16px;
+  margin-top: 16px;
+  border-radius: 12px;
+  border-width: 1px;
+  border-style: solid;
 }
 .avatar {
   width: 44px;
@@ -90,6 +94,11 @@ function repair(): void {
   align-items: center;
   justify-content: center;
   display: flex;
+}
+.avatar text {
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
 }
 .info {
   flex: 1;
@@ -104,11 +113,11 @@ function repair(): void {
   margin-top: 2px;
 }
 .actions {
-  padding: 16px;
+  padding: 16px 0;
 }
 .btn {
   padding: 12px 0;
-  border-radius: 12px;
+  border-radius: 10px;
   align-items: center;
   justify-content: center;
   display: flex;

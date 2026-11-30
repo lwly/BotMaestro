@@ -50,13 +50,13 @@ const mdHtml = computed(() =>
 .row {
   display: flex;
   flex-direction: row;
-  padding: 0 12px;
-  margin-top: 6px;
+  padding: 0 14px;
+  margin-top: 8px;
 }
 .bubble {
-  max-width: 82%;
-  border-radius: 14px;
-  padding: 8px 12px;
+  max-width: 86%;
+  border-radius: 12px;
+  padding: 10px 13px;
 }
 .userText {
   color: #ffffff;

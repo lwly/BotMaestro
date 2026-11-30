@@ -222,7 +222,6 @@ function relativeTime(iso: string): string {
             <text class="caret" :style="{ color: theme.textDim }">
               {{ !collapsed[row.project.id] ? "▾" : "▸" }}
             </text>
-            <text class="folder">📁</text>
             <text class="projectName" :style="{ color: theme.text }">
               {{ row.project.name }}
             </text>
@@ -447,13 +446,15 @@ function relativeTime(iso: string): string {
   flex: 1;
   display: flex;
   flex-direction: column;
+  padding-top: var(--status-bar-height);
+  box-sizing: border-box;
 }
 .header {
   display: flex;
   flex-direction: row;
   align-items: center;
   justify-content: space-between;
-  padding: 12px 16px;
+  padding: 14px 16px;
   border-bottom-width: 1px;
   border-bottom-style: solid;
 }
@@ -473,8 +474,8 @@ function relativeTime(iso: string): string {
   font-size: 15px;
 }
 .createBtn {
-  padding: 6px 10px;
-  border-radius: 14px;
+  padding: 8px 12px;
+  border-radius: 10px;
 }
 .createBtnText {
   color: #ffffff;
@@ -496,10 +497,6 @@ function relativeTime(iso: string): string {
   font-size: 11px;
   width: 12px;
 }
-.folder {
-  font-size: 14px;
-  margin-left: 6px;
-}
 .projectName {
   font-weight: 700;
   font-size: 15px;
@@ -510,7 +507,7 @@ function relativeTime(iso: string): string {
   display: flex;
   flex-direction: row;
   align-items: center;
-  padding: 12px 14px 12px 32px;
+  padding: 13px 16px 13px 32px;
   border-bottom-width: 1px;
   border-bottom-style: solid;
   border-left-width: 2px;
@@ -573,7 +570,7 @@ function relativeTime(iso: string): string {
 }
 .modalCard {
   width: 100%;
-  border-radius: 14px;
+  border-radius: 12px;
   border-width: 1px;
   border-style: solid;
   padding: 18px;

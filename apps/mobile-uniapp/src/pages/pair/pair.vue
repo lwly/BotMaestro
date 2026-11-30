@@ -210,16 +210,17 @@ function gotoSettings(): void {
   box-sizing: border-box;
   align-items: center;
   justify-content: center;
-  padding: calc(var(--status-bar-height) + 24px) 24px 24px;
+  padding: calc(var(--status-bar-height) + 24px) 24px
+    calc(24px + env(safe-area-inset-bottom));
 }
 .title {
-  font-size: 32px;
+  font-size: 30px;
   font-weight: 700;
   text-align: center;
 }
 .slogan {
   margin-top: 6px;
-  margin-bottom: 40px;
+  margin-bottom: 32px;
   font-size: 14px;
   text-align: center;
 }
@@ -239,8 +240,8 @@ function gotoSettings(): void {
   box-sizing: border-box;
   border-width: 1px;
   border-style: solid;
-  border-radius: 12px;
-  padding: 12px 16px;
+  border-radius: 10px;
+  padding: 14px 16px;
   font-size: 24px;
   letter-spacing: 10px;
   text-align: center;
@@ -260,7 +261,7 @@ function gotoSettings(): void {
   margin-top: 20px;
   width: 100%;
   padding: 14px 0;
-  border-radius: 12px;
+  border-radius: 10px;
   align-items: center;
   display: flex;
   justify-content: center;

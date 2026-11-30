@@ -30,14 +30,14 @@
     }
   ],
   "tabBar": {
-    "color": "#9aa0a6",
-    "selectedColor": "#2563eb",
-    "backgroundColor": "#ffffff",
+    "color": "#9ca3af",
+    "selectedColor": "#a5b4fc",
+    "backgroundColor": "#14161c",
     "borderStyle": "black",
     "list": [
-      { "pagePath": "pages/sessions/sessions", "text": "💬 会话" },
-      { "pagePath": "pages/devices/devices", "text": "🖥 设备" },
-      { "pagePath": "pages/me/me", "text": "👤 我的" }
+      { "pagePath": "pages/sessions/sessions", "text": "会话" },
+      { "pagePath": "pages/devices/devices", "text": "设备" },
+      { "pagePath": "pages/me/me", "text": "我的" }
     ]
   },
   "globalStyle": {
@@ -45,6 +45,6 @@
     "navigationBarTextStyle": "black",
     "navigationBarTitleText": "BotMaestro",
     "navigationBarBackgroundColor": "#ffffff",
-    "backgroundColor": "#f5f6f8"
+    "backgroundColor": "#0c0d10"
   }
 }
