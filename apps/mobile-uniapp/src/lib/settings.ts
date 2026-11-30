@@ -114,20 +114,41 @@ export function clearRelayOverride(): void {
 const DEFAULT_RELAY_HTTP = "http://127.0.0.1:8790";
 
 /**
- * 归一化为 REST 基址（http(s)://host[:port]，去掉 /ws 结尾）。
+ * 拆出覆盖地址里的查询串（如 ?sharecode=xxx，反代门禁参数）。
+ * 返回的 query 原样（含 ?），无查询串时为 ""。
+ */
+function splitRelayOverride(): { url: string; query: string } | null {
+  const override = getRelayOverride();
+  if (!override) return null;
+  const qi = override.indexOf("?");
+  return {
+    url: qi >= 0 ? override.slice(0, qi) : override,
+    query: qi >= 0 ? override.slice(qi) : "",
+  };
+}
+
+/**
+ * 归一化为 REST 基址（http(s)://host[:port]，去掉 /ws 结尾与查询串）。
  * 覆盖值允许 ws://、wss://、http://、https:// 任一写法。
+ * 注意：REST 调用时需在路径后拼上 resolveRelayHttpQuery()。
  */
 export function resolveRelayHttpBase(): string {
-  const override = getRelayOverride();
-  if (!override) return DEFAULT_RELAY_HTTP;
-  const url = override.replace(/^ws(s?):/, "http$1:").replace(/\/ws\/?$/, "");
+  const parts = splitRelayOverride();
+  if (!parts) return DEFAULT_RELAY_HTTP;
+  const url = parts.url.replace(/^ws(s?):/, "http$1:").replace(/\/ws\/?$/, "");
   return url.replace(/\/$/, "");
 }
 
-/** 归一化为 WSS 基址（ws(s)://host[:port]/ws）。 */
+/** REST 请求需携带的查询串（反代门禁参数，如 ?sharecode=xxx；默认 ""）。 */
+export function resolveRelayHttpQuery(): string {
+  return splitRelayOverride()?.query ?? "";
+}
+
+/** 归一化为 WSS 基址（ws(s)://host[:port]/ws[?query]），查询串原样保留。 */
 export function resolveRelayWsUrl(): string {
-  const override = getRelayOverride();
-  if (!override) return DEFAULT_RELAY_HTTP.replace(/^http/, "ws") + "/ws";
-  const url = override.replace(/^http(s?):/, "ws$1:");
-  return /\/ws\/?$/.test(url) ? url : url.replace(/\/$/, "") + "/ws";
+  const parts = splitRelayOverride();
+  if (!parts) return DEFAULT_RELAY_HTTP.replace(/^http/, "ws") + "/ws";
+  const url = parts.url.replace(/^http(s?):/, "ws$1:");
+  const wsPath = /\/ws\/?$/.test(url) ? url : url.replace(/\/$/, "") + "/ws";
+  return wsPath + parts.query;
 }

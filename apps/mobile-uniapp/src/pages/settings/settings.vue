@@ -91,7 +91,7 @@ function goBack(): void {
 
     <view class="section">
       <text class="hint" :style="{ color: theme.textDim }">
-        云端中转地址（远程部署时修改，如 ws://relay.example.com/ws）
+        云端中转地址（远程部署时修改，如 wss://relay.example.com/ws；带门禁参数的部署需连同 ?sharecode=... 一起填）
       </text>
       <input
         class="input"

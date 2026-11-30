@@ -17,8 +17,17 @@ async function unbind(): Promise<void> {
   const binding = getBinding();
   if (client && binding) {
     try {
-      const httpBase = binding.relayUrl.replace(/^ws/, "http").replace(/\/ws$/, "");
-      await httpPost(`${httpBase}/binding/unbind`, { mobileToken: binding.mobileToken });
+      // relayUrl 形如 ws(s)://host[:port]/ws[?query]：拆出查询串（反代门禁参数）
+      const qi = binding.relayUrl.indexOf("?");
+      const query = qi >= 0 ? binding.relayUrl.slice(qi) : "";
+      const wsUrl = qi >= 0 ? binding.relayUrl.slice(0, qi) : binding.relayUrl;
+      const httpBase = wsUrl
+        .replace(/^ws/, "http")
+        .replace(/\/ws\/?$/, "")
+        .replace(/\/$/, "");
+      await httpPost(`${httpBase}/binding/unbind${query}`, {
+        mobileToken: binding.mobileToken,
+      });
     } catch {
       /* 网络失败时仍本地退出 */
     }

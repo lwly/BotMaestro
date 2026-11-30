@@ -5,6 +5,7 @@ import { useTheme } from "../../theme";
 import { bindAndConnect } from "../../lib/connection";
 import {
   resolveRelayHttpBase,
+  resolveRelayHttpQuery,
   resolveRelayWsUrl,
   setRelayOverride,
 } from "../../lib/settings";
@@ -18,10 +19,12 @@ const code = ref("");
 const status = ref<"idle" | "claiming" | "connecting">("idle");
 const error = ref<string | null>(null);
 const relayHttpBase = ref(resolveRelayHttpBase());
+const relayHttpQuery = ref(resolveRelayHttpQuery());
 
 // 从设置页改完云端地址返回后立即生效（无需重启 App）
 onShow(() => {
   relayHttpBase.value = resolveRelayHttpBase();
+  relayHttpQuery.value = resolveRelayHttpQuery();
 });
 
 async function submit(): Promise<void> {
@@ -39,7 +42,7 @@ async function submit(): Promise<void> {
       };
     }>((resolve, reject) => {
       uni.request({
-        url: `${relayHttpBase.value}/pairing/claim`,
+        url: `${relayHttpBase.value}/pairing/claim${relayHttpQuery.value}`,
         method: "POST",
         header: { "content-type": "application/json" },
         data: { code: code.value, deviceName: "我的手机" },
@@ -96,6 +99,7 @@ function scanPair(): void {
         if (payload.relayUrl) {
           setRelayOverride(payload.relayUrl);
           relayHttpBase.value = resolveRelayHttpBase();
+          relayHttpQuery.value = resolveRelayHttpQuery();
         }
         const payloadCode = String(payload.code ?? "").replace(/\D/g, "");
         if (payloadCode.length === 6) {
