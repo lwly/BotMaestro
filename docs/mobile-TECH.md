@@ -2,20 +2,19 @@
 
 | 字段 | 内容 |
 |------|------|
-| 版本 | v0.1 |
-| 日期 | 2026-11-28 |
-| 状态 | 架构设计 + 任务分解 · 供工程师实现 |
+| 版本 | 当前实现 |
+| 日期 | 2026-12-01 |
+| 状态 | 与 `apps/mobile-uniapp`、`packages/relay-server` 对齐。下文若仍出现 Expo 或 `apps/mobile`，那是已废弃的选型，不要再按它建工程 |
 | 上游文档 | [mobile-PRD.md](./mobile-PRD.md)、[TECH.md](./TECH.md)、[SERVER.md](./SERVER.md) |
-| 读者 | 研发（本方案即实施清单） |
 
-已拍板决策（主理人确认，本方案不再讨论）：
+当前实现：
 
-1. 手机端 = **React Native (Expo)**，放 `apps/mobile`，与 monorepo 共享 TS 类型
-2. 云端中转 = **自建 Node + WSS**，新增 `packages/relay-server`；电脑端新增 Relay Client（harness 内）
-3. 原型期云端**不持久化 transcript 明文**（纯透传 + 在线状态）
-4. 配对 = 电脑端生成一次性配对码（5 分钟过期），手机扫码/输码绑定
-5. 原型期不做系统推送：App 内长连接 + 应用内通知
-6. 复用 `packages/protocol` 的 RuntimeEvent 契约，云端只透传
+1. 手机端是 **uni-app**（Vue 3 + Pinia），目录 `apps/mobile-uniapp`。H5 端口 5174。状态在 Pinia，不使用 Expo / zustand。
+2. 云端中转是 `packages/relay-server`（Node + WSS，默认 `:8790`）。电脑端 Relay Client 在 harness 内，远程指挥默认开启。
+3. relay **不落 transcript**。有 contentKey 之后，RPC 与运行时事件走密封帧；电脑端拒绝明文指令。密钥在配对二维码或设置页展示，不交给 relay 保存。解绑后更换密钥。
+4. 配对码一次性、约 5 分钟。扫码 JSON 含 `relayUrl`、`code`、`contentKey`。只输 6 位码必须再粘贴密钥。
+5. 不做系统推送。连接条 + 应用内通知开关。
+6. 信封与 RuntimeEvent 在 `@botmaestro/protocol`。手机审批裁决只有 `allow_once` 和 `deny`。
 
 ---
 
@@ -31,22 +30,21 @@
 | 流式回复跨公网 | 手机 ↔ 云端一条 WSS 长连接，RuntimeEvent 原样透传；`message.delta` 不做服务端解析 |
 | 断线补发不丢（F-MB-09） | **补发职责放电脑端 Harness**（它已有 transcript + `sseId` 单调序号）：手机重连时带 `since`，Relay Client 从 transcript 重放。云端无状态，天然满足「不持久化明文」 |
 | 审批安全（M-G5） | `approval.required` / 决策只是**事件与 RPC 透传**；超时 deny、Broker 唤醒、CLI spawn 全在电脑端本机执行 |
-| 手机与现有 monorepo 类型共享 | `apps/mobile` 通过 pnpm workspace 直接 import `@botmaestro/protocol`（类型 + Zod）；Metro 配 watchFolders |
+| 手机与 monorepo 类型共享 | `apps/mobile-uniapp` 依赖 `@botmaestro/protocol` |
 | 配对安全 | 一次性 6 位码 + 设备令牌双向隔离：desktop 用 `deviceToken`，手机用 `mobileToken`，互不可冒充 |
 
 #### 1.2 选型清单
 
 | 层级 | 选型 | 理由 |
 |------|------|------|
-| 手机框架 | **Expo SDK 52+ (React Native)** + **expo-router**（文件式路由） | 团队 React/TS 栈一致；expo-router 页面地图与 PRD §5.1 一一对应；Expo Web 可浏览器跑通原型 |
-| 手机状态 | **zustand** | 轻量；流式缓冲（按 turnId Map）+ 会话列表 + 连接状态一个 store 足够 |
-| 手机 Markdown | `react-native-markdown-display` | 现成、支持代码块；流式期间按 delta 追加渲染 |
-| 扫码 | `expo-camera` | 原型只需扫 QR；Expo Go 可用 |
-| 令牌存储 | `expo-secure-store` | mobileToken 不落 AsyncStorage 明文 |
+| 手机框架 | **uni-app**（Vue 3 + TS） | 一套代码出 H5 / App。页面在 `src/pages`：pair、sessions、devices、me、session、settings |
+| 手机状态 | **Pinia** | 项目、会话、消息、连接、未读 |
+| 扫码 | `uni.scanCode` | 真机增强；H5 以手输码 + 密钥为主 |
+| 令牌 | 本地存储 binding（mobileToken、relayUrl、contentKey） | contentKey 只留在手机与电脑，不上传 relay |
 | WSS 服务端 | **`ws` + Node http**（`packages/relay-server`） | 最小依赖、无框架心智；同一端口挂 HTTP（配对 claim/health）+ WS（透传） |
 | Relay Client | `ws`（harness 内新增 `services/relay/`） | 复用 Node ≥20；自动重连指数退避 |
 | 校验 | Zod（relay 信封 schema 进 `protocol`） | 与现有 RuntimeEvent 校验方式一致 |
-| 依赖方向 | `protocol` ← `relay-server` / `harness` / `apps/mobile` | 云端只 import 信封 schema，不 import harness |
+| 依赖方向 | `protocol` ← `relay-server` / `harness` / `apps/mobile-uniapp` | 云端只 import 信封 schema，不 import harness |
 
 > 不用 Socket.IO / NestJS / Colyseus：透传场景用裸 ws 最简单，信封自定义为 protocol 中的 Zod schema，三个端共享。
 
@@ -54,9 +52,9 @@
 
 ```
 ┌──────────────────────────┐   WSS (mobileToken)    ┌────────────────────────┐
-│ 手机 App apps/mobile      │◄──────────────────────►│ 云端 relay-server       │
-│ expo-router + zustand    │  信封透传（JSON 帧）      │ :8790  ws + http        │
-│ 只渲染 + 发 RPC           │                        │ 纯透传/在线状态/配对注册  │
+│ 手机 App mobile-uniapp   │◄──────────────────────►│ 云端 relay-server       │
+│ Vue 3 + Pinia            │  密封帧（有 contentKey）  │ :8790  ws + http        │
+│ 只渲染 + 发 RPC           │                        │ 纯内存 / 配对 / 转发     │
 └──────────────────────────┘                        └───────────▲────────────┘
                                                                 │ WSS 出站连接
                                                                 │ (deviceToken)
@@ -111,7 +109,7 @@
 | `packages/ui/src/components/SettingsModal.tsx` | 修改 | 「远程指挥」区块：开关、云端地址、显示 QR + 6 位码（复用现有 modal 风格） |
 | `packages/ui/src/components/QrCode.tsx` | 新增 | 零依赖 SVG QR 生成器（或 `qrcode` 生成 dataURL，二选一） |
 
-#### 2.4 手机 App `apps/mobile`（新增，pnpm-workspace 需加 `apps/*`）
+#### 2.4 手机 App（已落地为 `apps/mobile-uniapp`，下表 Expo 路径作废）
 
 | 文件 | 内容 |
 |------|------|

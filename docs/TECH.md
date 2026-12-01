@@ -2,9 +2,9 @@
 
 | 字段 | 内容 |
 |------|------|
-| 版本 | v0.2 |
-| 日期 | 2026-11-24 |
-| 状态 | 草案 · 对齐 [PRD.md](./PRD.md)；含 v1.x 账号/同步章 §19 |
+| 版本 | 当前实现 |
+| 日期 | 2026-12-01 |
+| 状态 | 对齐 [PRD.md](./PRD.md)。领域模型是 Project / Session，不是 Channel 阵容。下文里程碑段落里的「频道」只表示当时计划 |
 | 读者 | 研发、架构评审 |
 | 服务端详设 | [SERVER.md](./SERVER.md)（Harness 模块、路由、时序、分期；Sync 见 §6.4） |
 
@@ -26,12 +26,12 @@
 | 目标 | 技术交付物 |
 |------|------------|
 | G1 多 Bot 并行 | Turn 池 + 按 `threadId` 隔离的 SSE 订阅与缓冲 |
-| G2 三引擎 | `Driver` SPI + Cursor / Codex / CodeBuddy Adapter |
-| G3 审批 | `PermissionBroker` + 持久化审计 |
-| G4 Web + 桌面 | 同一 Vite 构建；Harness 静态托管 + Electron 内嵌子进程 |
-| G5 中文 | i18n 资源层（v1 可硬编码 zh-CN） |
-| G6 频道上下文 | Channel / Thread 键空间与 cwd、prompt 合并规则 |
-| G7 小队 | `TeamOrchestrator` + 队长分派协议（成员唤起 M2 P1） |
+| G2 多引擎 | `Driver` SPI + Codex / Cursor / CodeBuddy / DeepSeek |
+| G3 审批 | `PermissionBroker`。`approval.required` 来自 mock driver；真实 CLI 走各自权限模式 |
+| G4 Web + 桌面 + 手机 | 同一 Vite UI；Harness 静态托管 + Electron 子进程；手机 uni-app 经 relay |
+| G5 中文 | 界面硬编码 zh-CN |
+| G6 项目与会话 | `projects.json` + `sessions.json`；`threadId = sessionId`；cwd / prompt 见 §5.3 |
+| G7 小队 | `TeamOrchestrator`；成员事件写入同一 session transcript |
 
 ### 1.3 非目标（v1.0）
 
@@ -46,9 +46,9 @@
 ```
 ┌─────────────────────────────────────────────────────────────────┐
 │  Client（React 19 + TypeScript）                                 │
-│  · 三栏 IM UI（对齐 prototype）                                   │
+│  · 三栏：项目树 / 会话 / 详情（详情默认收起）                     │
 │  · EventSource / fetch → Harness                                  │
-│  · 本地状态：选中 channel / contact / 流式缓冲                     │
+│  · 本地状态：activeProjectId / activeSessionId / 流式缓冲          │
 └────────────────────────────┬────────────────────────────────────┘
                              │ HTTP (JSON) + SSE
                              │ 仅 127.0.0.1:8799（可配置）
@@ -56,8 +56,8 @@
 │  Harness（Node ≥20，单进程）                                      │
 │  ┌──────────┐ ┌─────────────┐ ┌──────────────┐ ┌──────────────┐ │
 │  │ HTTP API │ │ EventBus    │ │ Registry     │ │ TurnManager  │ │
-│  └────┬─────┘ └──────▲──────┘ │ bots/ch/team │ │ 并发 turn    │ │
-│       │              │        └──────────────┘ └──────┬───────┘ │
+│  │          │ │             │ │ proj/session │ │ 并发 turn    │ │
+│  └────┬─────┘ └──────▲──────┘ └──────────────┘ └──────┬───────┘ │
 │  ┌────▼──────────────┴────────────────────────────────▼───────┐ │
 │  │ TeamOrchestrator · PermissionBroker · TranscriptStore      │ │
 │  └────────────────────────────┬───────────────────────────────┘ │
@@ -68,7 +68,7 @@
                                 │ child_process spawn, stdio
               ┌─────────────────┼─────────────────┐
               ▼                 ▼                 ▼
-        Cursor Agent         Codex           CodeBuddy
+     Cursor / Codex / CodeBuddy / DeepSeek
 ```
 
 ### 2.2 部署形态
@@ -78,6 +78,7 @@
 | 开发 | `pnpm dev` 起 Harness + Vite proxy `/api` → 8799 | `localhost:5173` |
 | Web 生产 | `botmaestro serve`：静态 `dist/` + API 同端口 | `http://127.0.0.1:8799` |
 | Electron | 主进程 spawn Harness；`BrowserWindow` 加载同 URL 或 `file://`+代理 | macOS 13+ / Win10 x64 |
+| 手机 | 电脑端 Relay Client 主动连 relay `:8790`（默认开启） | uni-app，H5 `:5174` |
 
 数据根目录：`~/.botmaestro/`（Windows：`%USERPROFILE%\.botmaestro\`）。
 
@@ -137,61 +138,39 @@ bot/
 
 ## 5. 核心领域模型
 
-### 5.1 标识与 Thread 键
+### 5.1 标识
 
-```typescript
-// packages/protocol/src/ids.ts
-type ChannelId = string;
-type BotId = string;
-type TeamId = string;
+`sessionId` 生成时不含 `:`，因此 `threadId = sessionId`。transcript 文件为 `threads/<sessionId>.ndjson`。成员子 turn 与主会话共用这个 threadId，气泡用 `memberBotId` 区分。`memberSubThreadId()` 只作为 Driver 恢复的预留键，不单独落盘。
 
-function botThreadId(channelId: ChannelId, botId: BotId): string {
-  return `${channelId}:${botId}`;
-}
-
-function teamThreadId(channelId: ChannelId, teamId: TeamId): string {
-  return `team:${channelId}:${teamId}`;
-}
-
-// 成员子 turn 仅用于 Driver 会话恢复，不入用户可见 transcript 主键
-function memberTurnThreadId(
-  channelId: ChannelId,
-  teamId: TeamId,
-  memberBotId: BotId,
-): string {
-  return `team:${channelId}:${teamId}:member:${memberBotId}`;
-}
-```
+旧的 `botThreadId(channel, bot)` / `teamThreadId(...)` 仅供 `migrate-v06.ts` 找旧文件名。
 
 ### 5.2 实体（内存 + 磁盘）
 
 | 实体 | 存储路径 | 字段摘要 |
 |------|----------|----------|
-| Workspace 设置 | `settings.json` | 全局 cwd、引擎路径覆盖、主题 |
-| Channel | `channels.json` | id, name, sharedPrompt, cwd, botIds[], teamIds[] |
-| Bot | `bots/<id>/meta.json` | name, engine, model, prompt, cwd, avatar |
+| Workspace 设置 | `settings.json` | 全局 cwd、引擎路径、主题等。不含 API Key |
+| Project | `projects.json` | id, name, sharedPrompt, cwd。无 botIds / teamIds |
+| Session | `sessions.json` | id, projectId, targetType, targetId, name, pinned, archived, cwd?, extraPrompt? |
+| Bot | `bots/<id>/meta.json` | name, engine, model, prompt, cwd |
 | Team | `teams/<id>/meta.json` | name, captainBotId, memberBotIds[] |
-| Thread 索引 | `threads/index.json`（可选） | 未读、置顶、lastPreview、approvalPending |
-| Transcript | `threads/<threadId>.ndjson` | append-only 行：MessageEvent / 系统事件 |
+| Transcript | `threads/<sessionId>.ndjson` | append-only |
+
+若数据目录里仍有 `channels.json`，启动时迁移为 projects + sessions，不双写旧路由。
 
 ### 5.3 有效上下文（Turn 构造）
 
-与 PRD §3.1 一致，Harness 单一入口 `buildTurnContext()`：
-
 | 对话对象 | `botId` | `cwd` | `system` 拼接 |
 |----------|---------|-------|----------------|
-| Bot | 选中 bot | `channel.cwd ?? bot.cwd` | `bot.prompt` + `channel.sharedPrompt` |
-| 小队用户消息 | `team.captainBotId` | `channel.cwd ?? captain.cwd` | `teamOrchestrationPrompt` + captain + channel |
-| 成员子 turn | `memberBotId` | 同上 | `assignmentBrief` + member + channel |
-
-`assignmentBrief` 由 Orchestrator 从队长分派条目生成，不暴露给 UI 编辑。
+| Bot 会话 | `session.targetId` | `session.cwd ?? project.cwd ?? bot.cwd` | `bot.prompt` + `project.sharedPrompt` + `session.extraPrompt` |
+| 小队用户消息 | `team.captainBotId` | `session.cwd ?? project.cwd ?? captain.cwd` | 编排说明 + captain + project + extra |
+| 成员子 turn | `memberBotId` | 同上 | `assignmentBrief` + member + project |
 
 ### 5.4 并发与一致性
 
-- 同一 `threadId` **最多一个 active turn**（新消息排队或拒绝并提示「生成中」）。
-- 不同 thread / 不同 Bot **可并行**（G1）；TurnManager 维护 `Map<threadId, TurnState>`。
-- 写 transcript **串行 per file**（`fs.createWriteStream` + 队列），避免 NDJSON 交错损坏。
-- Registry 变更（删 Bot）带引用校验：小队 captain/member、频道 roster。
+- 同一 `sessionId` **最多一个 active turn**（忙碌时 409）。
+- 不同会话可并行。
+- 每个 transcript 文件串行追加。
+- 删 Bot：仍被小队引用则 `REFERENCED`；否则级联删除其会话。删项目级联其会话，最后一个项目返回 `LAST_PROJECT`。
 
 ---
 
@@ -207,7 +186,7 @@ data: {"v":1,"type":"message.delta",...}
 
 客户端：
 
-- 订阅：`GET /channels/:channelId/bots/:botId/events` 或 `.../teams/:teamId/events`
+- 订阅：`GET /sessions/:sessionId/events`
 - 重连：带 `Last-Event-ID`；服务端从 transcript + 内存 ring buffer 重放（buffer 默认 5min / 512 条）。
 
 ### 6.2 事件类型（最小集 + 扩展）
@@ -352,17 +331,19 @@ v1 采用 **JSON 代码块**，便于 Zod 校验、失败可降级：
 | Method | Path | 说明 |
 |--------|------|------|
 | GET | `/health` | `{ ok, version, engines: ProbeResult[] }` |
-| GET/POST/PATCH/DELETE | `/channels`, `/channels/:id` | CRUD；DELETE 校验至少 1 个频道 |
-| GET | `/channels/:id/roster` | bots + teams + thread 摘要 |
-| GET/POST/PATCH/DELETE | `/bots`, `/bots/:id` | 全局 Bot |
-| GET/POST/PATCH/DELETE | `/teams`, `/teams/:id` | 全局 Team |
-| POST | `/channels/:cid/bots/:bid/messages` | body: `{ text, images? }` → 202 + `turnId` |
-| POST | `/channels/:cid/teams/:tid/messages` | 队长接单 |
-| GET | `.../events` | SSE |
+| GET/POST/PATCH/DELETE | `/projects`, `/projects/:id` | 项目 CRUD；删最后一个 → `LAST_PROJECT` |
+| GET/POST | `/projects/:id/sessions` | 会话列表 / 新建 |
+| GET/PATCH/DELETE | `/sessions/:sessionId` | 会话；发消息与 SSE 也挂在这里 |
+| POST | `/sessions/:sessionId/messages` | Bot 与小队同一入口。202 `{ turnId, threadId }` |
+| GET | `/sessions/:sessionId/events` | SSE |
+| GET/POST/PATCH/DELETE | `/bots`, `/bots/:id` | 全局 Bot；`GET .../impact` |
+| GET/POST/PATCH/DELETE | `/teams`, `/teams/:id` | 全局 Team；`GET .../impact` |
 | POST | `/turns/:turnId/interrupt` | 停止 |
-| POST | `/approvals/:id` | body: `{ decision }` |
-| GET | `/settings` | PATCH 全局设置 |
-| GET | `/transcripts/:threadId` | 分页拉历史（Web 首屏） |
+| POST | `/approvals/:id` | `{ decision }`：桌面 `allow_once` / `allow_dir` / `deny`；手机 RPC 只有前两者里的 `allow_once` 与 `deny` |
+| GET/PATCH | `/settings` | 全局设置 |
+| GET/PUT/POST | `/relay/status`、`/relay/url`、`/relay/pairing-code` | 远程指挥。默认开启 |
+| GET | `/engines/status`、`/engines/:id/models` | 探测与模型目录 |
+| GET/DELETE | `/transcripts/:threadId` | threadId = sessionId |
 
 ### 9.2 错误模型
 
@@ -382,16 +363,16 @@ HTTP 4xx/5xx + 中文 `message`；UI 统一 toast / 内联。
 
 ### 10.1 与原型关系
 
-- **信息架构、交互、文案**：以 `prototype/index.html` + `app.js` 为验收基准。
-- **状态**：原型 `localStorage` → 正式版由 Harness 为真相源；UI 维护轻量缓存（React Query 或自研 store）。
-- **迁移策略**：先 1:1 复刻 DOM/CSS 变量，再组件化（`ChannelTabs`, `ContactList`, `ChatTranscript`, `ApprovalCard`）。
+- **信息架构**以 `packages/ui` 为准：项目树、会话、设置弹窗六个 Tab。`prototype/` 按这套界面反向对齐，供对照，不再驱动实现。
+- **状态**：Harness 为真相源。UI 用 `useWorkspace` / `useHarnessChat`，选中项是 `activeProjectId` 与 `activeSessionId`。
+- 详情面板与顶部上下文条默认收起。主题默认深色。
 
 ### 10.2 状态划分
 
 | 状态 | 位置 |
 |------|------|
-| channels / bots / teams 列表 | 服务端 + React Query 缓存 |
-| 当前 channelId、选中 contact（bot \| team） | URL 查询参数 + UI store（`?channel=&bot=`） |
+| projects / sessions / bots / teams | Harness + `useWorkspace` |
+| 当前项目与会话 | UI store（`activeProjectId` / `activeSessionId`） |
 | 流式文本缓冲 | 按 `turnId` 的 Map，completed 后清入 transcript |
 | Harness 连接 | `/health` 轮询 + 顶栏指示 |
 
@@ -404,7 +385,7 @@ HTTP 4xx/5xx + 中文 `message`；UI 统一 toast / 内联。
 ### 10.4 性能
 
 - 虚拟列表（长会话）；Markdown 增量解析节流（`requestAnimationFrame`）。
-- 首屏：`GET roster` + 当前 thread transcript 快照，再挂 SSE。
+- 首屏：`GET /projects/:id/sessions` + `GET /transcripts/:sessionId`，再挂 SSE。
 
 ---
 
@@ -563,14 +544,14 @@ Renderer
 {memberLines}
 
 职责：理解用户任务 → 拆解 → 用 botmaestro-assignments JSON 块分派 → 汇总成员结果后回复用户。
-约束：遵守频道共享指令；执行命令与写文件遵守审批规则。
+约束：遵守项目指令；mock driver 的命令与写文件走审批卡片。真实 CLI 遵守该 CLI 自己的权限模式。
 ```
 
 ---
 
 ## 19. 账号与云端同步（v1.x · G9–G11）
 
-对齐 PRD §1.4 G9–G11、§4.10。本章指导 M5 实现；v1.0 仅预留 DTO 与设置页占位（未登录路径与今日本机模式一致）。
+对齐 PRD 的账号与同步目标。Harness 已提供本机 mock：`/account/*` 与 `/sync/*`。未登录时项目和会话路径与登录前一致。生产 remote 后端仍是部署选项，不是默认。
 
 ### 19.1 进程边界
 
@@ -601,7 +582,7 @@ DTO / OpenAPI 草案字段见 `@botmaestro/protocol`（`LoginRequest`、`Session
 
 | 分类 | 内容（示例） | 默认同步 |
 |------|--------------|----------|
-| **可同步** | `channels.json`、Bot/Team `meta.json`、thread 索引（未读/置顶） | 是 |
+| **可同步** | `projects.json`、`sessions.json`、Bot/Team `meta.json`（未读、置顶、归档在会话上） | 是 |
 | **可选同步** | 会话 transcript（NDJSON） | 按用户 `SyncPolicy.transcript`（`off` / `selected` / `all`） |
 | **禁止同步** | 引擎 API Key / Keychain、CLI 路径、`approval` 审计、本机绝对路径敏感扩展、Harness 进程配置中的密钥 | **永不** |
 
@@ -651,7 +632,7 @@ Harness 通过配置项（如 `sync.baseUrl`、`sync.mode=mock|remote`）切换�
 ### 19.7 设置页与未登录路径
 
 - 设置页展示「账号登录」「同步」：上次同步时间、失败重试、暂停同步、删除云端数据（保留本机）；控件对齐 `SettingsModal`。
-- 未登录 / 暂停同步：不发起 Sync；频道 / Bot / 对话路径与 v1.0 一致。
+- 未登录 / 暂停同步：不发起 Sync。项目、Bot、会话的本机路径保持可用。
 
 ---
 

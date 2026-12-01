@@ -2,84 +2,10 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>BotMaestro · 设置</title>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="settings-page.css" />
+  <meta http-equiv="refresh" content="0; url=index.html#settings" />
+  <title>设置已并入主界面</title>
 </head>
-<body data-page="settings">
-  <p class="top-link"><a href="index.html">← 返回主界面</a></p>
-  <div id="settingsPage" class="wrap">
-    <header>
-      <h1>设置</h1>
-      <button type="button" id="themeToggle">切换主题</button>
-    </header>
-    <nav class="tabs" aria-label="设置分类">
-      <button class="active" type="button" data-settings-tab="engines">引擎</button>
-      <button type="button" data-settings-tab="general">通用</button>
-      <button type="button" data-settings-tab="appearance">外观</button>
-      <button type="button" data-settings-tab="about">关于</button>
-    </nav>
-    <main>
-      <section class="settings-panel" data-settings-panel="engines">
-        <h2>本地 CLI 引擎</h2>
-        <div class="engine-row">
-          <strong>Cursor Agent</strong>
-          <input id="setCursorPath" class="engine-path" data-engine="cursor" type="text" />
-          <span class="tag ok" data-engine-tag="cursor">已登录</span>
-        </div>
-        <div class="engine-row">
-          <strong>Codex</strong>
-          <input id="setCodexPath" class="engine-path" data-engine="codex" type="text" />
-          <span class="tag ok" data-engine-tag="codex">已安装</span>
-        </div>
-        <div class="engine-row">
-          <strong>CodeBuddy</strong>
-          <input id="setBuddyPath" class="engine-path" data-engine="codebuddy" type="text" placeholder="例如 codebuddy.exe" />
-          <span class="tag warn" data-engine-tag="codebuddy">未配置</span>
-        </div>
-        <div class="actions">
-          <button class="btn btn-primary" type="button" id="btnDetectEngines">检测全部引擎</button>
-          <button class="btn btn-ghost" type="button" id="btnResetPath">恢复默认 PATH</button>
-        </div>
-      </section>
-      <section class="settings-panel hidden" data-settings-panel="general">
-        <h2>Harness</h2>
-        <label for="setPort">监听端口（127.0.0.1）</label>
-        <input id="setPort" type="number" />
-        <label for="setTimeout">审批超时（分钟）</label>
-        <select id="setTimeout">
-          <option value="5">5</option>
-          <option value="15">15</option>
-          <option value="30">30</option>
-        </select>
-        <label><input id="setAnalytics" type="checkbox" /> 匿名使用统计</label>
-      </section>
-      <section class="settings-panel hidden" data-settings-panel="appearance">
-        <h2>外观</h2>
-        <label for="setTheme">主题</label>
-        <select id="setTheme">
-          <option value="system">跟随系统</option>
-          <option value="dark">深色</option>
-          <option value="light">浅色</option>
-        </select>
-      </section>
-      <section class="settings-panel hidden" data-settings-panel="about">
-        <h2>关于</h2>
-        <p class="hint">BotMaestro 高保真原型 · 数据保存在浏览器 localStorage</p>
-        <button type="button" class="btn btn-ghost" id="btnClearData">重置演示数据</button>
-      </section>
-      <button type="button" id="btnSaveSettings" class="btn btn-primary save-bar">保存设置</button>
-    </main>
-  </div>
-  <script src="app.js"></script>
-  <script>
-    document.getElementById("btnClearData")?.addEventListener("click", () => {
-      localStorage.removeItem("botmaestro_prototype_workspace");
-      localStorage.removeItem("botmaestro_prototype_bots");
-      localStorage.removeItem("botmaestro_prototype_settings");
-      location.reload();
-    });
-  </script>
+<body>
+  <p>设置在主界面弹窗里。<a href="index.html#settings">打开</a></p>
 </body>
 </html>

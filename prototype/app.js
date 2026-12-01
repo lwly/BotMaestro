@@ -1,1526 +1,628 @@
-/* BotMaestro 交互原型 · 频道 + localStorage */
-(function () {
-  const STORAGE_WORKSPACE = "botmaestro_prototype_workspace";
-  const STORAGE_BOTS_LEGACY = "botmaestro_prototype_bots";
-  const STORAGE_SETTINGS = "botmaestro_prototype_settings";
-  const STORAGE_THEME = "botmaestro_prototype_theme";
-  const WORKSPACE_VERSION = 3;
+const KEY = "botmaestro_prototype_v4";
 
-  const ENGINE_META = {
-    cursor: { label: "Cursor Agent", pillClass: "cursor", icon: "mouse-pointer-2", models: ["composer-2", "auto"] },
-    codex: { label: "Codex", pillClass: "codex", icon: "cpu", models: ["gpt-5.4-codex", "auto"] },
-    codebuddy: { label: "CodeBuddy", pillClass: "codebuddy", icon: "sparkles", models: ["default", "auto"] },
-  };
+const seed = () => ({
+  version: 4,
+  view: "desktop",
+  theme: "dark",
+  activeProjectId: "work",
+  activeSessionId: "sess-work-eng",
+  expanded: { work: true, personal: false },
+  ctxOpen: false,
+  detailOpen: false,
+  modal: null,
+  settingsTab: "account",
+  menu: null,
+  loggedIn: false,
+  email: "",
+  mobileTab: "sessions",
+  mobileScreen: "tabs",
+  paired: true,
+  draft: "",
+  busy: false,
+  notice: "",
+  projects: [
+    { id: "work", name: "工作", sharedPrompt: "本项目用于 bot 项目研发。", cwd: "~/work/project/bot" },
+    { id: "personal", name: "个人", sharedPrompt: "学习与实验。", cwd: "~/notes" },
+  ],
+  bots: [
+    { id: "eng", name: "工程助手", engine: "Codex", prompt: "你是本项目的工程助手。" },
+    { id: "review", name: "代码评审", engine: "Codex", prompt: "侧重只读分析与风险列表。" },
+  ],
+  teams: [{ id: "squad-dev", name: "研发小队", captainBotId: "eng", memberBotIds: ["review"] }],
+  sessions: [
+    { id: "sess-work-eng", projectId: "work", targetType: "bot", targetId: "eng", name: "工程助手", pinned: true, archived: false },
+    { id: "sess-work-review", projectId: "work", targetType: "bot", targetId: "review", name: "代码评审", pinned: false, archived: false },
+    { id: "sess-work-squad", projectId: "work", targetType: "team", targetId: "squad-dev", name: "研发小队", pinned: false, archived: false },
+    { id: "sess-personal-eng", projectId: "personal", targetType: "bot", targetId: "eng", name: "工程助手", pinned: false, archived: false },
+  ],
+  messages: {
+    "sess-work-eng": [
+      { id: "u1", role: "user", text: "帮我看一下健康检查怎么暴露。" },
+      { id: "a1", role: "assistant", name: "工程助手", text: "Harness 在 127.0.0.1:8799 提供 GET /health。桌面和 Web 共用这一条。" },
+    ],
+    "sess-work-review": [],
+    "sess-work-squad": [
+      { id: "u2", role: "user", text: "给小队一个任务：核对审批卡片文案。" },
+      { id: "a2", role: "assistant", name: "工程助手 · 队长", text: "我来拆。评审看按钮，我汇总差异。" },
+      { id: "m2", role: "member", name: "代码评审", text: "桌面是允许一次 / 允许目录 / 拒绝。手机只有允许一次和拒绝。" },
+      { id: "ap1", kind: "approval", summary: "mock: 写入 docs/PRD.md", state: "pending" },
+    ],
+    "sess-personal-eng": [],
+  },
+});
 
-  const DEFAULT_CHANNELS = [
-    {
-      id: "work",
-      name: "工作",
-      sharedPrompt: "本频道用于 bot 项目研发：优先 Harness、Driver、原型与测试。",
-      cwd: "/Users/you/work/project/bot",
-      botIds: ["eng", "review", "docs"],
-      teamIds: ["squad-dev"],
-    },
-    {
-      id: "personal",
-      name: "个人",
-      sharedPrompt: "学习笔记与个人实验，不要修改生产仓库。",
-      cwd: "~/notes",
-      botIds: ["study"],
-      teamIds: [],
-    },
-  ];
+let state = load();
+let timer = 0;
 
-  const DEFAULT_TEAMS = [
-    {
-      id: "squad-dev",
-      name: "研发小队",
-      avatar: "队",
-      subtitle: "队长接单并分派成员",
-      captainBotId: "eng",
-      memberBotIds: ["review", "docs"],
-      threads: {
-        work: {
-          time: "20:15",
-          preview: "队长：已安排评审与文档",
-          unread: 0,
-          pinned: true,
-          approvalPending: false,
-          messages: [
-            { role: "user", text: "帮我把 harness 权限模型梳理一遍，并更新 PRD 相关段落。" },
-            {
-              role: "bot",
-              name: "研发小队 · 队长 工程助手",
-              html: `收到任务。我将作为<strong>队长</strong>协调本小队：<br/>
-                <strong>① 代码评审</strong> 只读审查权限边界；<strong>② 文档官</strong> 同步 PRD。<br/>
-                我先产出实施计划，再依次唤醒成员。`,
-              chips: ["队长接单", "待分派 ×2"],
-              teamMeta: { kind: "plan" },
-            },
-            {
-              role: "bot",
-              name: "代码评审 · 成员",
-              html: "【成员回报】发现 3 点：审批超时、SSE 快照、cwd 校验。",
-              chips: ["成员完成"],
-              teamMeta: { memberId: "review" },
-            },
-          ],
-        },
-        personal: emptyThread(),
-      },
-    },
-  ];
+function load() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(KEY) || "null");
+    if (raw && raw.version === 4 && raw.projects && raw.sessions) return raw;
+  } catch { /* 旧原型数据直接换新种子 */ }
+  return seed();
+}
 
-  const DEFAULT_BOTS = [
-    {
-      id: "eng",
-      name: "工程助手",
-      avatar: "工",
-      avatarClass: "cursor",
-      engine: "cursor",
-      model: "composer-2",
-      subtitle: "专注本仓库实现与重构",
-      prompt: "你是资深工程师。改代码前说明计划；执行命令和写文件前必须等待用户批准。",
-      cwd: "/Users/you/work/project/bot",
-      threads: {
-        work: {
-          time: "21:38",
-          preview: "等待你批准运行测试…",
-          unread: 1,
-          pinned: false,
-          approvalPending: true,
-          messages: [
-            {
-              role: "bot",
-              name: "工程助手 · Cursor Agent",
-              html: `我已阅读 <code>src/harness/registry.ts</code>。建议在 Driver 层增加 <strong>Cursor Agent</strong> 的 stream 解析，并把审批统一交给 Broker。`,
-              chips: ["已读 4 个文件", "准备运行测试"],
-              approval: { type: "Shell 命令", cmd: "pnpm test --filter @bot/harness" },
-            },
-            { role: "user", text: "先跑 harness 单测，如果有失败把日志贴回来，不要改 prod 配置。" },
-            {
-              role: "bot",
-              name: "工程助手",
-              html: `明白。我会在频道工作目录下执行测试，不涉及 <code>.env</code> 与远程密钥。`,
-            },
-          ],
-        },
-        personal: emptyThread(),
-      },
-    },
-    {
-      id: "review",
-      name: "代码评审",
-      avatar: "审",
-      avatarClass: "codex",
-      engine: "codex",
-      model: "gpt-5.4-codex",
-      subtitle: "只读审查",
-      prompt: "只做代码审查，不修改文件。输出按严重程度分级。",
-      cwd: "/Users/you/work/project/bot",
-      threads: {
-        work: {
-          time: "昨天",
-          preview: "已总结 3 个潜在问题",
-          unread: 0,
-          pinned: false,
-          approvalPending: false,
-          messages: [
-            { role: "user", text: "看看 harness 的权限模型有没有漏洞。" },
-            {
-              role: "bot",
-              name: "代码评审 · Codex",
-              html: "发现 3 点：<strong>1.</strong> 审批超时策略需明确；<strong>2.</strong> SSE 重连应补快照；<strong>3.</strong> 路径遍历需校验 cwd。",
-              chips: ["已读 12 个文件"],
-            },
-          ],
-        },
-        personal: emptyThread(),
-      },
-    },
-    {
-      id: "docs",
-      name: "文档官",
-      avatar: "文",
-      avatarClass: "buddy",
-      engine: "codebuddy",
-      model: "default",
-      subtitle: "文档与 PRD",
-      prompt: "输出结构化中文文档，偏产品和研发协作。",
-      cwd: "/Users/you/work/project/bot",
-      threads: {
-        work: {
-          time: "周一",
-          preview: "PRD 第二节已生成",
-          unread: 0,
-          pinned: false,
-          approvalPending: false,
-          messages: [
-            { role: "user", text: "把 PRD 里的里程碑改写成表格。" },
-            { role: "bot", name: "文档官 · CodeBuddy", html: "已在 <code>docs/PRD.md</code> 第二节补充 M0–M4 表格（原型演示）。" },
-          ],
-        },
-        personal: emptyThread(),
-      },
-    },
-    {
-      id: "study",
-      name: "学习笔记",
-      avatar: "学",
-      avatarClass: "neutral",
-      engine: "codex",
-      model: "auto",
-      subtitle: "个人学习",
-      prompt: "用简短中文解释概念，并给一例代码。",
-      cwd: "~/notes",
-      threads: {
-        personal: {
-          time: "11/18",
-          preview: "Rust 所有权要点",
-          unread: 0,
-          pinned: false,
-          approvalPending: false,
-          messages: [
-            { role: "user", text: "用三句话讲 Rust 所有权。" },
-            {
-              role: "bot",
-              name: "学习笔记 · Codex",
-              html: "每个值有唯一所有者；赋值/传参转移所有权；离开作用域则 drop。",
-            },
-          ],
-        },
-        work: emptyThread(),
-      },
-    },
-  ];
+function save() {
+  localStorage.setItem(KEY, JSON.stringify(state));
+}
 
-  function emptyThread() {
-    return { messages: [], preview: "暂无消息", time: "", unread: 0, pinned: false, approvalPending: false };
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, (c) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  }[c]));
+}
+
+function botById(id) {
+  return state.bots.find((b) => b.id === id);
+}
+
+function teamById(id) {
+  return state.teams.find((t) => t.id === id);
+}
+
+function sessionById(id) {
+  return state.sessions.find((s) => s.id === id);
+}
+
+function projectById(id) {
+  return state.projects.find((p) => p.id === id);
+}
+
+function targetOf(session) {
+  if (!session) return null;
+  return session.targetType === "team" ? teamById(session.targetId) : botById(session.targetId);
+}
+
+function engineOf(session) {
+  if (!session) return "";
+  if (session.targetType === "team") {
+    const team = teamById(session.targetId);
+    const cap = team && botById(team.captainBotId);
+    return cap ? `队长 · ${cap.engine}` : "小队";
   }
+  const bot = botById(session.targetId);
+  return bot ? bot.engine : "";
+}
 
-  const DEFAULT_SETTINGS = {
-    engines: {
-      cursor: { path: "/usr/local/bin/cursor agent", status: "ok", statusLabel: "已登录" },
-      codex: { path: "codex", status: "ok", statusLabel: "已安装" },
-      codebuddy: { path: "", status: "warn", statusLabel: "未配置" },
-    },
-    port: 8799,
-    dataDir: "~/.botmaestro",
-    approvalTimeout: "5",
-    theme: "system",
-    analytics: false,
-    language: "zh-CN",
-    version: "0.1.0",
-  };
+function render() {
+  document.documentElement.dataset.theme = state.theme;
+  const badgeButtons = document.querySelectorAll(".badge button");
+  badgeButtons.forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.view === state.view);
+  });
+  document.getElementById("stage").innerHTML = state.view === "mobile" ? phone() : desktop();
+  save();
+}
 
-  let state = {
-    channels: [],
-    bots: [],
-    teams: [],
-    settings: {},
-    selectedChannelId: "work",
-    selectedBotId: "eng",
-    selectedTeamId: null,
-    searchQuery: "",
-    stopSimulated: false,
-    harnessConnected: true,
-    editingChannelId: null,
-    editingTeamId: null,
-  };
-
-  function migrateLegacyBots(legacyBots) {
-    const channels = structuredClone(DEFAULT_CHANNELS).map((c) => ({ ...c, teamIds: c.teamIds || [] }));
-    const bots = legacyBots.map((b) => {
-      const chId = b.channel || "work";
-      const thread = {
-        messages: b.messages || [],
-        preview: b.preview || "暂无消息",
-        time: b.time || "",
-        unread: b.unread || 0,
-        pinned: !!b.pinned,
-        approvalPending: !!b.approvalPending,
-      };
-      const { channel, messages, preview, time, unread, pinned, approvalPending, ...rest } = b;
-      const threads = { [chId]: thread };
-      for (const c of channels) {
-        if (c.id !== chId && c.botIds.includes(b.id)) threads[c.id] = emptyThread();
-      }
-      return { ...rest, threads };
-    });
-    for (const b of legacyBots) {
-      const chId = b.channel || "work";
-      const ch = channels.find((c) => c.id === chId);
-      if (ch && !ch.botIds.includes(b.id)) ch.botIds.push(b.id);
-    }
-    return { version: 2, channels, bots, teams: [] };
-  }
-
-  function migrateV2ToV3(ws) {
-    const teams = structuredClone(DEFAULT_TEAMS);
-    const channels = (ws.channels || []).map((ch) => ({
-      ...ch,
-      teamIds:
-        ch.teamIds ||
-        (ch.id === "work" ? teams.map((t) => t.id) : []),
-    }));
-    for (const t of teams) {
-      if (!t.threads) t.threads = {};
-      for (const ch of channels) {
-        if (ch.teamIds?.includes(t.id) && !t.threads[ch.id]) t.threads[ch.id] = emptyThread();
-      }
-    }
-    return { version: WORKSPACE_VERSION, channels, bots: ws.bots || [], teams };
-  }
-
-  function loadWorkspace() {
-    try {
-      const raw = localStorage.getItem(STORAGE_WORKSPACE);
-      if (raw) {
-        const ws = JSON.parse(raw);
-        if (ws.version === WORKSPACE_VERSION && ws.channels && ws.bots && ws.teams) return ws;
-        if (ws.version === 2 && ws.channels && ws.bots) return migrateV2ToV3(ws);
-      }
-    } catch (_) {}
-    try {
-      const legacy = localStorage.getItem(STORAGE_BOTS_LEGACY);
-      if (legacy) return migrateV2ToV3(migrateLegacyBots(JSON.parse(legacy)));
-    } catch (_) {}
-    return {
-      version: WORKSPACE_VERSION,
-      channels: structuredClone(DEFAULT_CHANNELS),
-      bots: structuredClone(DEFAULT_BOTS),
-      teams: structuredClone(DEFAULT_TEAMS),
-    };
-  }
-
-  function saveWorkspace() {
-    localStorage.setItem(
-      STORAGE_WORKSPACE,
-      JSON.stringify({
-        version: WORKSPACE_VERSION,
-        channels: state.channels,
-        bots: state.bots,
-        teams: state.teams,
-      })
-    );
-  }
-
-  function loadSettings() {
-    try {
-      const raw = localStorage.getItem(STORAGE_SETTINGS);
-      if (raw) return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
-    } catch (_) {}
-    return structuredClone(DEFAULT_SETTINGS);
-  }
-
-  function saveSettings() {
-    localStorage.setItem(STORAGE_SETTINGS, JSON.stringify(state.settings));
-  }
-
-  function toast(message, type = "info") {
-    let root = document.getElementById("toastRoot");
-    if (!root) {
-      root = document.createElement("div");
-      root.id = "toastRoot";
-      root.className = "toast-root";
-      document.body.appendChild(root);
-    }
-    const el = document.createElement("div");
-    el.className = `toast toast-${type}`;
-    el.textContent = message;
-    root.appendChild(el);
-    requestAnimationFrame(() => el.classList.add("show"));
-    setTimeout(() => {
-      el.classList.remove("show");
-      setTimeout(() => el.remove(), 300);
-    }, 2800);
-  }
-
-  function applyTheme(themeLight) {
-    document.body.classList.toggle("theme-light", themeLight);
-    localStorage.setItem(STORAGE_THEME, themeLight ? "light" : "dark");
-    const btn = document.getElementById("themeToggle");
-    if (btn) btn.textContent = themeLight ? "切换深色" : "切换浅色";
-  }
-
-  function initTheme() {
-    const saved = localStorage.getItem(STORAGE_THEME);
-    applyTheme(saved === "light");
-    document.getElementById("themeToggle")?.addEventListener("click", () => {
-      applyTheme(!document.body.classList.contains("theme-light"));
-    });
-  }
-
-  function getChannel(id) {
-    return state.channels.find((c) => c.id === id);
-  }
-
-  function getBot(id) {
-    return state.bots.find((b) => b.id === id);
-  }
-
-  function getTeam(id) {
-    return state.teams.find((t) => t.id === id);
-  }
-
-  function getTeamThread(team, channelId = state.selectedChannelId) {
-    if (!team) return emptyThread();
-    if (!team.threads) team.threads = {};
-    if (!team.threads[channelId]) team.threads[channelId] = emptyThread();
-    return team.threads[channelId];
-  }
-
-  function teamsInChannel(chId = state.selectedChannelId) {
-    const ch = getChannel(chId);
-    if (!ch) return [];
-    const ids = ch.teamIds || [];
-    return ids.map((id) => getTeam(id)).filter(Boolean);
-  }
-
-  function teamRoster(team) {
-    if (!team) return { captain: null, members: [] };
-    return {
-      captain: getBot(team.captainBotId),
-      members: (team.memberBotIds || []).map((id) => getBot(id)).filter(Boolean),
-    };
-  }
-
-  function teamCaptainPrompt(team) {
-    const { captain, members } = teamRoster(team);
-    const lines = members.map((m) => `- ${m.name}（${m.id}）：${m.subtitle || engineLabel(m.engine)}`);
-    return `你是小队「${team.name}」的队长（${captain?.name || "未知"}）。用户发给本小队的任务全部由你接收与拆解；你负责分派、汇总并回复用户。可用成员：\n${lines.join("\n")}`;
-  }
-
-  function getThread(bot, channelId = state.selectedChannelId) {
-    if (!bot) return emptyThread();
-    if (!bot.threads) bot.threads = {};
-    if (!bot.threads[channelId]) bot.threads[channelId] = emptyThread();
-    return bot.threads[channelId];
-  }
-
-  function effectiveCwd(channel, bot) {
-    return channel?.cwd || bot?.cwd || "~";
-  }
-
-  function channelUnread(ch) {
-    const fromBots = ch.botIds.reduce((n, id) => n + (getThread(getBot(id), ch.id).unread || 0), 0);
-    const fromTeams = (ch.teamIds || []).reduce(
-      (n, id) => n + (getTeamThread(getTeam(id), ch.id).unread || 0),
-      0
-    );
-    return fromBots + fromTeams;
-  }
-
-  function botsInChannel(chId = state.selectedChannelId) {
-    const ch = getChannel(chId);
-    if (!ch) return [];
-    return ch.botIds.map((id) => getBot(id)).filter(Boolean);
-  }
-
-  function engineLabel(engine) {
-    return ENGINE_META[engine]?.label || engine;
-  }
-
-  function escapeHtml(s) {
-    return String(s)
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;");
-  }
-
-  function formatUserText(text) {
-    return escapeHtml(text);
-  }
-
-  function closeAllPopovers() {
-    ["modelMenu", "moreMenu", "ctxMenu", "teamCtxMenu", "channelCtxMenu"].forEach((id) => {
-      document.getElementById(id)?.classList.add("hidden");
-    });
-  }
-
-  function activeChatPeer() {
-    if (state.selectedTeamId) {
-      const team = getTeam(state.selectedTeamId);
-      const captain = getBot(team?.captainBotId);
-      return { kind: "team", team, captain, thread: getTeamThread(team) };
-    }
-    const bot = getBot(state.selectedBotId);
-    return { kind: "bot", bot, captain: null, team: null, thread: getThread(bot) };
-  }
-
-  function renderChannelBar() {
-    const bar = document.getElementById("channelBar");
-    if (!bar) return;
-    const tabs = state.channels
-      .map((ch) => {
-        const active = ch.id === state.selectedChannelId ? " active" : "";
-        const unread = channelUnread(ch);
-        const badge = unread > 0 ? `<span class="ch-unread">${unread}</span>` : "";
-        return `<button type="button" class="channel-tab${active}" data-channel-id="${escapeHtml(ch.id)}" title="${escapeHtml(ch.sharedPrompt)}">${escapeHtml(ch.name)}${badge}</button>`;
-      })
-      .join("");
-    bar.innerHTML = `${tabs}<button type="button" class="channel-tab channel-add" id="btnAddChannel" title="新建频道">+</button>`;
-    bar.querySelectorAll("[data-channel-id]").forEach((btn) => {
-      btn.addEventListener("click", () => selectChannel(btn.dataset.channelId));
-      btn.addEventListener("contextmenu", (e) => openChannelContextMenu(e, btn.dataset.channelId));
-    });
-    document.getElementById("btnAddChannel")?.addEventListener("click", () => openChannelModal(null));
-    const label = document.getElementById("currentChannelLabel");
-    const ch = getChannel(state.selectedChannelId);
-    if (label && ch) label.textContent = `${ch.name} 频道`;
-  }
-
-  function renderSidebar() {
-    const listEl = document.getElementById("botList");
-    if (!listEl) return;
-    const q = state.searchQuery.trim().toLowerCase();
-    const teams = teamsInChannel()
-      .filter((team) => {
-        if (!q) return true;
-        const t = getTeamThread(team);
-        const { captain, members } = teamRoster(team);
-        const names = [team.name, captain?.name, ...members.map((m) => m.name), t.preview].filter(Boolean).join(" ");
-        return names.toLowerCase().includes(q);
-      })
-      .sort((a, b) => {
-        const pa = getTeamThread(a).pinned ? 1 : 0;
-        const pb = getTeamThread(b).pinned ? 1 : 0;
-        return pb - pa;
-      });
-
-    const bots = botsInChannel()
-      .filter((b) => {
-        if (!q) return true;
-        const t = getThread(b);
-        return b.name.toLowerCase().includes(q) || t.preview.toLowerCase().includes(q);
-      })
-      .sort((a, b) => {
-        const pa = getThread(a).pinned ? 1 : 0;
-        const pb = getThread(b).pinned ? 1 : 0;
-        return pb - pa;
-      });
-
-    const teamHtml = teams
-      .map((team) => {
-        const t = getTeamThread(team);
-        const { captain, members } = teamRoster(team);
-        const active = team.id === state.selectedTeamId ? " active" : "";
-        const unread = t.unread > 0 ? `<span class="unread">${t.unread}</span>` : "";
-        const dot = active ? `<span class="badge-dot" title="在线"></span>` : "";
-        const roster = `队长 ${captain?.name || "—"} · 成员 ${members.length}`;
-        return `<article class="bot-item team-item${active}" data-team-id="${team.id}" tabindex="0">
-          <div class="avatar team-avatar" aria-hidden="true">${escapeHtml(team.avatar)}${dot}</div>
-          <div class="bot-meta">
-            <div class="bot-row">
-              <span class="bot-name">${escapeHtml(team.name)}<span class="team-tag">小队</span>${t.pinned ? " 📌" : ""}</span>
-              <span class="bot-time">${escapeHtml(t.time || "—")}</span>
-            </div>
-            <p class="bot-preview">${escapeHtml(t.preview)}</p>
-            <span class="bot-engine">${escapeHtml(roster)}</span>
-          </div>
-          ${unread}
-        </article>`;
-      })
-      .join("");
-
-    const botHtml = bots
-      .map((b) => {
-        const t = getThread(b);
-        const active = !state.selectedTeamId && b.id === state.selectedBotId ? " active" : "";
-        const unread = t.unread > 0 ? `<span class="unread">${t.unread}</span>` : "";
-        const dot = active ? `<span class="badge-dot" title="在线"></span>` : "";
-        const avClass = b.avatarClass === "neutral" ? "" : ` ${b.avatarClass}`;
-        const avStyle =
-          b.avatarClass === "neutral" ? ' style="background:linear-gradient(145deg,#64748b,#475569)"' : "";
-        return `<article class="bot-item${active}" data-bot-id="${b.id}" tabindex="0">
-          <div class="avatar${avClass}"${avStyle} aria-hidden="true">${escapeHtml(b.avatar)}${dot}</div>
-          <div class="bot-meta">
-            <div class="bot-row">
-              <span class="bot-name">${escapeHtml(b.name)}${t.pinned ? " 📌" : ""}</span>
-              <span class="bot-time">${escapeHtml(t.time || "—")}</span>
-            </div>
-            <p class="bot-preview">${escapeHtml(t.preview)}</p>
-            <span class="bot-engine">${escapeHtml(engineLabel(b.engine))}</span>
-          </div>
-          ${unread}
-        </article>`;
-      })
-      .join("");
-
-  const sections = [];
-    if (teamHtml) sections.push(`<p class="list-section-label">小队</p>${teamHtml}`);
-    if (botHtml) sections.push(`<p class="list-section-label">Bot</p>${botHtml}`);
-    listEl.innerHTML =
-      sections.join("") || `<p class="empty-channel">本频道暂无小队或 Bot，点「管理频道」或「新建小队」添加</p>`;
-
-    listEl.querySelectorAll("[data-team-id]").forEach((el) => {
-      el.addEventListener("click", () => selectTeam(el.dataset.teamId));
-      el.addEventListener("contextmenu", (e) => openTeamContextMenu(e, el.dataset.teamId));
-    });
-    listEl.querySelectorAll("[data-bot-id]").forEach((el) => {
-      el.addEventListener("click", () => selectBot(el.dataset.botId));
-      el.addEventListener("contextmenu", (e) => openContextMenu(e, el.dataset.botId));
-    });
-    renderChannelBar();
-  }
-
-  function selectChannel(id, silent = false) {
-    if (!getChannel(id)) return;
-    const prev = state.selectedChannelId;
-    state.selectedChannelId = id;
-    const ch = getChannel(id);
-    const teamOk = state.selectedTeamId && (ch.teamIds || []).includes(state.selectedTeamId);
-    const botOk = state.selectedBotId && ch.botIds.includes(state.selectedBotId);
-    if (!teamOk && !botOk) {
-      state.selectedTeamId = (ch.teamIds || [])[0] || null;
-      state.selectedBotId = state.selectedTeamId ? "" : ch.botIds[0] || "";
-    }
-    closeAllPopovers();
-    renderChannelBar();
-    renderSidebar();
-    if (state.selectedTeamId) selectTeam(state.selectedTeamId);
-    else if (state.selectedBotId) selectBot(state.selectedBotId);
-    else {
-      document.getElementById("messages").innerHTML = `<p class="empty-channel" style="padding:24px">选择小队或 Bot 开始对话</p>`;
-      renderDetail();
-    }
-    if (!silent && prev !== id) toast(`已切换到「${ch.name}」频道`, "info");
-  }
-
-  function selectBot(id) {
-    const ch = getChannel(state.selectedChannelId);
-    if (!ch?.botIds.includes(id)) return;
-    state.selectedBotId = id;
-    state.selectedTeamId = null;
-    const bot = getBot(id);
-    const t = getThread(bot);
-    t.unread = 0;
-    saveWorkspace();
-    state.stopSimulated = false;
-    closeAllPopovers();
-    renderSidebar();
-    renderChatHeader();
-    renderMessages();
-    renderDetail();
-  }
-
-  function selectTeam(id) {
-    const ch = getChannel(state.selectedChannelId);
-    if (!ch?.teamIds?.includes(id)) return;
-    const team = getTeam(id);
-    if (!team) return;
-    state.selectedTeamId = id;
-    state.selectedBotId = "";
-    const t = getTeamThread(team);
-    t.unread = 0;
-    saveWorkspace();
-    state.stopSimulated = false;
-    closeAllPopovers();
-    renderSidebar();
-    renderChatHeader();
-    renderMessages();
-    renderDetail();
-  }
-
-  function renderChatHeader() {
-    const ch = getChannel(state.selectedChannelId);
-    const peer = activeChatPeer();
-    const bot = peer.kind === "team" ? peer.captain : peer.bot;
-    if (!bot || !ch) return;
-    const meta = ENGINE_META[bot.engine] || ENGINE_META.cursor;
-    const titleEl = document.getElementById("chatTitle");
-    const sub = document.getElementById("chatSubtitle");
-    if (peer.kind === "team" && peer.team) {
-      const members = teamRoster(peer.team).members;
-      titleEl.textContent = peer.team.name;
-      if (sub) {
-        sub.textContent = `队长 ${bot.name} · ${members.length} 名成员 · ${ch.name} 频道`;
-      }
-    } else {
-      titleEl.textContent = bot.name;
-      if (sub) sub.textContent = `${bot.subtitle} · ${ch.name} 频道`;
-    }
-    const pill = document.getElementById("enginePill");
-    pill.className = `engine-pill ${meta.pillClass}`;
-    const pillLabel = peer.kind === "team" ? `队长 · ${engineLabel(bot.engine)}` : engineLabel(bot.engine);
-    pill.innerHTML = `<i data-lucide="${peer.kind === "team" ? "users" : meta.icon}" width="12"></i> ${pillLabel}`;
-    document.getElementById("modelSelectBtn").innerHTML = `${escapeHtml(bot.model)} <i data-lucide="chevron-down" width="14"></i>`;
-    const dot = document.querySelector("#harnessStatus .dot");
-    if (dot) {
-      dot.style.background = state.harnessConnected ? "var(--success)" : "var(--danger)";
-      dot.style.boxShadow = state.harnessConnected ? "0 0 8px var(--success)" : "none";
-    }
-    const label = document.getElementById("harnessStatusLabel");
-    if (label) label.textContent = state.harnessConnected ? "已连接" : "已断开";
-    window.lucide?.createIcons();
-  }
-
-  function renderMessages() {
-    const peer = activeChatPeer();
-    const bot = peer.kind === "team" ? peer.captain : peer.bot;
-    const box = document.getElementById("messages");
-    if (!bot || !box) return;
-    const t = peer.thread;
-    const team = peer.team;
-
-    box.innerHTML = t.messages
-      .map((m, idx) => {
-        if (m.role === "user") {
-          return `<div class="msg user"><div class="msg-avatar">我</div><div class="msg-body"><div class="msg-name">你</div><div class="bubble">${formatUserText(m.text)}</div></div></div>`;
-        }
-        const memberBot = m.teamMeta?.memberId ? getBot(m.teamMeta.memberId) : null;
-        const msgAvatar = memberBot?.avatar || (team && !m.teamMeta?.memberId ? team.avatar : bot.avatar);
-        const chips =
-          m.chips?.length > 0
-            ? `<div class="tool-chips">${m.chips
-                .map((c, i) => `<span class="chip${i === 1 && t.approvalPending ? " spin" : ""}">${escapeHtml(c)}</span>`)
-                .join("")}</div>`
-            : "";
-        let approval = "";
-        if (m.approval && t.approvalPending) {
-          approval = `<div class="approval" data-approval-idx="${idx}">
-            <div class="approval-header"><i data-lucide="shield-alert" width="16"></i> 需要你的批准 · ${escapeHtml(m.approval.type)}</div>
-            <div class="approval-body">将在频道工作目录执行。拒绝后 Agent 会改用只读分析。
-              <pre class="approval-cmd">${escapeHtml(m.approval.cmd)}</pre>
-              <div class="approval-actions">
-                <button class="btn-allow" type="button" data-action="allow">允许</button>
-                <button class="btn-once" type="button" data-action="once">仅允许一次</button>
-                <button class="btn-deny" type="button" data-action="deny">拒绝</button>
-              </div>
-            </div>
-          </div>`;
-        } else if (m.approval && m.approvalResolved) {
-          approval = `<div class="approval resolved"><div class="approval-header">${escapeHtml(m.approvalResolved)}</div></div>`;
-        }
-        const avClass = memberBot ? "" : team && !m.teamMeta?.memberId ? " team-msg-avatar" : "";
-        return `<div class="msg"><div class="msg-avatar${avClass}">${escapeHtml(msgAvatar)}</div><div class="msg-body"><div class="msg-name">${escapeHtml(m.name)}</div><div class="bubble">${m.html}${chips}${approval}</div></div></div>`;
-      })
-      .join("") ||
-      `<p class="empty-channel" style="padding:24px">${
-        team
-          ? "发给本小队的任务由队长接收，并在本频道独立保存"
-          : "在本频道与此 Bot 的对话将单独保存"
-      }</p>`;
-
-    box.querySelectorAll(".approval [data-action]").forEach((btn) => {
-      btn.addEventListener("click", () => handleApproval(btn.dataset.action));
-    });
-    window.lucide?.createIcons();
-    box.scrollTop = box.scrollHeight;
-  }
-
-  function handleApproval(action) {
-    const peer = activeChatPeer();
-    const bot = peer.kind === "team" ? peer.captain : peer.bot;
-    if (!bot) return;
-    const t = peer.thread;
-    const msg = t.messages.find((m) => m.approval);
-    if (!msg) return;
-    t.approvalPending = false;
-    const labels = { allow: "已允许 · 正在执行", once: "已允许一次 · 正在执行", deny: "已拒绝 · 改为只读" };
-    msg.approvalResolved = labels[action] || "已处理";
-    if (action !== "deny") {
-      t.messages.push({
-        role: "bot",
-        name: bot.name,
-        html: "测试命令已执行（原型模拟）。<code>12 passed</code>，无失败。",
-        chips: ["命令完成"],
-      });
-      t.preview = "测试已通过";
-    } else {
-      t.messages.push({ role: "bot", name: bot.name, html: "好的，我将仅做只读分析，不执行 shell。" });
-      t.preview = "已切换只读模式";
-    }
-    t.time = "刚刚";
-    saveWorkspace();
-    toast(labels[action], action === "deny" ? "warn" : "success");
-    renderSidebar();
-    renderMessages();
-  }
-
-  function renderDetail() {
-    const peer = activeChatPeer();
-    const bot = peer.kind === "team" ? peer.captain : peer.bot;
-    const team = peer.team;
-    const ch = getChannel(state.selectedChannelId);
-    const panel = document.getElementById("detailPanel");
-    if (!panel) return;
-    const s = state.settings;
-    if (!ch) {
-      panel.innerHTML = `<h3>频道</h3><p class="detail-value">请选择一个频道</p>`;
-      return;
-    }
-    let focusSection = "";
-    if (team) {
-      const { captain, members } = teamRoster(team);
-      const memberList = members.map((m) => `· ${m.name}`).join("<br/>") || "（无）";
-      focusSection = `
-      <div class="detail-section">
-        <div class="detail-label">小队 · ${escapeHtml(team.name)}</div>
-        <p class="detail-value">队长：<strong>${escapeHtml(captain?.name || "—")}</strong>（${escapeHtml(engineLabel(captain?.engine || "cursor"))}）</p>
-        <p class="detail-value" style="margin-top:6px">成员：<br/>${memberList}</p>
-        <p class="detail-value" style="margin-top:8px;font-size:12px;color:var(--text-dim)">用户消息由队长统一接收；Harness 向队长注入协调指令。</p>
-        <button type="button" class="btn-outline" id="btnEditTeamInline" style="margin-top:8px;width:100%;padding:8px;border-radius:8px;cursor:pointer;background:var(--bg-hover);border:1px solid var(--border);color:var(--text-muted);font-family:inherit">编辑小队…</button>
+function desktop() {
+  const session = sessionById(state.activeSessionId);
+  const project = projectById(state.activeProjectId);
+  return `
+    <div class="window">
+      <div class="titlebar"><div class="traffic"><i class="r"></i><i class="y"></i><i class="g"></i></div><strong>BotMaestro</strong></div>
+      <div class="layout">
+        ${sidebar()}
+        <section class="main">
+          ${topBar(session, project)}
+          ${state.ctxOpen && project?.sharedPrompt ? `<div class="prompt-strip">${esc(project.sharedPrompt)}</div>` : ""}
+          <div class="transcript">${transcript(session)}</div>
+          <form class="composer" data-action="send">
+            <textarea name="text" placeholder="${session ? (session.targetType === "team" ? "发给小队队长…" : "输入消息，Enter 发送") : "先在左栏选择会话"}" ${session ? "" : "disabled"}>${esc(state.draft)}</textarea>
+            ${state.busy ? `<button type="button" class="danger-btn" data-action="stop">停止</button>` : `<button class="primary" ${session ? "" : "disabled"}>发送</button>`}
+          </form>
+        </section>
+        ${state.detailOpen ? detail(session, project) : ""}
       </div>
-      <div class="detail-section"><div class="detail-label">队长有效指令（摘要）</div><p class="detail-value">${escapeHtml(teamCaptainPrompt(team).slice(0, 160))}…</p></div>`;
-    } else if (bot) {
-      focusSection = `<div class="detail-section"><div class="detail-label">Bot 系统指令</div><p class="detail-value">${escapeHtml(bot.prompt)}</p></div>
-      <div class="detail-section"><div class="detail-label">Bot 默认目录</div><div class="path-box">${escapeHtml(bot.cwd)}</div></div>`;
-    }
-    panel.innerHTML = `
-      <h3>频道 · ${escapeHtml(ch.name)}</h3>
-      <div class="detail-section">
-        <div class="detail-label">频道共享指令</div>
-        <p class="detail-value">${escapeHtml(ch.sharedPrompt)}</p>
-        <button type="button" class="btn-outline" id="btnEditChannelInline" style="margin-top:8px;width:100%;padding:8px;border-radius:8px;cursor:pointer;background:var(--bg-hover);border:1px solid var(--border);color:var(--text-muted);font-family:inherit">管理频道…</button>
+      ${modal()}
+      ${state.menu ? menu() : ""}
+    </div>`;
+}
+
+function sidebar() {
+  const trees = state.projects.map((p) => {
+    const open = Boolean(state.expanded[p.id]);
+    const all = state.sessions.filter((s) => s.projectId === p.id);
+    const visible = all.filter((s) => !s.archived);
+    const archived = all.filter((s) => s.archived);
+    const rows = visible.map(sessionRow).join("");
+    const arch = archived.length
+      ? `<li class="muted" style="padding:4px 8px">已归档（${archived.length}）</li>${archived.map(sessionRow).join("")}`
+      : "";
+    return `<li>
+      <div class="tree-project-row ${p.id === state.activeProjectId ? "active" : ""}">
+        <button class="icon-btn chev" data-action="toggle-project" data-id="${p.id}" title="${open ? "收起" : "展开"}">${open ? "▾" : "▸"}</button>
+        <button class="session-btn" data-action="project" data-id="${p.id}">📁 ${esc(p.name)}</button>
+        <span class="count">${visible.length || ""}</span>
       </div>
-      <div class="detail-section"><div class="detail-label">有效工作目录</div><div class="path-box">${escapeHtml(effectiveCwd(ch, bot))}</div></div>
-      <div class="detail-section"><div class="detail-label">本频道阵容</div><p class="detail-value">${(ch.teamIds || []).length} 个小队 · ${ch.botIds.length} 个 Bot · 会话彼此独立</p></div>
-      ${focusSection}
-      <div class="detail-section"><div class="detail-label">引擎状态</div>
-        <div class="engine-cards">
-          ${["cursor", "codex", "codebuddy"]
-            .map((key) => {
-              const e = s.engines[key];
-              return `<div class="engine-card ${e.status === "ok" ? "ok" : "warn"}"><span>${engineLabel(key)}</span><span class="status-tag ${e.status}">${escapeHtml(e.statusLabel)}</span></div>`;
-            })
-            .join("")}
-        </div>
-      </div>`;
-    document.getElementById("btnEditChannelInline")?.addEventListener("click", () => openChannelModal(ch.id));
-    document.getElementById("btnEditTeamInline")?.addEventListener("click", () => openTeamModal(team?.id));
-  }
+      ${open ? `<ul class="sessions">${rows || `<li class="muted" style="padding:6px 8px">暂无会话</li>`}${arch}</ul>` : ""}
+    </li>`;
+  }).join("");
+  return `<aside class="sidebar">
+    <div class="sidebar-head"><strong>BotMaestro</strong><span class="dot" title="已连接"></span></div>
+    <div class="section-label"><span>项目</span><span>
+      <button type="button" data-action="open" data-modal="session">＋ 新会话</button>
+      <button type="button" data-action="open" data-modal="project">+ 项目</button>
+    </span></div>
+    <ul class="tree">${trees}</ul>
+    <div class="sidebar-footer"><button class="secondary block" data-action="open" data-modal="settings">⚙ 设置</button></div>
+  </aside>`;
+}
 
-  function simulateTeamTurn(team, t, userText) {
-    const { captain, members } = teamRoster(team);
-    if (!captain) return;
-    const chName = escapeHtml(getChannel(state.selectedChannelId)?.name || "频道");
-    t.messages.push({
-      role: "bot",
-      name: `${team.name} · 队长 ${captain.name}`,
-      html: `【${chName}】队长已接单：<em>${escapeHtml(userText.slice(0, 48))}${userText.length > 48 ? "…" : ""}</em>。<br/>计划：${members.map((m) => escapeHtml(m.name)).join(" → ") || "（无成员，自行完成）"}。`,
-      chips: ["队长协调", members.length ? `分派 ×${members.length}` : "独立完成"],
-    });
-    t.preview = "队长：已分派任务";
-    members.slice(0, 2).forEach((m, i) => {
-      setTimeout(() => {
-        t.messages.push({
-          role: "bot",
-          name: `${m.name} · 成员`,
-          html: `【成员回报 · 模拟】已完成子任务 ${i + 1}，等待队长汇总。`,
-          chips: ["成员完成"],
-          teamMeta: { memberId: m.id },
-        });
-        t.preview = `成员 ${m.name} 已回报`;
-        saveWorkspace();
-        renderSidebar();
-        renderMessages();
-      }, 700 + i * 600);
-    });
-    setTimeout(() => {
-      t.messages.push({
-        role: "bot",
-        name: `${team.name} · 队长 ${captain.name}`,
-        html: "队长汇总：成员结果已合并。正式版将由 Harness 依次唤起各 Bot 引擎并流式回传。",
-        chips: ["汇总完成"],
-      });
-      t.preview = "队长：汇总完成";
-      saveWorkspace();
-      renderSidebar();
-      renderMessages();
-    }, 700 + members.length * 600 + 500);
-  }
+function sessionRow(s) {
+  return `<li class="session-row">
+    <button class="session-btn ${s.id === state.activeSessionId ? "active" : ""}" data-action="session" data-id="${s.id}">
+      <span class="name">${s.pinned ? "📌 " : ""}<em>${esc(s.name)}</em><span class="badge-pill">${s.targetType === "team" ? "小队" : "Bot"}</span></span>
+    </button>
+    <button class="icon-btn" data-action="menu" data-id="${s.id}" title="更多">⋯</button>
+  </li>`;
+}
 
-  function sendMessage() {
-    const input = document.getElementById("composerInput");
-    const peer = activeChatPeer();
-    const bot = peer.kind === "team" ? peer.captain : peer.bot;
-    const team = peer.team;
-    if (!input || !bot) return;
-    const text = input.value.trim();
-    if (!text) {
-      toast("请输入消息", "warn");
-      return;
-    }
-    const t = peer.thread;
-    t.messages.push({ role: "user", text });
-    t.preview = text.slice(0, 24) + (text.length > 24 ? "…" : "");
-    t.time = "刚刚";
-    input.value = "";
-    saveWorkspace();
-    renderSidebar();
-    renderMessages();
-    toast(team ? "已发给队长（模拟小队 turn）" : "已发送（模拟 Harness turn）", "info");
-    if (team) {
-      setTimeout(() => {
-        simulateTeamTurn(team, t, text);
-        saveWorkspace();
-        renderSidebar();
-        renderMessages();
-      }, 600);
-      return;
-    }
-    setTimeout(() => {
-      t.messages.push({
-        role: "bot",
-        name: `${bot.name} · ${engineLabel(bot.engine)}`,
-        html: `【${escapeHtml(getChannel(state.selectedChannelId)?.name || "频道")}】收到你的消息——<strong>原型自动回复</strong>。`,
-      });
-      t.preview = "已回复";
-      saveWorkspace();
-      renderSidebar();
-      renderMessages();
-    }, 900);
-  }
+function topBar(session, project) {
+  const title = session?.name || project?.name || "BotMaestro";
+  const ctx = state.ctxOpen && session ? `<div class="ctx">
+    <span>项目 ${esc(project?.name || "")}</span>
+    <span>${session.targetType === "team" ? "小队" : "Bot"} ${esc(targetOf(session)?.name || "")}${session.targetType === "team" ? "（队长接单）" : ""}</span>
+    <span>会话 <code>${esc(session.id)}</code></span>
+    <span>目录 <code>${esc(project?.cwd || "")}</code></span>
+  </div>` : "";
+  return `<header class="top"><div class="top-main">
+      <h1><span class="ttl">${esc(title)}</span>
+        <button class="icon-btn" data-action="ctx" title="${state.ctxOpen ? "收起上下文" : "展开上下文"}">${state.ctxOpen ? "▴" : "▾"}</button>
+        ${session ? `<span class="pill">${esc(engineOf(session))}</span>` : ""}
+      </h1>${ctx}
+    </div>
+    <div class="top-actions">
+      <button class="icon-btn" data-action="theme" title="切换主题">${state.theme === "dark" ? "☀️" : "🌙"}</button>
+      <button class="icon-btn" data-action="detail" title="详情">${state.detailOpen ? "◨" : "◧"}</button>
+      <button class="secondary" data-action="clear" ${session ? "" : "disabled"}>清空会话</button>
+      <span class="status">已连接</span>
+    </div></header>`;
+}
 
-  function openTeamModal(teamId) {
-    state.editingTeamId = teamId;
-    const isNew = !teamId;
-    const team = isNew
-      ? {
-          id: `team_${Date.now()}`,
-          name: "",
-          avatar: "队",
-          subtitle: "",
-          captainBotId: state.bots[0]?.id || "",
-          memberBotIds: [],
-        }
-      : structuredClone(getTeam(teamId));
-    document.getElementById("teamModalTitle").textContent = isNew ? "新建小队" : `编辑 · ${team.name}`;
-    document.getElementById("teamName").value = team.name;
-    document.getElementById("teamSubtitle").value = team.subtitle || "";
-    const captainSel = document.getElementById("teamCaptain");
-    captainSel.innerHTML = state.bots
-      .map(
-        (b) =>
-          `<option value="${escapeHtml(b.id)}" ${b.id === team.captainBotId ? "selected" : ""}>${escapeHtml(b.name)}</option>`
-      )
-      .join("");
-    const membersEl = document.getElementById("teamMembers");
-    membersEl.innerHTML = state.bots
-      .filter((b) => b.id !== team.captainBotId)
-      .map(
-        (b) =>
-          `<label class="roster-item"><input type="checkbox" name="team-member" value="${escapeHtml(b.id)}" ${team.memberBotIds.includes(b.id) ? "checked" : ""} /> ${escapeHtml(b.name)}</label>`
-      )
-      .join("");
-    captainSel.onchange = () => {
-      const cap = captainSel.value;
-      membersEl.innerHTML = state.bots
-        .filter((b) => b.id !== cap)
-        .map(
-          (b) =>
-            `<label class="roster-item"><input type="checkbox" name="team-member" value="${escapeHtml(b.id)}" ${team.memberBotIds.includes(b.id) ? "checked" : ""} /> ${escapeHtml(b.name)}</label>`
-        )
-        .join("");
-    };
-    const form = document.getElementById("formTeam");
-    form.dataset.editingId = team.id;
-    form.dataset.isNew = isNew ? "1" : "0";
-    openModal("modalTeam");
+function transcript(session) {
+  if (!session) {
+    return `<div class="empty"><h2>尚无选中会话</h2><p>点「＋ 新会话」选择一个 Bot 或小队。</p></div>`;
   }
+  const items = state.messages[session.id] || [];
+  if (!items.length) {
+    const ideas = session.targetType === "team"
+      ? ["给小队下发一个任务", "汇总各成员当前进展"]
+      : ["帮我梳理一下当前项目结构", "接下来优先做哪件事？"];
+    return `<div class="empty"><h2>${session.targetType === "team" ? "开始与小队协作" : `与 ${esc(session.name)} 对话`}</h2>
+      <p>${session.targetType === "team" ? "发给本小队的任务由队长接收。" : "对话单独保存在本项目下。"}</p>
+      <div class="suggest">${ideas.map((t) => `<button type="button" data-action="fill" data-text="${esc(t)}">${esc(t)}</button>`).join("")}</div></div>`;
+  }
+  return items.map((m) => {
+    if (m.kind === "approval") {
+      if (m.state === "pending") {
+        return `<div class="approval"><strong>需要审批 · 写文件</strong><code>${esc(m.summary)}</code>
+          <div class="row">
+            <button class="primary" data-action="decide" data-id="${m.id}" data-decision="allow">允许一次</button>
+            <button class="secondary" data-action="decide" data-id="${m.id}" data-decision="dir">允许目录</button>
+            <button class="danger-btn" data-action="decide" data-id="${m.id}" data-decision="deny">拒绝</button>
+          </div>
+          <p class="hint">真实 CLI 不会发出这张卡片。这是 mock driver 的示意。</p></div>`;
+      }
+      const label = m.state === "deny" ? "已拒绝" : m.state === "dir" ? "已允许目录" : "已允许一次";
+      return `<div class="approval"><span class="muted">${label} · ${esc(m.summary)}</span></div>`;
+    }
+    const who = m.role === "user" ? "我" : m.name;
+    return `<article class="bubble ${m.role === "user" ? "user" : ""}"><span class="who">${esc(who)}</span>${esc(m.text)}</article>`;
+  }).join("") + (state.busy ? `<article class="bubble"><span class="who">正在生成</span>…</article>` : "");
+}
 
-  function saveTeamFromForm(e) {
-    e.preventDefault();
-    const form = e.target;
-    const id = form.dataset.editingId;
-    const isNew = form.dataset.isNew === "1";
-    const name = String(form.querySelector("#teamName").value || "").trim() || "未命名小队";
-    const subtitle = String(form.querySelector("#teamSubtitle").value || "").trim() || "队长协调成员";
-    const captainBotId = form.querySelector("#teamCaptain").value;
-    const memberBotIds = [...form.querySelectorAll('input[name="team-member"]:checked')].map((el) => el.value);
-    if (!captainBotId) {
-      toast("请选择队长 Bot", "warn");
-      return;
+function detail(session, project) {
+  const target = targetOf(session);
+  const team = session?.targetType === "team" ? target : null;
+  return `<aside class="detail">
+    <div class="detail-section"><h3>项目</h3><p>${esc(project?.name || "—")}</p><p class="muted">工作目录：${esc(project?.cwd || "—")}</p>
+      <button class="secondary" data-action="open" data-modal="project-edit">编辑项目…</button></div>
+    <div class="detail-section"><h3>会话</h3>
+      ${session ? `<p>${esc(session.name)}</p><p class="muted"><code>${esc(session.id)}</code>${session.pinned ? " · 已置顶" : ""}${session.archived ? " · 已归档" : ""}</p>
+        <button class="secondary" data-action="rename">重命名…</button>
+        <button class="secondary" data-action="pin">${session.pinned ? "取消置顶" : "置顶"}</button>
+        <button class="secondary" data-action="archive">${session.archived ? "取消归档" : "归档"}</button>
+        <button class="danger-btn" data-action="delete-session">删除会话…</button>
+        <p class="hint">会话级工作目录和附加指令留空则沿用项目。</p>` : `<p class="muted">未选中会话</p>`}
+    </div>
+    <div class="detail-section"><h3>${team ? "小队" : "Bot"}</h3>
+      <p>${esc(target?.name || "—")}</p>
+      ${team ? `<p class="muted">队长 ${esc(botById(team.captainBotId)?.name || "")} · ${team.memberBotIds.length} 名成员</p>` : `<p class="muted">${esc(target?.engine || "")}</p>`}
+    </div>
+  </aside>`;
+}
+
+function menu() {
+  const s = sessionById(state.menu);
+  if (!s) return "";
+  return `<div class="menu" style="left:220px;top:180px">
+    <button data-action="pin" data-id="${s.id}">${s.pinned ? "取消置顶" : "置顶"}</button>
+    <button data-action="rename" data-id="${s.id}">重命名</button>
+    <button data-action="archive" data-id="${s.id}">${s.archived ? "取消归档" : "归档"}</button>
+    <button class="danger" data-action="delete-session" data-id="${s.id}">删除</button>
+  </div>`;
+}
+
+function modal() {
+  if (!state.modal) return "";
+  const close = `<button class="icon-btn" data-action="close">✕</button>`;
+  if (state.modal === "settings") return settingsModal(close);
+  if (state.modal === "session") return sessionModal(close);
+  if (state.modal === "project" || state.modal === "project-edit") return projectModal(close);
+  return "";
+}
+
+function settingsModal(close) {
+  const tabs = [
+    ["account", "账号"],
+    ["sync", "同步"],
+    ["relay", "远程指挥"],
+    ["bots", "Bot 管理"],
+    ["teams", "小队管理"],
+    ["engines", "引擎密钥"],
+  ];
+  return `<div class="modal"><div class="modal-panel">
+    <header><h2>设置</h2>${close}</header>
+    <div class="settings">
+      <div class="tabs">${tabs.map(([id, label]) => `<button class="${state.settingsTab === id ? "active" : ""}" data-action="tab" data-tab="${id}">${label}</button>`).join("")}</div>
+      <div>${settingsBody()}</div>
+    </div>
+  </div></div>`;
+}
+
+function settingsBody() {
+  if (state.settingsTab === "account") {
+    if (state.loggedIn) {
+      return `<p>已登录 ${esc(state.email)}</p><p class="hint">本机 mock 账号，不会发到公网。</p><button class="secondary" data-action="logout">退出</button>`;
     }
-    if (memberBotIds.includes(captainBotId)) {
-      toast("队长不能同时列为成员", "warn");
-      return;
+    return `<form data-action="login"><label class="field">邮箱<input name="email" type="email" required placeholder="you@example.com" /></label>
+      <label class="field">密码<input name="password" type="password" required /></label>
+      <button class="primary">登录</button></form>`;
+  }
+  if (state.settingsTab === "sync") {
+    return `<p class="hint">默认同步项目、会话、Bot、小队。transcript 默认关闭。密钥和审批审计不上云。</p>
+      <p>状态：${state.loggedIn ? "空闲 · mock" : "未登录"}</p>`;
+  }
+  if (state.settingsTab === "relay") {
+    return `<p class="hint">用手机远程查看会话、下发消息和审批。默认开启，设 BOTMAESTRO_RELAY_ENABLED=false 可关。云端只转发信封。</p>
+      <div class="qr">配对二维码<br/>示意</div>
+      <div class="pair-code">482916</div>
+      <p class="hint">5 分钟内一次性。只输配对码时，把下面的密钥一并粘贴到手机。云端看不到这串。</p>
+      <p>加密密钥 <code class="mono">bm1.demo.7f3a9c</code></p>
+      <p class="hint">这是原型里的假密钥，不能拿去连真 relay。</p>`;
+  }
+  if (state.settingsTab === "bots") {
+    const rows = state.bots.map((b) => `<p>${esc(b.name)} <span class="badge-pill">${esc(b.engine)}</span></p>`).join("");
+    return `${rows}<form data-action="add-bot"><label class="field">名称<input name="name" required placeholder="文档官" /></label>
+      <label class="field">引擎<select name="engine"><option>Codex</option><option>Cursor</option><option>CodeBuddy</option><option>DeepSeek</option></select></label>
+      <label class="field">人设<textarea name="prompt" rows="2"></textarea></label>
+      <button class="primary">新建 Bot</button></form>`;
+  }
+  if (state.settingsTab === "teams") {
+    const rows = state.teams.map((t) => `<p>${esc(t.name)} · 队长 ${esc(botById(t.captainBotId)?.name || "")}</p>`).join("");
+    const opts = state.bots.map((b) => `<option value="${b.id}">${esc(b.name)}</option>`).join("");
+    return `${rows}<form data-action="add-team"><label class="field">名称<input name="name" required /></label>
+      <label class="field">队长<select name="captain">${opts}</select></label>
+      <button class="primary">新建小队</button></form>
+      <p class="hint">成员在正式版里多选。原型只记队长，用来演示全局小队不挂在项目阵容上。</p>`;
+  }
+  return `<p class="hint">Cursor 与 DeepSeek 的 Key 只注入当前进程，或在桌面端进钥匙串。不写入 settings.json。</p>
+    <label class="field">Cursor API Key<input type="password" placeholder="未保存到原型" /></label>
+    <label class="field">DeepSeek API Key<input type="password" placeholder="未保存到原型" /></label>`;
+}
+
+function sessionModal(close) {
+  const bots = state.bots.map((b) => `<option value="bot:${b.id}">${esc(b.name)} · ${esc(b.engine)}</option>`).join("");
+  const teams = state.teams.map((t) => `<option value="team:${t.id}">${esc(t.name)} · 小队</option>`).join("");
+  const projects = state.projects.map((p) => `<option value="${p.id}" ${p.id === state.activeProjectId ? "selected" : ""}>${esc(p.name)}</option>`).join("");
+  return `<div class="modal"><form class="modal-panel" data-action="create-session">
+    <header><h2>新建会话</h2>${close}</header>
+    <label class="field">项目<select name="projectId">${projects}</select></label>
+    <label class="field">对象<select name="target">${bots}${teams}</select></label>
+    <label class="field">会话名（可空）<input name="name" placeholder="默认用对象名" /></label>
+    <div class="modal-actions"><button class="primary">创建</button></div>
+  </form></div>`;
+}
+
+function projectModal(close) {
+  const editing = state.modal === "project-edit" ? projectById(state.activeProjectId) : null;
+  return `<div class="modal"><form class="modal-panel" data-action="save-project">
+    <header><h2>${editing ? "编辑项目" : "新建项目"}</h2>${close}</header>
+    <label class="field">项目名称<input name="name" required value="${esc(editing?.name || "")}" placeholder="例如：电商后台" /></label>
+    <label class="field">项目指令<textarea name="sharedPrompt" rows="3">${esc(editing?.sharedPrompt || "")}</textarea></label>
+    <label class="field">工作目录<input name="cwd" value="${esc(editing?.cwd || "")}" /></label>
+    <p class="hint">没有阵容勾选。Bot 和小队是全局的，在会话里选用。</p>
+    <div class="modal-actions"><button class="primary">保存</button></div>
+  </form></div>`;
+}
+
+function phone() {
+  const screen = !state.paired || state.mobileScreen === "pair" ? pairScreen() : state.mobileScreen === "chat" ? chatScreen() : state.mobileScreen === "m-settings" ? mobileSettings() : tabScreen();
+  return `<div class="phone-wrap"><div class="phone">${screen}</div><p class="hint">原型。执行仍标在电脑上，这里只演示指挥。</p></div>`;
+}
+
+function pairScreen() {
+  return `<div class="sheet">
+    <h2>远程指挥</h2>
+    <p class="hint">扫码，或输入电脑上的 6 位码，并粘贴加密密钥。没有密钥不能配对。</p>
+    <div class="qr">扫码示意</div>
+    <form data-action="pair">
+      <label class="field">配对码<input name="code" inputmode="numeric" maxlength="6" placeholder="482916" /></label>
+      <label class="field">加密密钥<input name="key" placeholder="bm1.demo.7f3a9c" /></label>
+      <button class="primary block">配对</button>
+    </form>
+    ${state.notice ? `<p class="hint">${esc(state.notice)}</p>` : ""}
+  </div>`;
+}
+
+function tabScreen() {
+  let body = "";
+  if (state.mobileTab === "sessions") body = mobileSessions();
+  else if (state.mobileTab === "devices") body = mobileDevices();
+  else body = mobileMe();
+  return `<div class="screen">${body}<nav class="tabbar">
+    <button class="${state.mobileTab === "sessions" ? "active" : ""}" data-action="mtab" data-tab="sessions">会话</button>
+    <button class="${state.mobileTab === "devices" ? "active" : ""}" data-action="mtab" data-tab="devices">设备</button>
+    <button class="${state.mobileTab === "me" ? "active" : ""}" data-action="mtab" data-tab="me">我的</button>
+  </nav></div>`;
+}
+
+function mobileSessions() {
+  const groups = state.projects.map((p) => {
+    const list = state.sessions.filter((s) => s.projectId === p.id && !s.archived);
+    const rows = list.map((s) => `<button class="m-row" data-action="m-open" data-id="${s.id}"><strong>${esc(s.name)}</strong><span>${s.targetType === "team" ? "小队" : "Bot"} · ${esc(engineOf(s))}</span></button>`).join("");
+    return `<div class="group-h"><span>${esc(p.name)}</span><span>${list.length}</span></div>${rows || `<p class="muted" style="padding:0 16px">暂无会话</p>`}`;
+  }).join("");
+  return `<div class="fill"><div class="phone-top"><span><span class="dot"></span> 我的电脑</span><button class="primary" data-action="open" data-modal="session">＋ 新会话</button></div>
+    <div class="phone-body">${groups}</div>${state.modal === "session" ? sessionModal(`<button class="icon-btn" data-action="close">✕</button>`) : ""}</div>`;
+}
+
+function mobileDevices() {
+  return `<div class="fill"><div class="phone-body sheet">
+    <div class="m-row"><strong>我的电脑</strong><span>在线（Harness 运行中）</span></div>
+    <button class="primary block" data-action="go-pair">+ 添加设备（重新配对）</button>
+    <button class="danger-btn block" style="margin-top:8px" data-action="unbind">解绑</button>
+  </div></div>`;
+}
+
+function mobileMe() {
+  return `<div class="fill"><div class="phone-body">
+    <div class="sheet"><strong>我的电脑</strong><p class="muted">云端连接：在线</p><p class="muted">ws://127.0.0.1:8790/ws</p></div>
+    <button class="m-row" data-action="m-settings"><strong>设置</strong></button>
+    <button class="m-row" data-action="unbind"><strong style="color:var(--danger)">退出登录</strong></button>
+  </div></div>`;
+}
+
+function mobileSettings() {
+  return `<div class="phone-top"><button data-action="m-back">‹ 返回</button><strong>设置</strong><span></span></div>
+    <div class="sheet">
+      <p>应用内通知 <span class="muted">开</span></p>
+      <p>外观</p>
+      <div class="seg"><button class="secondary ${state.theme === "dark" ? "primary" : ""}" data-action="m-theme" data-theme="dark">深色</button>
+        <button class="secondary" data-action="m-theme" data-theme="light">浅色</button></div>
+      <label class="field">云端中转地址<input value="ws://127.0.0.1:8790/ws" /></label>
+      <p class="hint">可带 ?sharecode=。键盘弹不出时，正式版用系统弹窗填写。原型不保存这栏。</p>
+    </div>`;
+}
+
+function chatScreen() {
+  const session = sessionById(state.activeSessionId);
+  const items = (state.messages[session?.id] || []).map((m) => {
+    if (m.kind === "approval") {
+      if (m.state !== "pending") return `<div class="approval m-msg"><span class="muted">${m.state === "deny" ? "已拒绝" : "已允许一次"}</span></div>`;
+      return `<div class="approval m-msg"><strong>需要你的批准</strong><code>${esc(m.summary)}</code>
+        <div class="row"><button class="primary" data-action="decide" data-id="${m.id}" data-decision="allow">允许一次</button>
+        <button class="danger-btn" data-action="decide" data-id="${m.id}" data-decision="deny">拒绝</button></div>
+        <p class="hint">手机没有「允许目录」。</p></div>`;
     }
-    const avatar = name.slice(0, 1) || "队";
-    if (isNew) {
-      const team = {
-        id,
-        name,
-        avatar,
-        subtitle,
-        captainBotId,
-        memberBotIds,
-        threads: {},
-      };
-      getTeamThread(team, state.selectedChannelId);
-      state.teams.push(team);
-      const ch = getChannel(state.selectedChannelId);
-      if (ch) {
-        if (!ch.teamIds) ch.teamIds = [];
-        if (!ch.teamIds.includes(id)) ch.teamIds.push(id);
+    return `<article class="bubble m-msg ${m.role === "user" ? "user" : ""}"><span class="who">${esc(m.role === "user" ? "我" : m.name)}</span>${esc(m.text)}</article>`;
+  }).join("");
+  return `<div class="phone-top"><button data-action="m-back">‹</button><strong>${esc(session?.name || "")}</strong>${state.busy ? `<button data-action="stop">停止</button>` : "<span></span>"}</div>
+    <div class="phone-body">${items}</div>
+    <form class="m-composer" data-action="send"><input name="text" placeholder="发消息" /><button class="primary">发送</button></form>`;
+}
+
+function uid(prefix) {
+  return `${prefix}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+document.body.addEventListener("click", (e) => {
+  const draft = document.querySelector(".composer textarea");
+  if (draft) state.draft = draft.value;
+  const el = e.target.closest("[data-action]");
+  if (!el || el.tagName === "FORM") return;
+  const action = el.dataset.action;
+  if (action === "send") return;
+  if (action === "view") {
+    state.view = el.dataset.view;
+    state.modal = null;
+    render();
+    return;
+  }
+  handle(action, el, null);
+});
+
+document.body.addEventListener("submit", (e) => {
+  const form = e.target.closest("form");
+  if (!form) return;
+  e.preventDefault();
+  const action = form.dataset.action;
+  handle(action, form, new FormData(form));
+});
+
+function handle(action, el, form) {
+  const session = () => sessionById(el.dataset.id || state.activeSessionId);
+  if (action === "toggle-project") {
+    state.expanded[el.dataset.id] = !state.expanded[el.dataset.id];
+  } else if (action === "project") {
+    const id = el.dataset.id;
+    state.expanded[id] = true;
+    state.activeProjectId = id;
+    const first = state.sessions.find((s) => s.projectId === id && !s.archived);
+    if (first) state.activeSessionId = first.id;
+    state.menu = null;
+  } else if (action === "session") {
+    const s = sessionById(el.dataset.id);
+    state.activeSessionId = s.id;
+    state.activeProjectId = s.projectId;
+    state.menu = null;
+  } else if (action === "menu") {
+    state.menu = state.menu === el.dataset.id ? null : el.dataset.id;
+  } else if (action === "ctx") state.ctxOpen = !state.ctxOpen;
+  else if (action === "detail") state.detailOpen = !state.detailOpen;
+  else if (action === "theme") state.theme = state.theme === "dark" ? "light" : "dark";
+  else if (action === "open") state.modal = el.dataset.modal;
+  else if (action === "close") state.modal = null;
+  else if (action === "tab") state.settingsTab = el.dataset.tab;
+  else if (action === "clear") {
+    const s = session();
+    if (s) state.messages[s.id] = [];
+  } else if (action === "fill") state.draft = el.dataset.text;
+  else if (action === "pin") {
+    const s = session();
+    if (s) s.pinned = !s.pinned;
+    state.menu = null;
+  } else if (action === "archive") {
+    const s = session();
+    if (s) s.archived = !s.archived;
+    state.menu = null;
+  } else if (action === "rename") {
+    const s = session();
+    const name = s && window.prompt("会话名称", s.name);
+    if (s && name && name.trim()) s.name = name.trim();
+    state.menu = null;
+  } else if (action === "delete-session") {
+    const s = session();
+    if (s && window.confirm(`删除会话「${s.name}」？聊天记录不可恢复。`)) {
+      state.sessions = state.sessions.filter((x) => x.id !== s.id);
+      if (state.activeSessionId === s.id) state.activeSessionId = "";
+    }
+    state.menu = null;
+  } else if (action === "login" && form) {
+    state.loggedIn = true;
+    state.email = String(form.get("email") || "");
+  } else if (action === "logout") state.loggedIn = false;
+  else if (action === "add-bot" && form) {
+    state.bots.push({ id: uid("bot"), name: String(form.get("name")), engine: String(form.get("engine")), prompt: String(form.get("prompt") || "") });
+  } else if (action === "add-team" && form) {
+    state.teams.push({ id: uid("team"), name: String(form.get("name")), captainBotId: String(form.get("captain")), memberBotIds: [] });
+  } else if (action === "create-session" && form) {
+    const [targetType, targetId] = String(form.get("target")).split(":");
+    const projectId = String(form.get("projectId"));
+    const obj = targetType === "team" ? teamById(targetId) : botById(targetId);
+    const name = String(form.get("name") || "").trim() || obj?.name || "新会话";
+    const id = uid("sess");
+    state.sessions.push({ id, projectId, targetType, targetId, name, pinned: false, archived: false });
+    state.messages[id] = [];
+    state.activeProjectId = projectId;
+    state.activeSessionId = id;
+    state.expanded[projectId] = true;
+    state.modal = null;
+    if (state.view === "mobile") state.mobileScreen = "chat";
+  } else if (action === "save-project" && form) {
+    if (state.modal === "project-edit") {
+      const p = projectById(state.activeProjectId);
+      if (p) {
+        p.name = String(form.get("name"));
+        p.sharedPrompt = String(form.get("sharedPrompt") || "");
+        p.cwd = String(form.get("cwd") || "");
       }
     } else {
-      const team = getTeam(id);
-      if (team) Object.assign(team, { name, avatar, subtitle, captainBotId, memberBotIds });
+      const id = uid("proj");
+      state.projects.push({ id, name: String(form.get("name")), sharedPrompt: String(form.get("sharedPrompt") || ""), cwd: String(form.get("cwd") || "") });
+      state.activeProjectId = id;
+      state.expanded[id] = true;
+      state.activeSessionId = "";
     }
-    saveWorkspace();
-    closeModal("modalTeam");
-    if (isNew) selectTeam(id);
-    else {
-      renderSidebar();
-      renderChatHeader();
-      renderDetail();
-    }
-    toast(isNew ? `已创建「${name}」` : "小队已保存", "success");
-  }
-
-  function openTeamContextMenu(e, teamId) {
-    e.preventDefault();
-    const menu = document.getElementById("teamCtxMenu");
-    if (!menu) return;
-    menu.dataset.teamId = teamId;
-    menu.style.left = `${Math.min(e.clientX, window.innerWidth - 200)}px`;
-    menu.style.top = `${Math.min(e.clientY, window.innerHeight - 260)}px`;
-    menu.classList.remove("hidden");
-  }
-
-  function handleTeamContextAction(action) {
-    const id = document.getElementById("teamCtxMenu")?.dataset.teamId;
-    const team = getTeam(id);
-    const ch = getChannel(state.selectedChannelId);
-    if (!team || !ch) return;
-    closeAllPopovers();
-    const t = getTeamThread(team);
-    if (action === "pin") {
-      t.pinned = !t.pinned;
-      toast(t.pinned ? "已在当前频道置顶小队" : "已取消置顶", "info");
-    } else if (action === "unread") {
-      t.unread = t.unread ? 0 : 1;
-      toast(t.unread ? "已标为未读" : "已标为已读", "info");
-    } else if (action === "edit") {
-      openTeamModal(id);
-      return;
-    } else if (action === "remove") {
-      ch.teamIds = (ch.teamIds || []).filter((x) => x !== id);
-      if (state.selectedTeamId === id) {
-        state.selectedTeamId = null;
-        state.selectedBotId = ch.botIds[0] || "";
-      }
-      toast("已从本频道移除小队（定义仍保留）", "info");
-    } else if (action === "delete") {
-      if (!confirm(`确定删除小队「${team.name}」？将从所有频道移除。`)) return;
-      state.teams = state.teams.filter((x) => x.id !== id);
-      for (const c of state.channels) c.teamIds = (c.teamIds || []).filter((x) => x !== id);
-      if (state.selectedTeamId === id) {
-        state.selectedTeamId = null;
-        state.selectedBotId = ch.botIds[0] || "";
-      }
-      toast("小队已删除", "warn");
-    }
-    saveWorkspace();
-    if (state.selectedTeamId) selectTeam(state.selectedTeamId);
-    else if (state.selectedBotId) selectBot(state.selectedBotId);
-    else {
-      renderSidebar();
-      renderMessages();
-      renderDetail();
-    }
-  }
-
-  function openContextMenu(e, botId) {
-    e.preventDefault();
-    const menu = document.getElementById("ctxMenu");
-    if (!menu) return;
-    menu.dataset.botId = botId;
-    menu.style.left = `${Math.min(e.clientX, window.innerWidth - 200)}px`;
-    menu.style.top = `${Math.min(e.clientY, window.innerHeight - 240)}px`;
-    menu.classList.remove("hidden");
-  }
-
-  function openChannelContextMenu(e, channelId) {
-    e.preventDefault();
-    const menu = document.getElementById("channelCtxMenu");
-    if (!menu) return;
-    menu.dataset.channelId = channelId;
-    menu.style.left = `${Math.min(e.clientX, window.innerWidth - 180)}px`;
-    menu.style.top = `${Math.min(e.clientY, 120)}px`;
-    menu.classList.remove("hidden");
-  }
-
-  function handleContextAction(action) {
-    const id = document.getElementById("ctxMenu")?.dataset.botId;
-    const bot = getBot(id);
-    const ch = getChannel(state.selectedChannelId);
-    if (!bot || !ch) return;
-    closeAllPopovers();
-    const t = getThread(bot);
-    if (action === "pin") {
-      t.pinned = !t.pinned;
-      toast(t.pinned ? "已在当前频道置顶" : "已取消置顶", "info");
-    } else if (action === "unread") {
-      t.unread = t.unread ? 0 : 1;
-      toast(t.unread ? "已标为未读" : "已标为已读", "info");
-    } else if (action === "remove") {
-      ch.botIds = ch.botIds.filter((x) => x !== id);
-      if (state.selectedBotId === id) state.selectedBotId = ch.botIds[0] || "";
-      toast("已从本频道移除（Bot 仍保留）", "info");
-    } else if (action === "duplicate") {
-      const copy = structuredClone(bot);
-      copy.id = `bot_${Date.now()}`;
-      copy.name = bot.name + " 副本";
-      copy.threads = { [ch.id]: { ...emptyThread(), messages: structuredClone(t.messages) } };
-      state.bots.push(copy);
-      ch.botIds.push(copy.id);
-      toast("已复制到本频道", "success");
-    } else if (action === "delete") {
-      if (!confirm(`确定删除「${bot.name}」？将从所有频道移除。`)) return;
-      state.bots = state.bots.filter((b) => b.id !== id);
-      for (const c of state.channels) c.botIds = c.botIds.filter((x) => x !== id);
-      if (state.selectedBotId === id) state.selectedBotId = ch.botIds[0] || "";
-      toast("已删除", "warn");
-    }
-    saveWorkspace();
-    if (state.selectedBotId) selectBot(state.selectedBotId);
-    else {
-      renderSidebar();
-      renderMessages();
-      renderDetail();
-    }
-  }
-
-  function handleChannelContextAction(action) {
-    const id = document.getElementById("channelCtxMenu")?.dataset.channelId;
-    const ch = getChannel(id);
-    if (!ch) return;
-    closeAllPopovers();
-    if (action === "edit") openChannelModal(id);
-    else if (action === "delete") {
-      if (state.channels.length <= 1) {
-        toast("至少保留一个频道", "warn");
-        return;
-      }
-      if (!confirm(`删除频道「${ch.name}」？频道内对话记录将丢失。`)) return;
-      state.channels = state.channels.filter((c) => c.id !== id);
-      if (state.selectedChannelId === id) state.selectedChannelId = state.channels[0].id;
-      saveWorkspace();
-      selectChannel(state.selectedChannelId);
-      toast("频道已删除", "warn");
-    }
-  }
-
-  function openModal(id) {
-    document.getElementById(id)?.classList.remove("hidden");
-    document.body.classList.add("modal-open");
-  }
-
-  function closeModal(id) {
-    document.getElementById(id)?.classList.add("hidden");
-    if (!document.querySelector(".modal:not(.hidden)")) document.body.classList.remove("modal-open");
-  }
-
-  function openChannelModal(channelId) {
-    state.editingChannelId = channelId;
-    const isNew = !channelId;
-    const ch = isNew
-      ? { id: `ch_${Date.now()}`, name: "", sharedPrompt: "", cwd: "/Users/you/work/project/bot", botIds: [], teamIds: [] }
-      : structuredClone(getChannel(channelId));
-    document.getElementById("channelModalTitle").textContent = isNew ? "新建频道" : `编辑 · ${ch.name}`;
-    document.getElementById("chName").value = ch.name;
-    document.getElementById("chPrompt").value = ch.sharedPrompt;
-    document.getElementById("chCwd").value = ch.cwd;
-    const roster = document.getElementById("chRoster");
-    roster.innerHTML = state.bots
-      .map(
-        (b) => `<label class="roster-item"><input type="checkbox" name="roster" value="${escapeHtml(b.id)}" ${ch.botIds.includes(b.id) ? "checked" : ""} /> ${escapeHtml(b.name)}</label>`
-      )
-      .join("");
-    const teamRosterEl = document.getElementById("chTeamRoster");
-    if (teamRosterEl) {
-      teamRosterEl.innerHTML = state.teams
-        .map(
-          (t) =>
-            `<label class="roster-item"><input type="checkbox" name="team-roster" value="${escapeHtml(t.id)}" ${(ch.teamIds || []).includes(t.id) ? "checked" : ""} /> ${escapeHtml(t.name)}</label>`
-        )
-        .join("") || `<p class="detail-value">暂无小队，请先「新建小队」</p>`;
-    }
-    document.getElementById("formChannel").dataset.editingId = ch.id;
-    document.getElementById("formChannel").dataset.isNew = isNew ? "1" : "0";
-    openModal("modalChannel");
-  }
-
-  function saveChannelFromForm(e) {
-    e.preventDefault();
-    const form = e.target;
-    const id = form.dataset.editingId;
-    const isNew = form.dataset.isNew === "1";
-    const name = String(form.querySelector("#chName").value || "").trim() || "未命名频道";
-    const sharedPrompt = form.querySelector("#chPrompt").value;
-    const cwd = form.querySelector("#chCwd").value;
-    const botIds = [...form.querySelectorAll('input[name="roster"]:checked')].map((el) => el.value);
-    const teamIds = [...form.querySelectorAll('input[name="team-roster"]:checked')].map((el) => el.value);
-    if (botIds.length === 0 && teamIds.length === 0) {
-      toast("请至少选择一个小队或 Bot", "warn");
-      return;
-    }
-    if (isNew) {
-      state.channels.push({ id, name, sharedPrompt, cwd, botIds, teamIds });
-      state.selectedChannelId = id;
+    state.modal = null;
+  } else if (action === "send" && form) {
+    const s = sessionById(state.activeSessionId);
+    const text = String(form.get("text") || "").trim();
+    if (!s || !text || state.busy) return;
+    const list = state.messages[s.id] || (state.messages[s.id] = []);
+    list.push({ id: uid("m"), role: "user", text });
+    state.draft = "";
+    state.busy = true;
+    render();
+    timer = window.setTimeout(() => {
+      if (!state.busy) return;
+      const who = s.targetType === "team" ? `${botById(teamById(s.targetId)?.captainBotId)?.name || "队长"} · 队长` : s.name;
+      list.push({ id: uid("m"), role: "assistant", name: who, text: "收到。这是原型里的示意回复，不会调用引擎。" });
+      state.busy = false;
+      render();
+    }, 700);
+    return;
+  } else if (action === "stop") {
+    state.busy = false;
+    window.clearTimeout(timer);
+  } else if (action === "decide") {
+    const s = sessionById(state.activeSessionId);
+    const item = (state.messages[s?.id] || []).find((m) => m.id === el.dataset.id);
+    if (item) item.state = el.dataset.decision;
+  } else if (action === "mtab") {
+    state.mobileTab = el.dataset.tab;
+    state.mobileScreen = "tabs";
+    state.modal = null;
+  } else if (action === "m-open") {
+    const s = sessionById(el.dataset.id);
+    state.activeSessionId = s.id;
+    state.activeProjectId = s.projectId;
+    state.mobileScreen = "chat";
+  } else if (action === "m-back") state.mobileScreen = "tabs";
+  else if (action === "m-settings") state.mobileScreen = "m-settings";
+  else if (action === "m-theme") state.theme = el.dataset.theme;
+  else if (action === "go-pair") {
+    state.mobileScreen = "pair";
+    state.notice = "";
+  } else if (action === "unbind") {
+    state.paired = false;
+    state.mobileScreen = "pair";
+    state.notice = "";
+  } else if (action === "pair" && form) {
+    const code = String(form.get("code") || "").replace(/\D/g, "");
+    const key = String(form.get("key") || "").trim();
+    if (code.length !== 6 || !key) {
+      state.notice = "请填写 6 位配对码，并粘贴电脑上的加密密钥。";
     } else {
-      const ch = getChannel(id);
-      if (ch) Object.assign(ch, { name, sharedPrompt, cwd, botIds, teamIds });
-    }
-    for (const bid of botIds) {
-      const bot = getBot(bid);
-      if (bot) getThread(bot, id);
-    }
-    for (const tid of teamIds) {
-      const team = getTeam(tid);
-      if (team) getTeamThread(team, id);
-    }
-    saveWorkspace();
-    closeModal("modalChannel");
-    selectChannel(isNew ? id : state.selectedChannelId);
-    toast(isNew ? `已创建「${name}」` : "频道已保存", "success");
-  }
-
-  function renderModelMenu() {
-    const peer = activeChatPeer();
-    const bot = peer.kind === "team" ? peer.captain : peer.bot;
-    const menu = document.getElementById("modelMenu");
-    if (!bot || !menu) return;
-    const models = ENGINE_META[bot.engine]?.models || ["auto"];
-    menu.innerHTML = models
-      .map(
-        (m) => `<button type="button" class="menu-item${m === bot.model ? " active" : ""}" data-model="${escapeHtml(m)}">${escapeHtml(m)}</button>`
-      )
-      .join("");
-    menu.querySelectorAll("[data-model]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        bot.model = btn.dataset.model;
-        saveWorkspace();
-        closeAllPopovers();
-        renderChatHeader();
-        toast(`模型已切换为 ${bot.model}`, "info");
-      });
-    });
-  }
-
-  function createBotFromForm(fd, channelId) {
-    const engine = fd.get("engine");
-    const name = String(fd.get("name") || "新 Bot").trim();
-    const id = `bot_${Date.now()}`;
-    const ch = getChannel(channelId);
-    const bot = {
-      id,
-      name,
-      avatar: name.slice(0, 1),
-      avatarClass: engine === "codebuddy" ? "buddy" : engine === "cursor" ? "cursor" : "codex",
-      engine,
-      model: String(fd.get("model") || "auto"),
-      subtitle: `新建 · ${engineLabel(engine)}`,
-      prompt: String(fd.get("prompt") || ""),
-      cwd: String(fd.get("cwd") || ch?.cwd || "~/"),
-      threads: {},
-    };
-    getThread(bot, channelId).messages.push({
-      role: "bot",
-      name: `${name} · ${engineLabel(engine)}`,
-      html: `你好，我已加入「${escapeHtml(ch?.name || "频道")}」频道。`,
-    });
-    getThread(bot, channelId).preview = "新建会话";
-    getThread(bot, channelId).time = "刚刚";
-    state.bots.push(bot);
-    if (ch && !ch.botIds.includes(id)) ch.botIds.push(id);
-    return id;
-  }
-
-  function bindHome() {
-    document.getElementById("searchInput")?.addEventListener("input", (e) => {
-      state.searchQuery = e.target.value;
-      renderSidebar();
-    });
-    document.getElementById("btnEditChannel")?.addEventListener("click", () => openChannelModal(state.selectedChannelId));
-    document.getElementById("btnNewBot")?.addEventListener("click", () => openModal("modalNewBot"));
-    document.getElementById("btnNewTeam")?.addEventListener("click", () => openTeamModal(null));
-    document.getElementById("btnSettings")?.addEventListener("click", () => {
-      openModal("modalSettings");
-      initSettingsPanels(document.getElementById("modalSettings"));
-    });
-
-    document.getElementById("modelSelectBtn")?.addEventListener("click", (e) => {
-      e.stopPropagation();
-      const menu = document.getElementById("modelMenu");
-      const open = menu.classList.contains("hidden");
-      closeAllPopovers();
-      if (open) {
-        renderModelMenu();
-        const rect = e.currentTarget.getBoundingClientRect();
-        menu.style.top = `${rect.bottom + 6}px`;
-        menu.style.left = `${rect.left}px`;
-        menu.classList.remove("hidden");
-      }
-    });
-
-    document.getElementById("btnMore")?.addEventListener("click", (e) => {
-      e.stopPropagation();
-      const menu = document.getElementById("moreMenu");
-      const open = menu.classList.contains("hidden");
-      closeAllPopovers();
-      if (open) {
-        const rect = e.currentTarget.getBoundingClientRect();
-        menu.style.top = `${rect.bottom + 6}px`;
-        menu.style.right = `${window.innerWidth - rect.right}px`;
-        menu.style.left = "auto";
-        menu.classList.remove("hidden");
-      }
-    });
-
-    document.getElementById("moreMenu")?.querySelectorAll("[data-more]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const peer = activeChatPeer();
-        const bot = peer.kind === "team" ? peer.captain : peer.bot;
-        const t = peer.thread;
-        if (btn.dataset.more === "interrupt") {
-          state.stopSimulated = true;
-          toast("已请求中断", "warn");
-        } else if (btn.dataset.more === "clear" && bot) {
-          t.messages = [];
-          t.preview = "暂无消息";
-          saveWorkspace();
-          renderMessages();
-          renderSidebar();
-          toast("已清空本频道会话", "info");
-        } else if (btn.dataset.more === "export") {
-          const ch = getChannel(state.selectedChannelId);
-          console.log("export", { channel: ch, bot, thread: t });
-          toast("已导出到控制台", "success");
-        }
-        closeAllPopovers();
-      });
-    });
-
-    document.getElementById("btnStop")?.addEventListener("click", () => toast("生成已停止", "warn"));
-    document.getElementById("harnessStatus")?.addEventListener("click", () => {
-      state.harnessConnected = !state.harnessConnected;
-      renderChatHeader();
-      toast(state.harnessConnected ? "Harness 已连接" : "已断开", "info");
-    });
-    document.getElementById("btnSend")?.addEventListener("click", sendMessage);
-    document.getElementById("composerInput")?.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" && !e.shiftKey) {
-        e.preventDefault();
-        sendMessage();
-      }
-    });
-
-    document.querySelectorAll("[data-attach]").forEach((btn) => {
-      btn.addEventListener("click", () => toast("附件：正式版将上传到 Harness", "info"));
-    });
-    document.querySelectorAll("[data-mic]").forEach((btn) => {
-      btn.addEventListener("click", () => toast("语音：v1.0 范围外", "info"));
-    });
-
-    document.getElementById("ctxMenu")?.querySelectorAll("[data-ctx]").forEach((btn) => {
-      btn.addEventListener("click", () => handleContextAction(btn.dataset.ctx));
-    });
-    document.getElementById("channelCtxMenu")?.querySelectorAll("[data-ch-ctx]").forEach((btn) => {
-      btn.addEventListener("click", () => handleChannelContextAction(btn.dataset.chCtx));
-    });
-    document.getElementById("teamCtxMenu")?.querySelectorAll("[data-team-ctx]").forEach((btn) => {
-      btn.addEventListener("click", () => handleTeamContextAction(btn.dataset.teamCtx));
-    });
-
-    document.getElementById("formTeam")?.addEventListener("submit", saveTeamFromForm);
-
-    document.querySelectorAll("[data-close-modal]").forEach((el) => {
-      el.addEventListener("click", () => closeModal(el.dataset.closeModal));
-    });
-
-    document.getElementById("btnMinimize")?.addEventListener("click", () => {
-      document.querySelector(".window")?.classList.toggle("minimized");
-    });
-    document.getElementById("btnMaximize")?.addEventListener("click", () => {
-      document.querySelector(".window")?.classList.toggle("maximized");
-    });
-
-    document.getElementById("formNewBot")?.addEventListener("submit", (e) => {
-      e.preventDefault();
-      const id = createBotFromForm(new FormData(e.target), state.selectedChannelId);
-      saveWorkspace();
-      closeModal("modalNewBot");
-      selectBot(id);
-      toast("Bot 已创建并加入当前频道", "success");
-      e.target.reset();
-    });
-
-    document.getElementById("formChannel")?.addEventListener("submit", saveChannelFromForm);
-
-    ["modelMenu", "moreMenu", "ctxMenu", "teamCtxMenu", "channelCtxMenu"].forEach((id) => {
-      document.getElementById(id)?.addEventListener("click", (e) => e.stopPropagation());
-    });
-
-    document.addEventListener("click", (e) => {
-      if (e.target.closest(".modal, .popover, .ctx-menu, #modelSelectBtn, #btnMore, .channel-bar")) return;
-      closeAllPopovers();
-    });
-    document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape") {
-        closeAllPopovers();
-        document.querySelectorAll(".modal:not(.hidden)").forEach((m) => m.classList.add("hidden"));
-        document.body.classList.remove("modal-open");
-      }
-    });
-  }
-
-  function initSettingsPanels(root) {
-    if (!root) return;
-    const tabs = root.querySelectorAll("[data-settings-tab]");
-    const panels = root.querySelectorAll("[data-settings-panel]");
-    tabs.forEach((tab) => {
-      tab.onclick = () => {
-        tabs.forEach((t) => t.classList.toggle("active", t === tab));
-        panels.forEach((p) => p.classList.toggle("hidden", p.dataset.settingsPanel !== tab.dataset.settingsTab));
-      };
-    });
-    if (!root.dataset.settingsBound) {
-      root.dataset.settingsBound = "1";
-      root.addEventListener("click", (e) => {
-        const t = e.target.closest("[id]");
-        if (!t || !root.contains(t)) return;
-        if (t.id === "btnDetectEngines") {
-          state.settings.engines.codebuddy.path = root.querySelector("#setBuddyPath")?.value || "codebuddy";
-          state.settings.engines.codebuddy.status = "ok";
-          state.settings.engines.codebuddy.statusLabel = "已安装";
-          saveSettings();
-          updateEngineTags(root);
-          renderDetail();
-          toast("检测完成", "success");
-        } else if (t.id === "btnResetPath") {
-          state.settings = structuredClone(DEFAULT_SETTINGS);
-          saveSettings();
-          fillSettingsForm(root);
-          updateEngineTags(root);
-        } else if (t.id === "btnSaveSettings" || t.id === "btnSaveSettingsStandalone") {
-          persistSettingsFromForm(root);
-        }
-      });
-      root.addEventListener("change", (e) => {
-        const input = e.target.closest(".engine-path");
-        if (!input || !root.contains(input)) return;
-        const key = input.dataset.engine;
-        if (key && state.settings.engines[key]) {
-          state.settings.engines[key].path = input.value;
-          state.settings.engines[key].status = input.value ? "ok" : "warn";
-          state.settings.engines[key].statusLabel = input.value ? "已配置" : "未配置";
-          saveSettings();
-          updateEngineTags(root);
-        }
-      });
-    }
-    fillSettingsForm(root);
-    updateEngineTags(root);
-  }
-
-  function fillSettingsForm(root) {
-    const s = state.settings;
-    const set = (sel, val) => {
-      const el = root.querySelector(sel);
-      if (el) el.value = val;
-    };
-    set("#setCursorPath", s.engines.cursor.path);
-    set("#setCodexPath", s.engines.codex.path);
-    set("#setBuddyPath", s.engines.codebuddy.path);
-    set("#setPort", s.port);
-    set("#setTimeout", s.approvalTimeout);
-    set("#setTheme", s.theme);
-    const an = root.querySelector("#setAnalytics");
-    if (an) an.checked = s.analytics;
-  }
-
-  function persistSettingsFromForm(root) {
-    const s = state.settings;
-    s.port = Number(root.querySelector("#setPort")?.value) || 8799;
-    s.approvalTimeout = root.querySelector("#setTimeout")?.value || "5";
-    s.theme = root.querySelector("#setTheme")?.value || "system";
-    s.analytics = !!root.querySelector("#setAnalytics")?.checked;
-    saveSettings();
-    toast("设置已保存", "success");
-    if (s.theme === "light") applyTheme(true);
-    else if (s.theme === "dark") applyTheme(false);
-    const brandPort = document.getElementById("brandHarnessPort");
-    if (brandPort) brandPort.textContent = `Harness · 127.0.0.1:${s.port}`;
-  }
-
-  function updateEngineTags(root) {
-    const s = state.settings;
-    root.querySelectorAll("[data-engine-tag]").forEach((tag) => {
-      const e = s.engines[tag.dataset.engineTag];
-      if (!e) return;
-      tag.className = `tag ${e.status === "ok" ? "ok" : "warn"}`;
-      tag.textContent = e.statusLabel;
-    });
-  }
-
-  function initSettingsPage() {
-    initSettingsPanels(document.getElementById("settingsPage"));
-    initTheme();
-  }
-
-  function initNewBotPage() {
-    document.querySelector("#formNewBotPage")?.addEventListener("submit", (e) => {
-      e.preventDefault();
-      const ws = loadWorkspace();
-      state.channels = ws.channels;
-      state.bots = ws.bots;
-      state.teams = ws.teams || [];
-      const channelId = new URLSearchParams(location.search).get("channel") || "work";
-      if (!getChannel(channelId)) state.selectedChannelId = state.channels[0]?.id || "work";
-      else state.selectedChannelId = channelId;
-      const id = createBotFromForm(new FormData(e.target), state.selectedChannelId);
-      saveWorkspace();
-      location.href = `index.html?channel=${encodeURIComponent(state.selectedChannelId)}&bot=${encodeURIComponent(id)}`;
-    });
-    document.querySelector("#btnCancelNew")?.addEventListener("click", () => (location.href = "index.html"));
-    document.querySelector(".backdrop")?.addEventListener("click", () => (location.href = "index.html"));
-    initTheme();
-  }
-
-  function boot() {
-    const page = document.body.dataset.page || "home";
-    const ws = loadWorkspace();
-    state.channels = ws.channels;
-    state.bots = ws.bots;
-    state.teams = ws.teams || [];
-    state.settings = loadSettings();
-    initTheme();
-
-    if (page === "home") {
-      const params = new URLSearchParams(location.search);
-      const chParam = params.get("channel");
-      const botParam = params.get("bot");
-      const teamParam = params.get("team");
-      if (chParam && getChannel(chParam)) state.selectedChannelId = chParam;
-      if (teamParam && getTeam(teamParam)) {
-        state.selectedTeamId = teamParam;
-        state.selectedBotId = "";
-      } else if (botParam && getBot(botParam)) {
-        state.selectedBotId = botParam;
-        state.selectedTeamId = null;
-      }
-      bindHome();
-      renderChannelBar();
-      const ch = getChannel(state.selectedChannelId);
-      if (state.selectedTeamId && ch?.teamIds?.includes(state.selectedTeamId)) {
-        selectTeam(state.selectedTeamId);
-      } else if (state.selectedBotId && ch?.botIds.includes(state.selectedBotId)) {
-        selectBot(state.selectedBotId);
-      } else {
-        selectChannel(state.selectedChannelId, true);
-      }
-    } else if (page === "settings") {
-      initSettingsPage();
-    } else if (page === "new-bot") {
-      initNewBotPage();
+      state.paired = true;
+      state.mobileScreen = "tabs";
+      state.mobileTab = "sessions";
+      state.notice = "";
     }
   }
+  render();
+}
 
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
-  else boot();
-})();
+const hash = location.hash;
+if (hash === "#mobile" || hash === "#pair") state.view = "mobile";
+if (hash === "#pair") {
+  state.paired = false;
+  state.mobileScreen = "pair";
+}
+if (hash === "#settings" || hash === "#settings-bots") {
+  state.view = "desktop";
+  state.modal = "settings";
+  state.settingsTab = hash === "#settings-bots" ? "bots" : "account";
+}
+
+render();

@@ -2,9 +2,9 @@
 
 | 字段 | 内容 |
 |------|------|
-| 版本 | v0.1 |
-| 日期 | 2026-11-22 |
-| 状态 | 草案 |
+| 版本 | 当前实现 |
+| 日期 | 2026-12-01 |
+| 状态 | 路由与持久化对齐 Harness。文中未改写的分期段落若仍写 Channel，以 §6 为准 |
 | 关联 | [PRD.md](./PRD.md) · [TECH.md](./TECH.md) |
 
 ---
@@ -30,7 +30,7 @@ Browser / Electron Renderer
         ▼
    Harness HTTP（同端口可托管 UI 静态资源）
         │
-        ├── Registry（频道 / Bot / 小队）
+        ├── Registry（项目 / 会话 / Bot / 小队）
         ├── ChatService（发消息 → Turn）
         ├── EventHub（按 thread 扇出 SSE）
         ├── TranscriptStore（NDJSON）
@@ -272,17 +272,16 @@ sequenceDiagram
 |------|--------|------|----------------|
 | 契约 | GET | `/openapi.json` | `health.ts`（`@botmaestro/protocol` 同源） |
 | 健康 | GET | `/health` | `health.ts` |
-| 频道 | GET/POST | `/channels` | `channel-service` |
-| | GET/PATCH/DELETE | `/channels/:channelId` | |
-| | GET | `/channels/:channelId/roster` | registry + thread-index |
-| Bot | GET/POST | `/bots` | `bot-service` |
-| | GET/PATCH/DELETE | `/bots/:botId` | 删除校验小队引用 |
-| 小队 | GET/POST | `/teams` | `team-service` |
-| | GET/PATCH/DELETE | `/teams/:teamId` | |
-| 对话 | POST | `/channels/:channelId/bots/:botId/messages` | `chat-service` |
-| | POST | `/channels/:channelId/teams/:teamId/messages` | `chat-service` → orchestrator |
-| 流 | GET | `/channels/:channelId/bots/:botId/events` | `event-hub` |
-| | GET | `/channels/:channelId/teams/:teamId/events` | |
+| 项目 | GET/POST | `/projects` | `routes/projects.ts` |
+| | GET/PATCH/DELETE | `/projects/:projectId` | 删最后一个 → `LAST_PROJECT` |
+| | GET/POST | `/projects/:projectId/sessions` | 会话列表 / 新建 |
+| 会话 | GET/PATCH/DELETE | `/sessions/:sessionId` | `routes/sessions.ts` |
+| 对话 | POST | `/sessions/:sessionId/messages` | Bot 与小队同一入口 |
+| 流 | GET | `/sessions/:sessionId/events` | `event-hub` |
+| Bot | GET/POST | `/bots` | `routes/bots.ts` |
+| | GET/PATCH/DELETE | `/bots/:botId` | 删除校验小队引用；`GET .../impact` |
+| 小队 | GET/POST | `/teams` | `routes/teams.ts` |
+| | GET/PATCH/DELETE | `/teams/:teamId` | `GET .../impact` |
 | Turn | POST | `/turns/:turnId/interrupt` | `turn-manager` |
 | 审批 | POST | `/approvals/:approvalId` | `permission-broker` |
 | 历史 | GET | `/transcripts/:threadId` | query: `?cursor=&limit=` |
@@ -306,7 +305,7 @@ sequenceDiagram
 ```json
 {
   "turnId": "01HXYZ...",
-  "threadId": "work:eng",
+  "threadId": "sess-seed-work-eng",
   "status": "started"
 }
 ```
@@ -334,7 +333,7 @@ sequenceDiagram
 | | POST | `/sync/run` | 触发一次推拉（后台，**不**阻塞发消息） | ✅ 202 |
 | | POST | `/sync/cloud-data/delete` | 删除云端副本（可保留本机） | ✅ |
 
-账号令牌：AES-GCM 加密落在 `account/session.enc`（**不**写入 `settings.json`）；`AccountService.getAccessToken()` 供 Sync Client 注入（remote 预留）。未登录时频道/对话路径与 v1.0 一致。
+账号令牌：AES-GCM 加密落在 `account/session.enc`（**不**写入 `settings.json`）；`AccountService.getAccessToken()` 供 Sync Client 注入（remote 预留）。未登录时项目与会话路径仍可用。
 
 实现落点：Harness 内 **AccountService** + **SyncClient**（`services/sync/`）；默认 `sync.mode=mock`，云端目录 `BOTMAESTRO_SYNC_MOCK_DIR`（默认 `~/.botmaestro-sync-mock`，可跨 dataDir 共享）。mock 模式下账号 `users.json` 亦落在该共享根下的 `account/`，使设备 B 可用同邮箱登录得到同一 `userId`。冲突 **LWW**（实体 `updatedAt` / `revision`）。**禁止**经 Sync 上传引擎密钥、CLI 路径、`cwd`、审批审计（`sanitize` + 单测锁死）。
 
@@ -413,7 +412,7 @@ class DriverHost {
 
 对上层暴露：
 
-- `registry.load/save`（channels、bots、teams）
+- `registry.load/save`（projects、sessions、bots、teams）
 - `transcript.append(threadId, record)`
 - `transcript.readPage(threadId, cursor, limit)`
 - `threadIndex.patch(threadId, { unread, pinned, preview })`
@@ -441,7 +440,8 @@ class DriverHost {
 
 | 版本 | 变更 |
 |------|------|
-| 0 → 1 | 首次 seed（对齐 PRD 默认频道/小队） |
+| 0 → 1 | 首次 seed：项目「工作 / 个人」、Bot、小队、默认会话 |
+| v0.5 → 当前 | 若存在 `channels.json`，迁到 `projects.json` + `sessions.json`，transcript 改为 `<sessionId>.ndjson` |
 | 未来 | SQLite 索引可选，NDJSON 保留为 event log |
 
 ---
@@ -484,7 +484,7 @@ requestId → logger → cors → errorHandler → routes → notFound
 | `THREAD_BUSY` | 409 | 同 thread turn 进行中 |
 | `ENGINE_UNAVAILABLE` | 503 | probe 失败 |
 | `REFERENCED` | 409 | 删 Bot 被小队引用 |
-| `LAST_CHANNEL` | 400 | 删最后一个频道 |
+| `LAST_PROJECT` | 400 | 删最后一个项目 |
 | `TOO_MANY_TURNS` | 429 | 全局并发满 |
 
 ---
@@ -494,7 +494,7 @@ requestId → logger → cors → errorHandler → routes → notFound
 - 监听地址校验：非 loopback 启动时打印 **醒目警告**（v1 可 `require --allow-insecure-bind`）。
 - `cwd` / 审批路径：`path.resolve` + 可选 `workspaceRoots[]` 限制。
 - 请求体大小：`text` 1MB、`images` 合计 10MB（可配）。
-- 无认证 v1：依赖 loopback；P2 可加 local token（Electron 注入 header）。
+- 本机令牌：`localGuard` 要求 Host 为 loopback，并校验 `BOTMAESTRO_API_TOKEN`（或数据目录里生成的令牌）。页面经 meta `botmaestro-token` 注入，Electron 经 IPC 读取。远程指挥不走这条 HTTP，而走 relay 上的密封帧。
 
 ---
 
