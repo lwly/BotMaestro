@@ -32,3 +32,15 @@ onShow(() => {
 
 <!-- App.vue 模板为空：页面各自绘制 -->
 <template />
+
+<style>
+/* 页面内容短于视口时，露出的是浏览器默认白底 */
+html,
+body,
+page {
+  background-color: var(--bm-bg, #0c0d10);
+}
+page {
+  min-height: 100%;
+}
+</style>

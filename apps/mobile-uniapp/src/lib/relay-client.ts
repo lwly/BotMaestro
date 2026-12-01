@@ -1,6 +1,14 @@
 import {
+  RuntimeEventSchema,
+  isSealedBox,
+  openJson,
   parseRelayFrame,
+  rpcParamsAad,
+  rpcResultAad,
+  runtimeAad,
+  sealJson,
   type RelayEnvelope,
+  type RuntimeEvent,
 } from "@botmaestro/protocol";
 
 export type MobileConnectionStatus = "online" | "reconnecting" | "offline";
@@ -29,8 +37,14 @@ interface WsLike {
 }
 
 function createSocket(url: string): WsLike {
-  // 官方类型将返回值标成 Promise，实际运行时（App/H5）为同步 SocketTask
-  const task = uni.connectSocket({ url, multiple: true }) as unknown as {
+  // H5：不传 success/fail 时 connectSocket 只返回 Promise<{errMsg}>，没有 onOpen。
+  // 带上回调才会同步返回 SocketTask（App 端本来就是 SocketTask）。
+  const task = uni.connectSocket({
+    url,
+    multiple: true,
+    success() {},
+    fail() {},
+  }) as unknown as {
     send(option: { data: string }): void;
     close(option?: Record<string, unknown>): void;
     onOpen(cb: () => void): void;
@@ -38,6 +52,15 @@ function createSocket(url: string): WsLike {
     onClose(cb: () => void): void;
     onError(cb: () => void): void;
   };
+  if (
+    typeof task.onOpen !== "function" ||
+    typeof task.onMessage !== "function" ||
+    typeof task.onClose !== "function" ||
+    typeof task.onError !== "function" ||
+    typeof task.send !== "function"
+  ) {
+    throw new Error("connectSocket 未返回 SocketTask");
+  }
   return {
     send: (data) => task.send({ data }),
     close: () => {
@@ -72,6 +95,8 @@ export class MobileRelayClient {
   private stopped = true;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private token: string | null = null;
+  private contentKey: string | null = null;
+  private deviceId = "";
   private rpcSeq = 0;
 
   constructor(private readonly relayUrl: string) {}
@@ -83,8 +108,10 @@ export class MobileRelayClient {
   /** 鉴权失败（UNAUTHORIZED）：上层清 token 回配对页。 */
   onUnauthorized: (() => void) | null = null;
 
-  connect(token: string): void {
+  connect(token: string, contentKey: string | undefined, deviceId: string): void {
     this.token = token;
+    this.contentKey = contentKey || null;
+    this.deviceId = deviceId;
     this.stopped = false;
     this.open();
   }
@@ -119,14 +146,22 @@ export class MobileRelayClient {
 
   private opened = false;
 
-  /** 发送 RPC；未连接或超时（20s）抛错。 */
-  rpc(method: string, params: unknown): Promise<unknown> {
+  /** 发送 RPC；未连接或超时（20s）抛错。有内容密钥时参数密封。 */
+  async rpc(method: string, params: unknown): Promise<unknown> {
     const ws = this.ws;
     if (!ws || !this.opened) {
-      return Promise.reject(new Error("云端未连接，请稍后再试"));
+      throw new Error("云端未连接，请稍后再试");
+    }
+    if (!this.contentKey || !this.deviceId) {
+      throw new Error("缺少加密密钥，请重新配对");
     }
     const id = `rpc-${Date.now()}-${this.rpcSeq++}`;
-    const frame = { v: 1, kind: "rpc", id, method, params };
+    const wireParams = await sealJson(
+      this.contentKey,
+      params,
+      rpcParamsAad(method, id, this.deviceId),
+    );
+    const frame = { v: 1, kind: "rpc", id, method, params: wireParams };
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
@@ -165,7 +200,7 @@ export class MobileRelayClient {
         if (pending) {
           clearTimeout(pending.timer);
           this.pending.delete(frame.id);
-          if (frame.ok) pending.resolve(frame.result);
+          if (frame.ok) void this.resolveResult(frame.id, pending, frame.result);
           else
             pending.reject(
               new Error(frame.error?.message ?? "请求失败"),
@@ -187,8 +222,12 @@ export class MobileRelayClient {
         return;
       }
 
-      if (frame.kind === "runtime" || frame.kind === "presence") {
+      if (frame.kind === "presence") {
         this.onFrame?.(frame);
+        return;
+      }
+      if (frame.kind === "runtime") {
+        void this.emitRuntime(frame);
       }
     });
 
@@ -207,6 +246,40 @@ export class MobileRelayClient {
         /* ignore */
       }
     });
+  }
+
+  private async resolveResult(
+    id: string,
+    pending: PendingRpc,
+    result: unknown,
+  ): Promise<void> {
+    try {
+      if (!this.contentKey || !this.deviceId || !isSealedBox(result)) {
+        pending.reject(new Error("电脑端响应未加密，请重新配对"));
+        return;
+      }
+      pending.resolve(
+        await openJson(this.contentKey, result, rpcResultAad(id, this.deviceId)),
+      );
+    } catch {
+      pending.reject(new Error("无法解密电脑端响应，请重新配对"));
+    }
+  }
+
+  private async emitRuntime(frame: Extract<RelayEnvelope, { kind: "runtime" }>): Promise<void> {
+    if (!this.contentKey || !this.deviceId || !isSealedBox(frame.event)) return;
+    try {
+      const event = RuntimeEventSchema.parse(
+        await openJson(
+          this.contentKey,
+          frame.event,
+          runtimeAad(this.deviceId, frame.sessionId, frame.sseId),
+        ),
+      ) as RuntimeEvent;
+      this.onFrame?.({ ...frame, event });
+    } catch {
+      /* 别的手机的密钥、过期帧或损坏：丢掉，避免把密文当对话渲染 */
+    }
   }
 
   private scheduleReconnect(): void {

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
 import { accessSync, constants as fsConstants } from "node:fs";
 import { createInterface } from "node:readline";
-import { runCapture } from "@botmaestro/driver-core";
+import { formatPromptWithHistory, runCapture } from "@botmaestro/driver-core";
 import type { EngineDriver, TurnContext, TurnHandle } from "@botmaestro/driver-core";
 import type {
   ApprovalDecision,
@@ -152,6 +152,22 @@ export class DeepSeekCliDriver implements EngineDriver {
 
     const rl = createInterface({ input: child.stdout });
     let sawTerminal = false;
+
+    child.on("error", (err) => {
+      if (cancelled || sawTerminal) return;
+      sawTerminal = true;
+      const missing = (err as NodeJS.ErrnoException).code === "ENOENT";
+      sink({
+        v: 1,
+        type: "turn.failed",
+        threadId: ctx.threadId,
+        turnId,
+        code: "ENGINE_UNAVAILABLE",
+        messageZh: missing
+          ? "未找到 dsh 可执行文件"
+          : `DeepSeek Harness 启动失败：${err instanceof Error ? err.message : String(err)}`,
+      });
+    });
     let sawText = false;
     let stderrTail = "";
     child.stderr.on("data", (chunk: Buffer) => {
@@ -276,10 +292,3 @@ export class DeepSeekCliDriver implements EngineDriver {
   }
 }
 
-function formatPromptWithHistory(ctx: TurnContext): string {
-  if (!ctx.history?.length) return ctx.userMessage;
-  const lines = ctx.history.map((h) =>
-    h.role === "user" ? `User: ${h.content}` : `Assistant: ${h.content}`,
-  );
-  return `${lines.join("\n")}\n\nUser: ${ctx.userMessage}`;
-}

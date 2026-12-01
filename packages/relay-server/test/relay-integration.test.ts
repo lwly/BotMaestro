@@ -98,6 +98,7 @@ function connect(): Promise<Conn> {
 }
 
 async function openDesktop(deviceId = DEVICE_ID): Promise<Conn> {
+  handle.store.enroll(deviceId, TOKEN_A, "QA电脑");
   const conn = await connect();
   conn.send(
     makeRelayFrame({

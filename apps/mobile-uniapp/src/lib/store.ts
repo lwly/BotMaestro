@@ -49,7 +49,8 @@ export type ChatItem =
       turnId: string;
       payload: Record<string, unknown>;
       status: "pending" | "allowed" | "denied";
-    };
+    }
+  | { key: string; kind: "system"; text: string };
 
 /** 用户消息的本地 key（无服务端 id，用时间戳）。 */
 let userSeq = 0;
@@ -169,6 +170,13 @@ export const useMobileStore = defineStore("mobile", {
           if (target && target.kind === "approval") {
             target.status = ev.decision === "deny" ? "denied" : "allowed";
           }
+        } else if (ev.type === "system.note") {
+          currentAssistant = null;
+          items.push({
+            key: `note-${sessionId}-${items.length}`,
+            kind: "system",
+            text: ev.text,
+          });
         } else if (ev.type === "turn.failed") {
           if (
             currentAssistant &&
@@ -302,6 +310,16 @@ export const useMobileStore = defineStore("mobile", {
           if (event.turnId === activeTurn) delete turns[sessionId];
           break;
         }
+        case "system.note":
+          upsert({
+            key: `note-${sessionId}-${sseId}`,
+            kind: "system",
+            text: event.text,
+          });
+          break;
+        case "team.orchestration.completed":
+          delete turns[sessionId];
+          break;
         case "turn.failed": {
           const streaming: ChatItem | undefined = items.find(
             (it: ChatItem) => it.kind === "assistant" && it.turnId === event.turnId,

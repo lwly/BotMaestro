@@ -684,6 +684,9 @@ export function SettingsModal({
                     relayUrl: pairing.qrPayload.relayUrl,
                     deviceId: pairing.qrPayload.deviceId,
                     code: pairing.qrPayload.code,
+                    ...(pairing.qrPayload.contentKey
+                      ? { contentKey: pairing.qrPayload.contentKey }
+                      : {}),
                   })}
                 />
                 <p className="form-hint">
@@ -696,8 +699,14 @@ export function SettingsModal({
                   后过期，一次性使用）
                 </p>
                 <p className="form-hint">
-                  手机 App 扫码或手动输入配对码即可绑定本机。
+                  手机 App 扫码即可绑定。只输配对码时请把下面的密钥一并粘贴到手机，云端看不到这串密钥。
                 </p>
+                {pairing.qrPayload.contentKey && (
+                  <p className="form-hint">
+                    加密密钥：
+                    <code>{pairing.qrPayload.contentKey}</code>
+                  </p>
+                )}
               </div>
             )}
           </div>

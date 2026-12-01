@@ -13,6 +13,15 @@ export interface RelayCredentials {
   deviceId: string;
   deviceToken: string;
   relayUrl: string;
+  /**
+   * 旧的共用密钥。新配对不再使用；一旦有了按手机分开的密钥，或发生解绑，就清掉。
+   * 只放在本机，不上报 relay。
+   */
+  contentKey?: string;
+  /** mobileId → 这一部手机的内容密钥。解绑时只删这一把。 */
+  phoneKeys?: Record<string, string>;
+  /** 当前二维码里的密钥，等 pairing.claimed 再挂到 mobileId 上。 */
+  pendingKey?: { code: string; contentKey: string; expiresAt: string };
 }
 
 /** 待消费配对码（桌面端生成后即使重启也能提示，可选持久化）。 */
@@ -23,6 +32,7 @@ export interface PendingPairing {
     relayUrl: string;
     deviceId: string;
     code: string;
+    contentKey?: string;
   };
 }
 
@@ -44,10 +54,17 @@ export async function loadRelayCredentials(): Promise<RelayCredentials | null> {
       typeof parsed.relayUrl === "string" &&
       parsed.deviceToken.length === 64
     ) {
+      const phoneKeys = readPhoneKeys(parsed.phoneKeys);
+      const pendingKey = readPendingKey(parsed.pendingKey);
       return {
         deviceId: parsed.deviceId,
         deviceToken: parsed.deviceToken,
         relayUrl: parsed.relayUrl,
+        ...(typeof parsed.contentKey === "string" && parsed.contentKey
+          ? { contentKey: parsed.contentKey }
+          : {}),
+        ...(phoneKeys ? { phoneKeys } : {}),
+        ...(pendingKey ? { pendingKey } : {}),
       };
     }
     return null;
@@ -85,12 +102,39 @@ export async function clearRelayCredentials(): Promise<void> {
   }
 }
 
-/** 生成新设备凭据（deviceId 短随机，deviceToken 32 字节 hex）。 */
+/** 生成新设备凭据（deviceId 短随机，deviceToken 32 字节 hex）。内容密钥按配对单独发。 */
 export function newRelayCredentials(relayUrl: string): RelayCredentials {
   return {
     deviceId: `dev-${randomBytes(8).toString("hex")}`,
     deviceToken: randomBytes(32).toString("hex"),
     relayUrl,
+  };
+}
+
+function readPhoneKeys(value: unknown): Record<string, string> | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const out: Record<string, string> = {};
+  for (const [id, key] of Object.entries(value as Record<string, unknown>)) {
+    if (id && typeof key === "string" && key) out[id] = key;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+function readPendingKey(value: unknown): RelayCredentials["pendingKey"] {
+  if (!value || typeof value !== "object") return undefined;
+  const pending = value as { code?: unknown; contentKey?: unknown; expiresAt?: unknown };
+  if (
+    typeof pending.code !== "string" ||
+    typeof pending.contentKey !== "string" ||
+    typeof pending.expiresAt !== "string" ||
+    !pending.contentKey
+  ) {
+    return undefined;
+  }
+  return {
+    code: pending.code,
+    contentKey: pending.contentKey,
+    expiresAt: pending.expiresAt,
   };
 }
 

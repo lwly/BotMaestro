@@ -24,6 +24,11 @@ export interface HarnessConfig extends Settings {
   relayUrl: string;
   /** 在手机端/云端展示的设备名；默认主机名。 */
   relayDeviceName: string;
+  /**
+   * 本机 API 令牌。浏览器跨站请求带不上这个头，用来挡住 CSRF。
+   * 空字符串只用于测试；`main` 在未设置时会生成并写入 dataDir/api-token。
+   */
+  apiToken: string;
 }
 
 const defaultDataDir = join(homedir(), ".botmaestro");
@@ -64,6 +69,7 @@ export function loadConfig(
     process.env.BOTMAESTRO_RELAY_DEVICE_NAME ??
     overrides.relayDeviceName ??
     hostname();
+  const apiToken = process.env.BOTMAESTRO_API_TOKEN ?? overrides.apiToken ?? "";
 
   return {
     host,
@@ -80,6 +86,7 @@ export function loadConfig(
     relayEnabled,
     relayUrl,
     relayDeviceName,
+    apiToken,
     ...overrides,
   };
 }

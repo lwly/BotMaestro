@@ -8,6 +8,8 @@ type Subscriber = (ev: RuntimeOutbound) => void;
 export class EventHub {
   private readonly subs = new Map<string, Set<Subscriber>>();
   private readonly seq = new Map<string, number>();
+  /** 同一 thread 只从 transcript 恢复一次序号，并发 publish 共用这一次。 */
+  private readonly seqLoading = new Map<string, Promise<void>>();
   /** 全局 tap：不区分 thread，发布时全部回调（Relay 事件转发用）。 */
   private readonly taps = new Set<Subscriber>();
 
@@ -49,7 +51,26 @@ export class EventHub {
     this.taps.clear();
   }
 
+  private ensureSeq(threadId: string): Promise<void> {
+    if (this.seq.has(threadId)) return Promise.resolve();
+    let pending = this.seqLoading.get(threadId);
+    if (!pending) {
+      pending = this.transcripts
+        .readRuntimeSince(threadId, undefined)
+        .then((rows) => {
+          this.hydrateSeqFromStore(threadId, rows);
+          if (!this.seq.has(threadId)) this.seq.set(threadId, 0);
+        })
+        .finally(() => {
+          this.seqLoading.delete(threadId);
+        });
+      this.seqLoading.set(threadId, pending);
+    }
+    return pending;
+  }
+
   async publish(threadId: string, event: RuntimeEvent): Promise<RuntimeOutbound> {
+    await this.ensureSeq(threadId);
     const sseId = this.nextSseId(threadId);
     const outbound: RuntimeOutbound = { ...event, sseId };
     await this.transcripts.append(threadId, {

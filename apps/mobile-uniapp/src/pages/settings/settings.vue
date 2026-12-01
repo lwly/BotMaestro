@@ -5,15 +5,15 @@ import { applyRelayUrlChange } from "../../lib/connection";
 import {
   getNotificationPref,
   setNotificationPref,
-  getRelayOverride,
   setRelayOverride,
   clearRelayOverride,
+  resolveRelayWsUrl,
 } from "../../lib/settings";
 
 /** 设置页（F-MB-10）：通知开关、云端地址、退出登录。 */
 const theme = useTheme();
 const notifications = ref(getNotificationPref());
-const relayUrl = ref(getRelayOverride() ?? "");
+const relayUrl = ref(resolveRelayWsUrl());
 const saved = ref<string | null>(null);
 const errorSaved = ref<string | null>(null);
 
@@ -45,7 +45,7 @@ function saveRelayUrl(): void {
 
 function resetRelayUrl(): void {
   clearRelayOverride();
-  relayUrl.value = "";
+  relayUrl.value = resolveRelayWsUrl();
   errorSaved.value = null;
   applyRelayUrlChange();
   saved.value = "已恢复默认云端地址";
@@ -194,10 +194,13 @@ function goBack(): void {
 .input {
   box-sizing: border-box;
   width: 100%;
+  /* uni-input 默认 height:1.4em。border-box 再加上下 padding 会把内部 input 挤成 0 高，点不中。 */
+  height: 44px;
+  min-height: 44px;
   border-width: 1px;
   border-style: solid;
   border-radius: 10px;
-  padding: 10px 12px;
+  padding: 0 12px;
   font-size: 14px;
 }
 .saveBtn {

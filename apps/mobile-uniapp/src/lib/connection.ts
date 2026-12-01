@@ -85,6 +85,7 @@ export function ensureConnected(): BindingInfo | null {
   c.onFrame = (frame: RelayEnvelope) => {
     const s = useMobileStore();
     if (frame.kind === "runtime") {
+      if (!("type" in frame.event)) return;
       s.applyRuntime(frame.sessionId, frame.sseId, frame.event);
     } else if (frame.kind === "presence") {
       s.applyPresence(frame.deviceId, frame.deviceName, frame.online);
@@ -103,7 +104,7 @@ export function ensureConnected(): BindingInfo | null {
     store.setUnauthorized();
     clearBinding();
   };
-  c.connect(binding.mobileToken);
+  c.connect(binding.mobileToken, binding.contentKey, binding.deviceId);
   useMobileStore().setDevice({
     deviceId: binding.deviceId,
     deviceName: binding.deviceName,

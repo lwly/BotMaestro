@@ -1,4 +1,6 @@
-import { randomBytes } from "node:crypto";
+import { randomBytes, timingSafeEqual } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { renameSync, writeFileSync } from "node:fs";
 import type { WebSocket } from "ws";
 
 /**
@@ -48,6 +50,9 @@ type PresenceListener = (
   online: boolean,
 ) => void;
 
+const CLAIM_WINDOW_MS = 5 * 60 * 1000;
+const CLAIM_PER_IP = 20;
+
 export class RelayStore {
   private readonly devices = new Map<string, DeviceRecord>();
   private readonly mobiles = new Map<string, MobileRecord>();
@@ -55,26 +60,58 @@ export class RelayStore {
   private readonly desktopSockets = new Map<string, WebSocket>();
   private readonly mobileSockets = new Map<string, WebSocket>();
   private readonly presenceListeners: PresenceListener[] = [];
+  private readonly claimsByIp = new Map<string, number[]>();
+  private persistPath: string | null = null;
+
+  /** 从磁盘恢复已登记设备。文件不存在时返回空表。 */
+  static async open(persistPath: string): Promise<RelayStore> {
+    const store = new RelayStore();
+    store.persistPath = persistPath;
+    try {
+      const raw = await readFile(persistPath, "utf8");
+      const parsed = JSON.parse(raw) as { devices?: DeviceRecord[] };
+      for (const device of parsed.devices ?? []) {
+        if (device?.deviceId && device.deviceToken) store.devices.set(device.deviceId, device);
+      }
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code !== "ENOENT") throw err;
+    }
+    return store;
+  }
+
+  private persist(): void {
+    if (!this.persistPath) return;
+    const body = `${JSON.stringify({ devices: [...this.devices.values()] }, null, 2)}\n`;
+    const tmp = `${this.persistPath}.tmp`;
+    writeFileSync(tmp, body, { encoding: "utf8", mode: 0o600 });
+    renameSync(tmp, this.persistPath);
+  }
 
   // ── 设备（desktop） ─────────────────────────────────────────────
 
   /**
-   * desktop.hello 鉴权：设备已注册则校验 token；未注册则自动 provisioning
-   * （首帧带来的 token 即为初始凭据，TECH §3.5）。
+   * 预先登记。已存在且令牌一致则幂等成功；令牌不同拒绝，避免重启后被抢注。
    */
+  enroll(deviceId: string, deviceToken: string, deviceName = "电脑端"): boolean {
+    const existing = this.devices.get(deviceId);
+    if (existing) return existing.deviceToken === deviceToken;
+    this.devices.set(deviceId, {
+      deviceId,
+      deviceToken,
+      deviceName,
+      online: false,
+      lastSeenAt: new Date().toISOString(),
+    });
+    this.persist();
+    return true;
+  }
+
+  /** desktop.hello：只接受已经登记且令牌一致的设备。 */
   authDesktop(deviceId: string, deviceToken: string): boolean {
     const device = this.devices.get(deviceId);
-    if (!device) {
-      this.devices.set(deviceId, {
-        deviceId,
-        deviceToken,
-        deviceName: "电脑端",
-        online: false,
-        lastSeenAt: new Date().toISOString(),
-      });
-      return true;
-    }
-    return device.deviceToken === deviceToken;
+    if (!device || device.deviceToken.length !== deviceToken.length) return false;
+    return timingSafeEqual(Buffer.from(device.deviceToken), Buffer.from(deviceToken));
   }
 
   setDeviceName(deviceId: string, deviceName: string): void {
@@ -123,9 +160,43 @@ export class RelayStore {
 
   // ── 配对码 ─────────────────────────────────────────────────────
 
-  /** 电脑端经 WSS pairing.created 上报的码（码由电脑端生成，云端只登记与校验）。 */
-  acceptPairingCode(record: PairingRecord): void {
+  /**
+   * 电脑端经 WSS pairing.created 上报的码。
+   * 同一设备的旧码作废；别人还没过期的码不能被覆盖。
+   */
+  acceptPairingCode(record: PairingRecord): boolean {
+    const stale: string[] = [];
+    for (const [code, existing] of this.pairingCodes) {
+      if (existing.deviceId === record.deviceId && code !== record.code) stale.push(code);
+    }
+    for (const code of stale) this.pairingCodes.delete(code);
+    const taken = this.pairingCodes.get(record.code);
+    if (
+      taken &&
+      taken.deviceId !== record.deviceId &&
+      !taken.used &&
+      !isPairingExpired(taken, Date.now())
+    ) {
+      return false;
+    }
     this.pairingCodes.set(record.code, record);
+    return true;
+  }
+
+  /**
+   * 配对 claim 限流：每个来源 5 分钟 20 次。
+   * 不再设全局限额：一个客户端就能把共享配额打满，别人都配不上。
+   * ponytail: 按来源计数，分布式扫 6 位码要很多地址；要再收紧就改成按配对码失败次数。
+   */
+  allowClaim(ip: string, now = Date.now()): boolean {
+    const hits = (this.claimsByIp.get(ip) ?? []).filter((t) => now - t < CLAIM_WINDOW_MS);
+    if (hits.length >= CLAIM_PER_IP) {
+      this.claimsByIp.set(ip, hits);
+      return false;
+    }
+    hits.push(now);
+    this.claimsByIp.set(ip, hits);
+    return true;
   }
 
   /** 手机 claim：一次性消费；不存在 404 / 过期 410 / 已用 410（TECH §3.4）。 */

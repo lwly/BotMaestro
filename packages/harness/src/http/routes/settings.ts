@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { ZodError } from "zod";
 import type { AppContext } from "../../app-context.js";
+import { isRelayUrlAllowed } from "../../services/relay/relay-url.js";
 import { AppError } from "../middleware/error-handler.js";
 
 export function createSettingsRoutes(ctx: AppContext): Hono {
@@ -42,8 +43,8 @@ export function createSettingsRoutes(ctx: AppContext): Hono {
       url?: unknown;
     } | null;
     const url = typeof body?.url === "string" ? body.url.trim() : "";
-    if (!/^wss?:\/\/.+/.test(url)) {
-      throw new AppError("VALIDATION", "云端地址必须是 ws:// 或 wss:// 开头", 400);
+    if (!isRelayUrlAllowed(url)) {
+      throw new AppError("VALIDATION", "非本机中转必须使用 wss://", 400);
     }
     const effective = await ctx.settings.setRelayUrl(url);
     if (ctx.relay) {

@@ -191,6 +191,13 @@ function goBack(): void {
             :busy="busy"
             :on-decide="decide"
           />
+          <text
+            v-else-if="item.kind === 'system'"
+            class="systemNote"
+            :style="{ color: theme.textDim }"
+          >
+            {{ item.text }}
+          </text>
           <MessageBubble v-else :item="item" />
           <view :id="'bottom-anchor'" style="height: 1px" />
         </template>
@@ -272,6 +279,12 @@ function goBack(): void {
 .notice {
   font-size: 12px;
   padding: 4px 12px;
+}
+.systemNote {
+  display: block;
+  text-align: center;
+  font-size: 12px;
+  padding: 6px 16px;
 }
 .body {
   flex: 1;

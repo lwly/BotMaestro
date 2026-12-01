@@ -17,6 +17,11 @@ async function unbind(): Promise<void> {
   const binding = getBinding();
   if (client && binding) {
     try {
+      await client.rpc("unbind", {});
+    } catch {
+      /* 电脑端不在线时仍通知云端解绑 */
+    }
+    try {
       // relayUrl 形如 ws(s)://host[:port]/ws[?query]：拆出查询串（反代门禁参数）
       const qi = binding.relayUrl.indexOf("?");
       const query = qi >= 0 ? binding.relayUrl.slice(qi) : "";

@@ -2,9 +2,11 @@ import {
   app,
   BrowserWindow,
   dialog,
+  ipcMain,
   safeStorage,
   type MessageBoxOptions,
 } from "electron";
+import { randomBytes } from "node:crypto";
 import type { ChildProcess } from "node:child_process";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -45,6 +47,10 @@ let exitDialogCount = 0;
 const MAX_CONSECUTIVE_EXIT_DIALOGS = 3;
 /** 最近一次子进程退出原因，用于失败弹窗透出。 */
 let lastHarnessExit = "";
+
+const apiToken =
+  process.env.BOTMAESTRO_API_TOKEN ?? randomBytes(32).toString("hex");
+ipcMain.handle("botmaestro:api-token", () => apiToken);
 
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
@@ -181,7 +187,7 @@ async function spawnOrReuseHarness(): Promise<string> {
     harnessChild = spawnHarness({
       harnessEntry,
       uiDistDir,
-      env: secretEnv,
+      env: { ...secretEnv, BOTMAESTRO_API_TOKEN: apiToken },
     });
     setHarnessStatus("running");
     harnessChild.on("exit", (code, signal) => {

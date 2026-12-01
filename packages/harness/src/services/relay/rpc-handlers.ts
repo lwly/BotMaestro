@@ -48,6 +48,8 @@ export class RpcHandlers {
         return this.eventsSubscribe(params);
       case "session.create":
         return this.sessionCreate(params);
+      case "unbind":
+        return { ok: true as const };
     }
   }
 
@@ -122,10 +124,7 @@ export class RpcHandlers {
     if (typeof input.turnId !== "string" || !input.turnId) {
       throw new AppError("VALIDATION", "turnId 不能为空", 400);
     }
-    const { threadId } = await this.ctx.turns.interruptTurn(input.turnId);
-    if (threadId.startsWith("team:")) {
-      this.ctx.orchestrator.abortThread(threadId);
-    }
+    await this.ctx.chat.interruptTurn(input.turnId);
     return { ok: true };
   }
 

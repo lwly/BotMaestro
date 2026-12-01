@@ -1,7 +1,18 @@
+import { randomBytes, randomInt } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import {
   PairingCodeSchema,
+  SeenIds,
+  isSealedBox,
   makeRelayFrame,
+  openJson,
   parseRelayFrame,
+  rpcParamsAad,
+  rpcResultAad,
+  runtimeAad,
+  sealJson,
   type PairingCreatedFrame,
   type QrPayload,
   type RelayEnvelope,
@@ -10,6 +21,7 @@ import {
   type RpcResultFrame,
   type RuntimeEvent,
   type RuntimeForwardFrame,
+  type SealedBox,
 } from "@botmaestro/protocol";
 import WebSocket from "ws";
 import type { AppContext } from "../../app-context.js";
@@ -21,6 +33,7 @@ import {
   type RelayCredentials,
 } from "../../persistence/relay-credentials.js";
 import { EventForwarder } from "./event-forwarder.js";
+import { isRelayUrlAllowed } from "./relay-url.js";
 import { RpcHandlers } from "./rpc-handlers.js";
 
 export type RelayClientStatus =
@@ -49,6 +62,7 @@ export class RelayClient {
   private heartbeatTimer: NodeJS.Timeout | null = null;
   private forwarder: EventForwarder | null = null;
   private readonly handlers: RpcHandlers;
+  private readonly seenRpc = new SeenIds();
 
   constructor(private readonly ctx: AppContext) {
     this.handlers = new RpcHandlers(ctx, (sessionId, sseId, event) => {
@@ -77,7 +91,10 @@ export class RelayClient {
     this.credentials =
       (await loadRelayCredentials()) ?? newRelayCredentials(effectiveUrl);
     // 凭据里的 relayUrl 以当前配置为准（设置/env 变更后无需清凭据）
-    this.credentials = { ...this.credentials, relayUrl: effectiveUrl };
+    this.credentials = {
+      ...this.credentials,
+      relayUrl: effectiveUrl,
+    };
     await saveRelayCredentials(this.credentials);
 
     this.forwarder = new EventForwarder(this.ctx.hub, (outbound) => {
@@ -128,8 +145,8 @@ export class RelayClient {
       throw new AppError("CONFLICT", "远程指挥未启用", 409);
     }
     const trimmed = url.trim();
-    if (!/^wss?:\/\/.+/.test(trimmed)) {
-      throw new AppError("VALIDATION", "云端地址必须是 ws:// 或 wss:// 开头", 400);
+    if (!isRelayUrlAllowed(trimmed)) {
+      throw new AppError("VALIDATION", "非本机中转必须使用 wss://", 400);
     }
     this.credentials = { ...this.credentials, relayUrl: trimmed };
     await saveRelayCredentials(this.credentials);
@@ -139,6 +156,7 @@ export class RelayClient {
       this.reconnectTimer = null;
     }
     this.backoffMs = BACKOFF_INITIAL_MS;
+    this.stopped = false;
     const ws = this.ws;
     this.ws = null;
     if (ws) {
@@ -170,21 +188,33 @@ export class RelayClient {
         409,
       );
     }
-    const code = String(100_000 + Math.floor(Math.random() * 900_000));
+    const code = randomInt(0, 1_000_000).toString().padStart(6, "0");
     if (!PairingCodeSchema.safeParse(code).success) {
       throw new AppError("INTERNAL", "配对码生成失败", 500);
     }
     const expiresAt = new Date(Date.now() + PAIRING_TTL_MS).toISOString();
+    const contentKey = randomBytes(32).toString("base64");
+    this.credentials = {
+      ...this.credentials,
+      pendingKey: { code, contentKey, expiresAt },
+    };
+    await saveRelayCredentials(this.credentials);
     const qrPayload: QrPayload = {
       relayUrl: this.credentials.relayUrl,
       deviceId: this.credentials.deviceId,
       code,
+      contentKey,
     };
+    // 上报云端的帧不带 contentKey，中转看不到对话密钥。
     const frame: PairingCreatedFrame = makeRelayFrame({
       kind: "pairing.created",
       code,
       expiresAt,
-      qrPayload,
+      qrPayload: {
+        relayUrl: qrPayload.relayUrl,
+        deviceId: qrPayload.deviceId,
+        code,
+      },
     });
     this.ws.send(JSON.stringify(frame));
     return { code, expiresAt, qrPayload };
@@ -193,8 +223,24 @@ export class RelayClient {
   // ── 内部 ───────────────────────────────────────────────────────
 
   private connect(): void {
+    void this.connectAsync();
+  }
+
+  private async connectAsync(): Promise<void> {
     if (this.stopped || !this.credentials) return;
     const url = this.credentials.relayUrl;
+    if (!isRelayUrlAllowed(url)) {
+      console.error(`拒绝连接非加密的远程中转：${url}`);
+      this.stopped = true;
+      this.statusValue = "disabled";
+      return;
+    }
+    const enrolled = await this.enroll();
+    if (this.stopped || !this.credentials) return;
+    if (!enrolled) {
+      this.scheduleReconnect();
+      return;
+    }
     this.statusValue = this.backoffMs === BACKOFF_INITIAL_MS ? "connecting" : "reconnecting";
     let ws: WebSocket;
     try {
@@ -278,7 +324,12 @@ export class RelayClient {
       return;
     }
     if (frame.kind === "pairing.claimed") {
+      void this.rememberPhone(frame.mobileId);
       console.info(`手机「${frame.deviceName}」已完成配对绑定`);
+      return;
+    }
+    if (frame.kind === "mobile.unbound") {
+      void this.forgetMobile(frame.mobileId);
       return;
     }
     // desktop 不消费其它帧
@@ -287,12 +338,22 @@ export class RelayClient {
   private async dispatchRpc(frame: RpcFrame): Promise<void> {
     let resultFrame: RpcResultFrame;
     try {
-      const result = await this.handlers.handle(frame.method, frame.params);
+      const opened = await this.openParams(frame);
+      if (!this.seenRpc.claim(frame.id)) {
+        throw new AppError("UNAUTHORIZED", "拒绝重放的指令", 401);
+      }
+      const result = await this.handlers.handle(frame.method, opened.value);
+      if (frame.method === "unbind") this.forgetKey(opened.key);
+      const wire = await sealJson(
+        opened.key,
+        result,
+        rpcResultAad(frame.id, this.credentials?.deviceId ?? ""),
+      );
       resultFrame = makeRelayFrame({
         kind: "rpc.result",
         id: frame.id,
         ok: true,
-        result,
+        result: wire,
       });
     } catch (err) {
       resultFrame = makeRelayFrame({
@@ -333,24 +394,218 @@ export class RelayClient {
     return { code: "INTERNAL", message: "电脑端内部错误" };
   }
 
-  /** RuntimeEvent 原样透传（不改写 event），云端再转发给绑定手机。 */
+  /** 对话事件按每部手机的密钥各封一份再转发。没有密钥时不发明文。 */
   private forwardRuntime(
     sessionId: string,
     sseId: string,
     event: RuntimeEvent,
   ): void {
-    if (!this.credentials || this.ws?.readyState !== this.ws?.OPEN) return;
-    const frame: RuntimeForwardFrame = makeRelayFrame({
-      kind: "runtime",
-      deviceId: this.credentials.deviceId,
-      sessionId,
-      sseId,
-      event,
-    });
-    try {
-      this.ws!.send(JSON.stringify(frame));
-    } catch (err) {
+    void this.sendRuntime(sessionId, sseId, event).catch((err) => {
       console.warn("runtime 转发失败（连接可能已断开）", err);
+    });
+  }
+
+  private async sendRuntime(
+    sessionId: string,
+    sseId: string,
+    event: RuntimeEvent,
+  ): Promise<void> {
+    const creds = this.credentials;
+    const ws = this.ws;
+    if (!creds || !ws || ws.readyState !== ws.OPEN) return;
+    const keys = this.sealKeys();
+    if (!keys.length) return;
+    for (const key of keys) {
+      const frame: RuntimeForwardFrame = makeRelayFrame({
+        kind: "runtime",
+        deviceId: creds.deviceId,
+        sessionId,
+        sseId,
+        event: await sealJson(key, event, runtimeAad(creds.deviceId, sessionId, sseId)),
+      });
+      ws.send(JSON.stringify(frame));
     }
+  }
+
+  /** 已配对的手机各一把。还没有按手机拆开时，沿用文件里的旧共用密钥。 */
+  private sealKeys(): string[] {
+    const creds = this.credentials;
+    if (!creds) return [];
+    const phones = Object.values(creds.phoneKeys ?? {}).filter((key) => key.length > 0);
+    if (phones.length) return [...new Set(phones)];
+    return creds.contentKey ? [creds.contentKey] : [];
+  }
+
+  private async openParams(frame: RpcFrame): Promise<{ value: unknown; key: string }> {
+    const keys = this.sealKeys();
+    if (!isSealedBox(frame.params)) {
+      throw new AppError("UNAUTHORIZED", "拒绝未加密的远程指令", 401);
+    }
+    return this.openBox(
+      frame.params,
+      rpcParamsAad(frame.method, frame.id, this.credentials?.deviceId ?? ""),
+      keys,
+    );
+  }
+
+  private async openBox(
+    box: SealedBox,
+    aad: string,
+    keys: string[],
+  ): Promise<{ value: unknown; key: string }> {
+    if (!keys.length) throw new AppError("UNAUTHORIZED", "缺少内容密钥", 401);
+    let last: unknown;
+    for (const key of keys) {
+      try {
+        return { value: await openJson(key, box, aad), key };
+      } catch (err) {
+        last = err;
+      }
+    }
+    if (last instanceof AppError) throw last;
+    throw new AppError("UNAUTHORIZED", "无法解密远程指令", 401);
+  }
+
+  private async rememberPhone(mobileId: string): Promise<void> {
+    const creds = this.credentials;
+    const pending = creds?.pendingKey;
+    if (!creds || !pending) return;
+    if (Date.parse(pending.expiresAt) < Date.now()) return;
+    const phoneKeys = { ...(creds.phoneKeys ?? {}), [mobileId]: pending.contentKey };
+    this.credentials = {
+      deviceId: creds.deviceId,
+      deviceToken: creds.deviceToken,
+      relayUrl: creds.relayUrl,
+      phoneKeys,
+    };
+    await saveRelayCredentials(this.credentials);
+  }
+
+  private forgetKey(key: string): void {
+    const creds = this.credentials;
+    if (!creds || !key) return;
+    const phoneKeys = { ...(creds.phoneKeys ?? {}) };
+    for (const [id, value] of Object.entries(phoneKeys)) {
+      if (value === key) delete phoneKeys[id];
+    }
+    const contentKey = creds.contentKey === key ? undefined : creds.contentKey;
+    this.credentials = this.withoutKeys(creds, phoneKeys, contentKey);
+    void saveRelayCredentials(this.credentials);
+  }
+
+  private forgetMobile(mobileId: string): void {
+    const creds = this.credentials;
+    if (!creds) return;
+    const phoneKeys = { ...(creds.phoneKeys ?? {}) };
+    if (Object.prototype.hasOwnProperty.call(phoneKeys, mobileId)) {
+      delete phoneKeys[mobileId];
+      this.credentials = this.withoutKeys(creds, phoneKeys, creds.contentKey);
+      void saveRelayCredentials(this.credentials);
+      return;
+    }
+    if (Object.keys(phoneKeys).length === 0 && creds.contentKey) {
+      this.credentials = this.withoutKeys(creds, phoneKeys, undefined);
+      void saveRelayCredentials(this.credentials);
+    }
+  }
+
+  private withoutKeys(
+    creds: NonNullable<RelayClient["credentials"]>,
+    phoneKeys: Record<string, string>,
+    contentKey: string | undefined,
+  ): NonNullable<RelayClient["credentials"]> {
+    return {
+      deviceId: creds.deviceId,
+      deviceToken: creds.deviceToken,
+      relayUrl: creds.relayUrl,
+      ...(contentKey ? { contentKey } : {}),
+      ...(Object.keys(phoneKeys).length ? { phoneKeys } : {}),
+      ...(creds.pendingKey ? { pendingKey: creds.pendingKey } : {}),
+    };
+  }
+
+  private async enroll(): Promise<boolean> {
+    const cred = this.credentials;
+    if (!cred) return false;
+    const token = await readEnrollToken(cred.relayUrl);
+    if (!token) {
+      if (isLoopbackRelayUrl(cred.relayUrl)) {
+        console.warn("本机中转还没有登记令牌，稍后重试");
+        return false;
+      }
+      console.error("远程中转需要环境变量 BOTMAESTRO_RELAY_ENROLL_TOKEN");
+      this.stopped = true;
+      this.statusValue = "disabled";
+      return false;
+    }
+    try {
+      const res = await fetch(`${httpOrigin(cred.relayUrl)}/devices/enroll`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          enrollToken: token,
+          deviceId: cred.deviceId,
+          deviceToken: cred.deviceToken,
+          deviceName: this.ctx.config.relayDeviceName,
+        }),
+      });
+      if (res.ok) return true;
+      if (res.status === 401 || res.status === 403) {
+        console.error("设备登记被拒绝");
+        this.stopped = true;
+        this.statusValue = "disabled";
+        return false;
+      }
+      console.warn(`设备登记失败 HTTP ${res.status}，稍后重试`);
+      return false;
+    } catch (err) {
+      console.warn("设备登记失败，稍后重试", err);
+      return false;
+    }
+  }
+}
+
+function isLoopbackRelayUrl(raw: string): boolean {
+  try {
+    const url = new URL(raw);
+    return (
+      url.hostname === "localhost" ||
+      url.hostname === "127.0.0.1" ||
+      url.hostname === "::1"
+    );
+  } catch {
+    return false;
+  }
+}
+
+function httpOrigin(wsUrl: string): string {
+  const url = new URL(wsUrl);
+  url.protocol = url.protocol === "wss:" ? "https:" : "http:";
+  url.pathname = "";
+  url.search = "";
+  url.hash = "";
+  return url.origin;
+}
+
+async function readEnrollToken(relayUrl: string): Promise<string> {
+  const fromEnv = process.env.BOTMAESTRO_RELAY_ENROLL_TOKEN?.trim();
+  if (fromEnv) return fromEnv;
+  let loopback = false;
+  try {
+    const url = new URL(relayUrl);
+    loopback =
+      url.hostname === "localhost" ||
+      url.hostname === "127.0.0.1" ||
+      url.hostname === "::1";
+  } catch {
+    return "";
+  }
+  if (!loopback) return "";
+  try {
+    return (
+      await readFile(join(homedir(), ".botmaestro", "relay-server", "enroll-token"), "utf8")
+    ).trim();
+  } catch {
+    return "";
   }
 }

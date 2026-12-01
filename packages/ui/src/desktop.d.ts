@@ -11,6 +11,8 @@ export type BotmaestroDesktopBridge = {
   platform: NodeJS.Platform;
   /** 原生文件夹选择；用户取消返回 null（仅 Electron 桥存在）。 */
   pickDirectory: () => Promise<string | null>;
+  /** Harness 启动令牌。页面用它给本机 API 加请求头。 */
+  getApiToken?: () => Promise<string>;
   secrets: DesktopSecretsApi;
 };
 

@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import type { AppContext } from "../app-context.js";
 import { errorHandler } from "./middleware/error-handler.js";
+import { localGuard } from "./middleware/local-guard.js";
 import { mountStaticUi } from "./middleware/static-ui.js";
 import { createAccountRoutes } from "./routes/account.js";
 import { createBotRoutes } from "./routes/bots.js";
@@ -37,6 +38,7 @@ export function createApp(ctx: AppContext): Hono {
     }),
   );
 
+  app.use("*", localGuard(ctx.config.apiToken));
   app.onError((err, c) => errorHandler(err, c));
 
   app.route("/", createHealthRoutes(ctx));

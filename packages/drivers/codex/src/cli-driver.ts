@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
-import { runCapture } from "@botmaestro/driver-core";
+import { formatPromptWithHistory, runCapture } from "@botmaestro/driver-core";
 import type { EngineDriver, TurnContext, TurnHandle } from "@botmaestro/driver-core";
 import type {
   ApprovalDecision,
@@ -89,6 +89,22 @@ export class CodexCliDriver implements EngineDriver {
 
     const rl = createInterface({ input: child.stdout });
     let sawTerminal = false;
+
+    child.on("error", (err) => {
+      if (cancelled || sawTerminal) return;
+      sawTerminal = true;
+      const missing = (err as NodeJS.ErrnoException).code === "ENOENT";
+      sink({
+        v: 1,
+        type: "turn.failed",
+        threadId: ctx.threadId,
+        turnId,
+        code: "ENGINE_UNAVAILABLE",
+        messageZh: missing
+          ? "未找到 codex 可执行文件"
+          : `Codex 启动失败：${err instanceof Error ? err.message : String(err)}`,
+      });
+    });
 
     rl.on("line", (line) => {
       if (cancelled) return;
@@ -191,12 +207,4 @@ export function parseCodexDoctorAuth(doctorOutput: string): boolean | null {
     return true;
   }
   return null;
-}
-
-function formatPromptWithHistory(ctx: TurnContext): string {
-  if (!ctx.history?.length) return ctx.userMessage;
-  const lines = ctx.history.map((h) =>
-    h.role === "user" ? `User: ${h.content}` : `Assistant: ${h.content}`,
-  );
-  return `${lines.join("\n")}\n\nUser: ${ctx.userMessage}`;
 }

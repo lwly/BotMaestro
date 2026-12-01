@@ -141,12 +141,11 @@ export class TeamOrchestrator {
 
         if (end.failed) {
           const failureMessage = end.messageZh ?? "成员 turn 失败";
-          await this.transcripts.append(threadId, {
-            kind: "message",
-            role: "system",
-            text: `成员 ${entry.memberBotId} 失败：${failureMessage}`,
-            ts: new Date().toISOString(),
-          });
+          await this.note(
+            threadId,
+            memberTurnId,
+            `成员 ${entry.memberBotId} 失败：${failureMessage}`,
+          );
           outcomes.push({
             memberBotId: entry.memberBotId,
             text: "",
@@ -193,9 +192,38 @@ export class TeamOrchestrator {
         turnId: captainTurnId,
         teamId: team.id,
       });
+    } catch (err) {
+      console.error("小队编排失败", err);
+      const message = err instanceof Error ? err.message : "小队编排失败";
+      try {
+        await this.note(threadId, captainTurnId, `小队编排中断：${message}`);
+      } catch (noteErr) {
+        console.error("小队编排失败且无法写入说明", noteErr);
+      }
+      try {
+        await this.hub.publish(threadId, {
+          v: 1,
+          type: "team.orchestration.completed",
+          threadId,
+          turnId: captainTurnId,
+          teamId: team.id,
+        });
+      } catch (endErr) {
+        console.error("小队编排失败且无法结束编排", endErr);
+      }
     } finally {
       this.endRun(threadId, signal);
     }
+  }
+
+  private async note(threadId: string, turnId: string, text: string): Promise<void> {
+    await this.hub.publish(threadId, {
+      v: 1,
+      type: "system.note",
+      threadId,
+      turnId,
+      text,
+    });
   }
 
   private async waitForTurnEnd(

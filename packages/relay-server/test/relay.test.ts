@@ -1,10 +1,16 @@
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   makeRelayFrame,
   type RelayEnvelope,
 } from "@botmaestro/protocol";
 import WebSocket from "ws";
+import { newPairingCode } from "../src/pairing.js";
+import { claimClientIp } from "../src/http.js";
 import { createRelayServer, type RelayServerHandle } from "../src/main.js";
+import { RelayStore } from "../src/store.js";
 
 let handle: RelayServerHandle;
 let base: string;
@@ -76,6 +82,7 @@ function connect(): Promise<Conn> {
 }
 
 async function openDesktop(): Promise<Conn> {
+  handle.store.enroll(DEVICE_ID, TOKEN_A, "测试电脑");
   const conn = await connect();
   conn.send(
     makeRelayFrame({
@@ -116,7 +123,7 @@ afterAll(async () => {
   await handle.close();
 });
 
-describe("desktop.hello 自动注册", () => {
+describe("desktop.hello 预先登记", () => {
   it("首帧鉴权后回 desktop.ready，并出现在 /health online 列表", async () => {
     const desktop = await openDesktop();
     const health = (await (await fetch(`${base}/health`)).json()) as {
@@ -137,7 +144,24 @@ describe("desktop.hello 自动注册", () => {
     expect(health2.online).toBe(0);
   });
 
+  it("没登记过的 deviceId 不能靠 hello 抢注", async () => {
+    const stranger = await connect();
+    stranger.send(
+      makeRelayFrame({
+        kind: "desktop.hello",
+        deviceId: "dev-stranger",
+        deviceToken: "c".repeat(64),
+        deviceName: "抢注",
+      }),
+    );
+    const ready = await stranger.wait((f) => f.kind === "desktop.ready");
+    expect((ready as { ok: boolean }).ok).toBe(false);
+    expect(handle.store.getDevice("dev-stranger")).toBeNull();
+    await stranger.close();
+  });
+
   it("令牌不匹配回 UNAUTHORIZED 且不建立会话", async () => {
+    handle.store.enroll(DEVICE_ID, TOKEN_A, "测试电脑");
     const bad = await connect();
     bad.send(
       makeRelayFrame({
@@ -339,3 +363,82 @@ async function claimNewPhone(desktop: Conn): Promise<{ mobileToken: string }> {
   expect(res.status).toBe(200);
   return (await res.json()) as { mobileToken: string };
 }
+
+describe("配对码", () => {
+  it("用 CSPRNG 生成 6 位数字，且不会覆盖其他设备未过期的码", () => {
+    const codes = new Set(Array.from({ length: 20 }, () => newPairingCode()));
+    expect(codes.size).toBeGreaterThan(1);
+    for (const code of codes) expect(code).toMatch(/^\d{6}$/);
+
+    const store = new RelayStore();
+    store.enroll("dev-a", "a".repeat(64));
+    store.enroll("dev-b", "b".repeat(64));
+    expect(
+      store.acceptPairingCode({
+        code: "424242",
+        deviceId: "dev-a",
+        expiresAt: Date.now() + 60_000,
+        used: false,
+      }),
+    ).toBe(true);
+    expect(
+      store.acceptPairingCode({
+        code: "424242",
+        deviceId: "dev-b",
+        expiresAt: Date.now() + 60_000,
+        used: false,
+      }),
+    ).toBe(false);
+    expect(store.claimCode("424242", "手机").deviceId).toBe("dev-a");
+  });
+
+  it("claim 超过限额返回 429", async () => {
+    const isolated = createRelayServer();
+    await new Promise<void>((resolve) => {
+      isolated.server.listen(0, "127.0.0.1", () => resolve());
+    });
+    const addr = isolated.server.address();
+    const isolatedPort = addr && typeof addr === "object" ? addr.port : 0;
+    try {
+      let limited = false;
+      for (let i = 0; i < 40; i += 1) {
+        const res = await fetch(`http://127.0.0.1:${isolatedPort}/pairing/claim`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ code: "000000", deviceName: "穷举" }),
+        });
+        if (res.status === 429) {
+          limited = true;
+          break;
+        }
+      }
+      expect(limited).toBe(true);
+    } finally {
+      await isolated.close();
+    }
+  });
+
+  it("本机反代才采用 X-Forwarded-For，直连不信这个头", () => {
+    const forwarded = claimClientIp({
+      socket: { remoteAddress: "127.0.0.1" },
+      headers: { "x-forwarded-for": "203.0.113.5, 10.0.0.1" },
+    } as never);
+    expect(forwarded).toBe("203.0.113.5");
+    const direct = claimClientIp({
+      socket: { remoteAddress: "198.51.100.9" },
+      headers: { "x-forwarded-for": "203.0.113.5" },
+    } as never);
+    expect(direct).toBe("198.51.100.9");
+  });
+
+  it("重启后仍拒绝用新令牌抢注已知 deviceId", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "bm-relay-"));
+    const path = join(dir, "devices.json");
+    const first = await RelayStore.open(path);
+    expect(first.enroll("dev-kept", "d".repeat(64), "原设备")).toBe(true);
+    const second = await RelayStore.open(path);
+    expect(second.authDesktop("dev-kept", "d".repeat(64))).toBe(true);
+    expect(second.authDesktop("dev-kept", "e".repeat(64))).toBe(false);
+    expect(second.enroll("dev-kept", "e".repeat(64))).toBe(false);
+  });
+});

@@ -130,6 +130,14 @@ export type TeamOrchestrationCompletedEvent = z.infer<
   typeof TeamOrchestrationCompletedEventSchema
 >;
 
+/** 编排失败、成员失败等系统说明。走事件中心，网页和手机会实时看到。 */
+export const SystemNoteEventSchema = z.object({
+  ...baseEvent,
+  type: z.literal("system.note"),
+  text: z.string().min(1),
+});
+export type SystemNoteEvent = z.infer<typeof SystemNoteEventSchema>;
+
 export const RuntimeEventSchema = z.discriminatedUnion("type", [
   TurnStartedEventSchema,
   MessageDeltaEventSchema,
@@ -143,6 +151,7 @@ export const RuntimeEventSchema = z.discriminatedUnion("type", [
   TeamMemberStartedEventSchema,
   TeamMemberCompletedEventSchema,
   TeamOrchestrationCompletedEventSchema,
+  SystemNoteEventSchema,
 ]);
 export type RuntimeEvent = z.infer<typeof RuntimeEventSchema>;
 

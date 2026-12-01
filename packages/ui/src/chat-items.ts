@@ -120,6 +120,15 @@ export function linesToItems(lines: TranscriptLine[]): ChatItem[] {
       const steps = stepsByTurn.get(ev.turnId) ?? [];
       stepsByTurn.set(ev.turnId, upsertToolStep(steps, ev));
     }
+    if (ev.type === "system.note") {
+      items.push({
+        id: `note-${ev.turnId}-${items.length}`,
+        role: "system",
+        text: ev.text,
+        eventKind: ev.type,
+        ts: ev.ts,
+      });
+    }
     if (ev.type === "engine.unavailable") {
       items.push({
         id: `unavailable-${ev.turnId ?? ev.engine}-${items.length}`,

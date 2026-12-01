@@ -9,6 +9,7 @@ const K_TOKEN = "relay.mobileToken";
 const K_RELAY_URL = "relay.relayUrl";
 const K_DEVICE_ID = "relay.deviceId";
 const K_DEVICE_NAME = "relay.deviceName";
+const K_CONTENT_KEY = "relay.contentKey";
 
 const K_PREF_NOTIFICATIONS = "pref.notifications";
 const K_PREF_THEME = "pref.theme"; // "system" | "light" | "dark"
@@ -19,6 +20,8 @@ export interface BindingInfo {
   relayUrl: string;
   deviceId: string;
   deviceName: string;
+  /** 扫码得到的对话密钥。只输 6 位码时没有，密封帧无法解开。 */
+  contentKey?: string;
 }
 
 function getString(key: string): string | null {
@@ -52,7 +55,8 @@ export function loadBinding(): BindingInfo | null {
   const deviceId = getString(K_DEVICE_ID);
   const deviceName = getString(K_DEVICE_NAME);
   if (mobileToken && relayUrl && deviceId && deviceName) {
-    return { mobileToken, relayUrl, deviceId, deviceName };
+    const contentKey = getString(K_CONTENT_KEY) ?? undefined;
+    return { mobileToken, relayUrl, deviceId, deviceName, ...(contentKey ? { contentKey } : {}) };
   }
   return null;
 }
@@ -62,6 +66,8 @@ export function saveBinding(info: BindingInfo): void {
   setString(K_RELAY_URL, info.relayUrl);
   setString(K_DEVICE_ID, info.deviceId);
   setString(K_DEVICE_NAME, info.deviceName);
+  if (info.contentKey) setString(K_CONTENT_KEY, info.contentKey);
+  else removeKey(K_CONTENT_KEY);
 }
 
 /** 退出登录：清除本地令牌（解绑仍需云端 /binding/unbind）。 */
@@ -70,6 +76,7 @@ export function clearBinding(): void {
   removeKey(K_RELAY_URL);
   removeKey(K_DEVICE_ID);
   removeKey(K_DEVICE_NAME);
+  removeKey(K_CONTENT_KEY);
 }
 
 export function getNotificationPref(): boolean {

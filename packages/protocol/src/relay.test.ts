@@ -177,7 +177,7 @@ describe("runtime forward / presence", () => {
       sseId: "12",
       event: DELTA,
     });
-    expect(frame.event.type).toBe("message.delta");
+    expect("type" in frame.event && frame.event.type).toBe("message.delta");
   });
 
   it("presence frame validates", () => {

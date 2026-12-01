@@ -138,13 +138,14 @@ function handleFrame(
     const deviceId = state.deviceId;
 
     if (frame.kind === "pairing.created") {
-      // 码由电脑端生成，云端只登记（手机 claim 时校验）
-      store.acceptPairingCode({
+      // 码由电脑端生成，云端只登记（手机 claim 时校验）。冲突则丢弃，不覆盖别人的码。
+      const accepted = store.acceptPairingCode({
         code: frame.code,
         deviceId,
         expiresAt: Date.parse(frame.expiresAt),
         used: false,
       });
+      if (!accepted) console.warn(`配对码冲突，已忽略 device=${deviceId}`);
       return;
     }
 

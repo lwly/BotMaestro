@@ -1270,7 +1270,8 @@
               "team.member.assigned",
               "team.member.started",
               "team.member.completed",
-              "team.orchestration.completed"
+              "team.orchestration.completed",
+              "system.note"
             ]
           }
         },

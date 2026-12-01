@@ -1,9 +1,13 @@
+import { randomBytes } from "node:crypto";
+import { chmod, readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { serve, type ServerType } from "@hono/node-server";
 import { Hono } from "hono";
 import { AppContext } from "./app-context.js";
 import { loadConfig, HARNESS_VERSION } from "./config.js";
 import { createApp } from "./http/server.js";
 import { errorHandler } from "./http/middleware/error-handler.js";
+import { localGuard } from "./http/middleware/local-guard.js";
 import { ensureDataLayout } from "./persistence/data-dir.js";
 import {
   ensureSeedData,
@@ -16,6 +20,10 @@ import {
 
 const SHUTDOWN_MS = 10_000;
 
+process.on("unhandledRejection", (err) => {
+  console.error("未处理的异步错误", err);
+});
+
 /**
  * 只读恢复模式：v0.5 → v0.6 迁移失败（如 JSON 损坏）时不覆盖旧数据，
  * 仅启动一个只暴露 /health 的最小服务并透出中文错误提示（PRD F-PJ-10）。
@@ -25,6 +33,7 @@ function startRecoveryServer(
   error: MigrationError,
 ): ServerType {
   const app = new Hono();
+  app.use("*", localGuard(config.apiToken));
   app.onError((err, c) => errorHandler(err, c));
   app.get("/health", (c) =>
     c.json({
@@ -59,9 +68,38 @@ function startRecoveryServer(
   return server;
 }
 
+function assertNodeVersion(): void {
+  const major = Number(process.versions.node.split(".")[0]);
+  if (!Number.isFinite(major) || major < 20) {
+    console.error(
+      `BotMaestro 需要 Node.js 20 或更高版本才能使用加密，当前是 ${process.version}`,
+    );
+    process.exit(1);
+  }
+}
+
+async function loadOrCreateApiToken(dataDir: string): Promise<string> {
+  const tokenPath = join(dataDir, "api-token");
+  try {
+    const existing = (await readFile(tokenPath, "utf8")).trim();
+    if (existing) return existing;
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code !== "ENOENT") throw err;
+  }
+  const token = randomBytes(32).toString("hex");
+  await writeFile(tokenPath, token, { encoding: "utf8", mode: 0o600 });
+  await chmod(tokenPath, 0o600);
+  return token;
+}
+
 async function main(): Promise<void> {
-  const config = loadConfig();
+  assertNodeVersion();
+  let config = loadConfig();
   await ensureDataLayout(config.dataDir);
+  if (!config.apiToken) {
+    config = { ...config, apiToken: await loadOrCreateApiToken(config.dataDir) };
+  }
   await ensureSeedData(config.dataDir);
 
   let lastMigration: MigrationSummary | null = null;
@@ -126,6 +164,8 @@ async function main(): Promise<void> {
   if (ctx.relay) {
     void ctx.relay.start().then(() => {
       console.info(`Relay Client 已启动 → ${ctx.config.relayUrl}`);
+    }).catch((err) => {
+      console.error("Relay Client 启动失败", err);
     });
   }
 }

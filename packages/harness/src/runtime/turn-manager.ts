@@ -51,6 +51,16 @@ export class TurnManager {
 
     let boundTurnId = "";
 
+    const releaseIfTerminal = (ev: RuntimeEvent) => {
+      const tid = boundTurnId || slot.turnId;
+      if (
+        (ev.type === "turn.completed" || ev.type === "turn.failed") &&
+        ev.turnId === tid
+      ) {
+        this.activeByThread.delete(ctx.threadId);
+      }
+    };
+
     const sink = (ev: RuntimeEvent) => {
       if (ev.type === "turn.started" && ev.threadId === ctx.threadId) {
         boundTurnId = ev.turnId;
@@ -60,24 +70,25 @@ export class TurnManager {
         if (ev.type === "approval.required") {
           this.broker.track(ev, driver);
         }
-        const tid = boundTurnId || slot.turnId;
-        if (
-          (ev.type === "turn.completed" || ev.type === "turn.failed") &&
-          ev.turnId === tid
-        ) {
-          this.activeByThread.delete(ctx.threadId);
-        }
+        releaseIfTerminal(ev);
+      }).catch((err) => {
+        console.error("事件落盘失败", err);
+        releaseIfTerminal(ev);
       });
     };
 
-    const handle = await driver.startTurn(ctx, sink);
-    slot.turnId = handle.turnId;
-    slot.interrupt = handle.interrupt;
-    if (!boundTurnId) {
-      boundTurnId = handle.turnId;
+    try {
+      const handle = await driver.startTurn(ctx, sink);
+      slot.turnId = handle.turnId;
+      slot.interrupt = handle.interrupt;
+      if (!boundTurnId) {
+        boundTurnId = handle.turnId;
+      }
+      return { turnId: handle.turnId, threadId: ctx.threadId };
+    } catch (err) {
+      this.activeByThread.delete(ctx.threadId);
+      throw err;
     }
-
-    return { turnId: handle.turnId, threadId: ctx.threadId };
   }
 
   async interruptTurn(turnId: string): Promise<{ threadId: string }> {

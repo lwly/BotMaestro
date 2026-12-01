@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { BotMetaSchema, ProjectSchema, SessionMetaSchema, TargetTypeSchema, TeamMetaSchema } from "./api.js";
 import { RuntimeEventSchema } from "./events.js";
+import { SealedBoxSchema } from "./sealed-box.js";
 import { SessionSummarySchema } from "./resources.js";
 
 /**
@@ -46,6 +47,7 @@ export const RpcMethodSchema = z.enum([
   "resolve_approval",
   "events.subscribe",
   "session.create",
+  "unbind",
 ]);
 export type RpcMethod = z.infer<typeof RpcMethodSchema>;
 
@@ -162,11 +164,15 @@ export type EventsSubscribeResult = z.infer<typeof EventsSubscribeResultSchema>;
 export const PairingCodeSchema = z.string().regex(/^\d{6}$/, "配对码须为 6 位数字");
 export type PairingCode = z.infer<typeof PairingCodeSchema>;
 
-/** QR payload：手机扫码解析后得到 claim 所需全部信息。 */
+/**
+ * QR payload：手机扫码解析后得到 claim 所需全部信息。
+ * contentKey 只放在本机二维码里，pairing.created 上报云端时不要带。
+ */
 export const QrPayloadSchema = z.object({
   relayUrl: z.string().min(1),
   deviceId: z.string().min(1),
   code: PairingCodeSchema,
+  contentKey: z.string().min(1).optional(),
 });
 export type QrPayload = z.infer<typeof QrPayloadSchema>;
 
@@ -224,14 +230,17 @@ export const RpcResultFrameSchema = z.object({
 });
 export type RpcResultFrame = z.infer<typeof RpcResultFrameSchema>;
 
-/** runtime 透传帧：event 为原样 RuntimeEvent；sseId 为补发游标（EventHub 单调序号）。 */
+/**
+ * runtime 透传帧。event 可以是明文 RuntimeEvent，或电脑/手机才能打开的密封盒。
+ * relay 只按 kind 转发，不解密。
+ */
 export const RuntimeForwardFrameSchema = z.object({
   v: z.literal(RELAY_PROTOCOL_VERSION),
   kind: z.literal("runtime"),
   deviceId: z.string().min(1),
   sessionId: z.string().min(1),
   sseId: z.string(),
-  event: RuntimeEventSchema,
+  event: z.union([RuntimeEventSchema, SealedBoxSchema]),
 });
 export type RuntimeForwardFrame = z.infer<typeof RuntimeForwardFrameSchema>;
 
@@ -262,6 +271,14 @@ export const PairingClaimedFrameSchema = z.object({
 });
 export type PairingClaimedFrame = z.infer<typeof PairingClaimedFrameSchema>;
 
+/** 手机解绑。电脑端据此丢掉这一部手机的内容密钥。 */
+export const MobileUnboundFrameSchema = z.object({
+  v: z.literal(RELAY_PROTOCOL_VERSION),
+  kind: z.literal("mobile.unbound"),
+  mobileId: z.string().min(1),
+});
+export type MobileUnboundFrame = z.infer<typeof MobileUnboundFrameSchema>;
+
 export const RelayEnvelopeSchema = z.discriminatedUnion("kind", [
   DesktopHelloFrameSchema,
   DesktopReadyFrameSchema,
@@ -273,6 +290,7 @@ export const RelayEnvelopeSchema = z.discriminatedUnion("kind", [
   PresenceFrameSchema,
   PairingCreatedFrameSchema,
   PairingClaimedFrameSchema,
+  MobileUnboundFrameSchema,
 ]);
 export type RelayEnvelope = z.infer<typeof RelayEnvelopeSchema>;
 

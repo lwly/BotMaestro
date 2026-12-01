@@ -8,6 +8,7 @@ import {
   parseRuntimeEvent,
   postApproval,
   sendMessage,
+  ensureApiToken,
   sessionEventsUrl,
   type ImageAttachment,
 } from "../api.js";
@@ -197,6 +198,17 @@ export function useHarnessChat(sessionId: string | null, isTeamSession: boolean)
       setActiveTurnId(null);
       setError(ev.reason);
     }
+    if (ev.type === "system.note") {
+      setItems((list) => [
+        ...list,
+        {
+          id: `note-${ev.turnId}-${list.length}`,
+          role: "system",
+          text: ev.text,
+          eventKind: ev.type,
+        },
+      ]);
+    }
     if (ev.type === "team.member.assigned") {
       setItems((list) => [
         ...list,
@@ -338,23 +350,29 @@ export function useHarnessChat(sessionId: string | null, isTeamSession: boolean)
 
   useEffect(() => {
     if (!connected || !sessionId || !threadId) return undefined;
-    const es = new EventSource(sessionEventsUrl(sessionId, lastSseId.current));
-
-    es.addEventListener("runtime", (e) => {
-      const msg = e as MessageEvent<string>;
-      if (e.lastEventId) lastSseId.current = e.lastEventId;
-      try {
-        applyRuntime(parseRuntimeEvent(msg.data));
-      } catch {
-        /* ignore malformed */
-      }
+    let es: EventSource | undefined;
+    let cancelled = false;
+    void ensureApiToken().then(() => {
+      if (cancelled) return;
+      es = new EventSource(sessionEventsUrl(sessionId, lastSseId.current));
+      es.addEventListener("runtime", (e) => {
+        const msg = e as MessageEvent<string>;
+        if (e.lastEventId) lastSseId.current = e.lastEventId;
+        try {
+          applyRuntime(parseRuntimeEvent(msg.data));
+        } catch {
+          /* ignore malformed */
+        }
+      });
+      es.onerror = () => {
+        setConnected(false);
+      };
     });
 
-    es.onerror = () => {
-      setConnected(false);
+    return () => {
+      cancelled = true;
+      es?.close();
     };
-
-    return () => es.close();
   }, [connected, applyRuntime, sessionId, threadId]);
 
   useEffect(() => {

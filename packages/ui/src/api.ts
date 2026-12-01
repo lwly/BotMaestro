@@ -40,6 +40,40 @@ export type {
 /** 开发态走 Vite proxy；生产态与 Harness 同端口直连。 */
 const API = import.meta.env.DEV ? "/api" : "";
 
+let tokenCache = "";
+
+function metaToken(): string {
+  if (typeof document === "undefined") return "";
+  return (
+    document
+      .querySelector('meta[name="botmaestro-token"]')
+      ?.getAttribute("content") ?? ""
+  );
+}
+
+/** EventSource 不能设请求头，先把令牌放进缓存，再拼到 URL 上。 */
+export async function ensureApiToken(): Promise<string> {
+  if (tokenCache) return tokenCache;
+  const fromMeta = metaToken();
+  if (fromMeta) {
+    tokenCache = fromMeta;
+    return tokenCache;
+  }
+  const fromDesktop =
+    typeof window === "undefined" ? undefined : window.botmaestroDesktop?.getApiToken;
+  if (fromDesktop) {
+    tokenCache = (await fromDesktop()) || "";
+  }
+  return tokenCache;
+}
+
+async function apiFetch(input: string, init?: RequestInit): Promise<Response> {
+  const headers = new Headers(init?.headers);
+  const token = await ensureApiToken();
+  if (token) headers.set("x-botmaestro-token", token);
+  return fetch(input, { ...init, headers });
+}
+
 async function readError(res: Response, fallback: string): Promise<string> {
   const err = (await res.json().catch(() => null)) as {
     error?: { message?: string };
@@ -50,14 +84,14 @@ async function readError(res: Response, fallback: string): Promise<string> {
 // ── 项目（原频道） ─────────────────────────────────────────────────────
 
 export async function fetchProjects(): Promise<Project[]> {
-  const res = await fetch(`${API}/projects`);
+  const res = await apiFetch(`${API}/projects`);
   if (!res.ok) throw new Error("加载项目失败");
   const body = (await res.json()) as { projects: Project[] };
   return body.projects;
 }
 
 export async function createProject(project: Project): Promise<Project> {
-  const res = await fetch(`${API}/projects`, {
+  const res = await apiFetch(`${API}/projects`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(project),
@@ -70,7 +104,7 @@ export async function patchProject(
   projectId: string,
   patch: ProjectPatch,
 ): Promise<Project> {
-  const res = await fetch(`${API}/projects/${encodeURIComponent(projectId)}`, {
+  const res = await apiFetch(`${API}/projects/${encodeURIComponent(projectId)}`, {
     method: "PATCH",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(patch),
@@ -80,7 +114,7 @@ export async function patchProject(
 }
 
 export async function deleteProject(projectId: string): Promise<void> {
-  const res = await fetch(`${API}/projects/${encodeURIComponent(projectId)}`, {
+  const res = await apiFetch(`${API}/projects/${encodeURIComponent(projectId)}`, {
     method: "DELETE",
   });
   if (!res.ok) throw new Error(await readError(res, "删除项目失败"));
@@ -92,7 +126,7 @@ export async function deleteProject(projectId: string): Promise<void> {
 export async function fetchProjectSessions(
   projectId: string,
 ): Promise<ProjectSessionList> {
-  const res = await fetch(
+  const res = await apiFetch(
     `${API}/projects/${encodeURIComponent(projectId)}/sessions`,
   );
   if (!res.ok) throw new Error("加载会话列表失败");
@@ -100,7 +134,7 @@ export async function fetchProjectSessions(
 }
 
 export async function fetchSession(sessionId: string): Promise<SessionMeta> {
-  const res = await fetch(`${API}/sessions/${encodeURIComponent(sessionId)}`);
+  const res = await apiFetch(`${API}/sessions/${encodeURIComponent(sessionId)}`);
   if (!res.ok) throw new Error(await readError(res, "加载会话失败"));
   return res.json() as Promise<SessionMeta>;
 }
@@ -109,7 +143,7 @@ export async function createSession(
   projectId: string,
   input: SessionCreate,
 ): Promise<SessionMeta> {
-  const res = await fetch(
+  const res = await apiFetch(
     `${API}/projects/${encodeURIComponent(projectId)}/sessions`,
     {
       method: "POST",
@@ -125,7 +159,7 @@ export async function patchSession(
   sessionId: string,
   patch: SessionPatch,
 ): Promise<SessionMeta> {
-  const res = await fetch(`${API}/sessions/${encodeURIComponent(sessionId)}`, {
+  const res = await apiFetch(`${API}/sessions/${encodeURIComponent(sessionId)}`, {
     method: "PATCH",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(patch),
@@ -135,7 +169,7 @@ export async function patchSession(
 }
 
 export async function deleteSession(sessionId: string): Promise<void> {
-  const res = await fetch(`${API}/sessions/${encodeURIComponent(sessionId)}`, {
+  const res = await apiFetch(`${API}/sessions/${encodeURIComponent(sessionId)}`, {
     method: "DELETE",
   });
   if (!res.ok) throw new Error(await readError(res, "删除会话失败"));
@@ -146,7 +180,7 @@ export async function fetchTargetImpact(
   targetType: TargetType,
   targetId: string,
 ): Promise<TargetImpact> {
-  const res = await fetch(
+  const res = await apiFetch(
     `${API}/${targetType === "bot" ? "bots" : "teams"}/${encodeURIComponent(targetId)}/impact`,
   );
   if (!res.ok) throw new Error(await readError(res, "加载影响统计失败"));
@@ -156,14 +190,14 @@ export async function fetchTargetImpact(
 // ── Bot / 小队（全局资源） ─────────────────────────────────────────────
 
 export async function fetchBots(): Promise<BotMeta[]> {
-  const res = await fetch(`${API}/bots`);
+  const res = await apiFetch(`${API}/bots`);
   if (!res.ok) throw new Error("加载 Bot 失败");
   const body = (await res.json()) as { bots: BotMeta[] };
   return body.bots;
 }
 
 export async function createBot(bot: BotMeta): Promise<BotMeta> {
-  const res = await fetch(`${API}/bots`, {
+  const res = await apiFetch(`${API}/bots`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(bot),
@@ -176,7 +210,7 @@ export async function updateBot(
   botId: string,
   patch: { name?: string; engine?: string; model?: string | null; prompt?: string | null },
 ): Promise<BotMeta> {
-  const res = await fetch(
+  const res = await apiFetch(
     `${API}/bots/${encodeURIComponent(botId)}`,
     {
       method: "PATCH",
@@ -189,21 +223,21 @@ export async function updateBot(
 }
 
 export async function deleteBot(botId: string): Promise<void> {
-  const res = await fetch(`${API}/bots/${encodeURIComponent(botId)}`, {
+  const res = await apiFetch(`${API}/bots/${encodeURIComponent(botId)}`, {
     method: "DELETE",
   });
   if (!res.ok) throw new Error(await readError(res, "删除 Bot 失败"));
 }
 
 export async function fetchTeams(): Promise<TeamMeta[]> {
-  const res = await fetch(`${API}/teams`);
+  const res = await apiFetch(`${API}/teams`);
   if (!res.ok) throw new Error("加载小队失败");
   const body = (await res.json()) as { teams: TeamMeta[] };
   return body.teams;
 }
 
 export async function createTeam(team: TeamMeta): Promise<TeamMeta> {
-  const res = await fetch(`${API}/teams`, {
+  const res = await apiFetch(`${API}/teams`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(team),
@@ -216,7 +250,7 @@ export async function updateTeam(
   teamId: string,
   patch: { name?: string; captainBotId?: string; memberBotIds?: string[] },
 ): Promise<TeamMeta> {
-  const res = await fetch(
+  const res = await apiFetch(
     `${API}/teams/${encodeURIComponent(teamId)}`,
     {
       method: "PATCH",
@@ -229,7 +263,7 @@ export async function updateTeam(
 }
 
 export async function deleteTeam(teamId: string): Promise<void> {
-  const res = await fetch(`${API}/teams/${encodeURIComponent(teamId)}`, {
+  const res = await apiFetch(`${API}/teams/${encodeURIComponent(teamId)}`, {
     method: "DELETE",
   });
   if (!res.ok) throw new Error(await readError(res, "删除小队失败"));
@@ -245,7 +279,7 @@ export async function sendMessage(
   text: string,
   images?: ImageAttachment[],
 ): Promise<SendMessageResponse> {
-  const res = await fetch(
+  const res = await apiFetch(
     `${API}/sessions/${encodeURIComponent(sessionId)}/messages`,
     {
       method: "POST",
@@ -261,8 +295,13 @@ export async function sendMessage(
 }
 
 export function sessionEventsUrl(sessionId: string, since?: string): string {
-  const base = `${API}/sessions/${encodeURIComponent(sessionId)}/events`;
-  return since ? `${base}?since=${encodeURIComponent(since)}` : base;
+  const url = new URL(
+    `${API}/sessions/${encodeURIComponent(sessionId)}/events`,
+    "http://localhost",
+  );
+  if (since) url.searchParams.set("since", since);
+  if (tokenCache) url.searchParams.set("token", tokenCache);
+  return `${url.pathname}${url.search}`;
 }
 
 export function parseRuntimeEvent(data: string): RuntimeEvent {
@@ -273,7 +312,7 @@ export async function postApproval(
   approvalId: string,
   decision: "allow_once" | "allow_dir" | "deny",
 ): Promise<void> {
-  const res = await fetch(`${API}/approvals/${approvalId}`, {
+  const res = await apiFetch(`${API}/approvals/${approvalId}`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ decision }),
@@ -282,7 +321,7 @@ export async function postApproval(
 }
 
 export async function interruptTurn(turnId: string): Promise<void> {
-  const res = await fetch(`${API}/turns/${turnId}/interrupt`, {
+  const res = await apiFetch(`${API}/turns/${turnId}/interrupt`, {
     method: "POST",
   });
   if (!res.ok) throw new Error("停止失败");
@@ -291,7 +330,7 @@ export async function interruptTurn(turnId: string): Promise<void> {
 // ── 健康检查 / 设置 / 引擎 ─────────────────────────────────────────────
 
 export async function fetchHealth(): Promise<HealthResponse> {
-  const res = await fetch(`${API}/health`);
+  const res = await apiFetch(`${API}/health`);
   if (!res.ok) throw new Error("Harness 未连接");
   return res.json() as Promise<HealthResponse>;
 }
@@ -305,7 +344,7 @@ export type SettingsPayload = {
 };
 
 export async function fetchSettings(): Promise<SettingsPayload> {
-  const res = await fetch(`${API}/settings`);
+  const res = await apiFetch(`${API}/settings`);
   if (!res.ok) throw new Error("加载设置失败");
   const body = (await res.json()) as { settings: SettingsPayload };
   return body.settings;
@@ -315,7 +354,7 @@ export async function fetchSettings(): Promise<SettingsPayload> {
 export async function patchEngineApiKeys(
   engineApiKeys: EngineApiKeys,
 ): Promise<SettingsPayload> {
-  const res = await fetch(`${API}/settings`, {
+  const res = await apiFetch(`${API}/settings`, {
     method: "PATCH",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ engineApiKeys }),
@@ -326,14 +365,14 @@ export async function patchEngineApiKeys(
 }
 
 export async function fetchEnginesStatus(): Promise<ProbeResult[]> {
-  const res = await fetch(`${API}/engines/status`);
+  const res = await apiFetch(`${API}/engines/status`);
   if (!res.ok) throw new Error("加载引擎状态失败");
   const body = (await res.json()) as { engines: ProbeResult[] };
   return body.engines;
 }
 
 export async function fetchEngineModels(engine: EngineId): Promise<ModelCatalog> {
-  const res = await fetch(`${API}/engines/${encodeURIComponent(engine)}/models`);
+  const res = await apiFetch(`${API}/engines/${encodeURIComponent(engine)}/models`);
   if (!res.ok) throw new Error("加载模型列表失败");
   return res.json() as Promise<ModelCatalog>;
 }
@@ -347,13 +386,13 @@ export const SYNC_COMING_SOON = false;
 export const ACCOUNT_SYNC_COMING_SOON = SYNC_COMING_SOON;
 
 export async function fetchSessionStatus(): Promise<SessionStatus> {
-  const res = await fetch(`${API}/account/session`);
+  const res = await apiFetch(`${API}/account/session`);
   if (!res.ok) throw new Error(await readError(res, "加载登录态失败"));
   return res.json() as Promise<SessionStatus>;
 }
 
 export async function loginAccount(body: LoginRequest): Promise<Session> {
-  const res = await fetch(`${API}/account/login`, {
+  const res = await apiFetch(`${API}/account/login`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
@@ -363,7 +402,7 @@ export async function loginAccount(body: LoginRequest): Promise<Session> {
 }
 
 export async function registerAccount(body: RegisterRequest): Promise<Session> {
-  const res = await fetch(`${API}/account/register`, {
+  const res = await apiFetch(`${API}/account/register`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
@@ -373,12 +412,12 @@ export async function registerAccount(body: RegisterRequest): Promise<Session> {
 }
 
 export async function logoutAccount(): Promise<void> {
-  const res = await fetch(`${API}/account/logout`, { method: "POST" });
+  const res = await apiFetch(`${API}/account/logout`, { method: "POST" });
   if (!res.ok) throw new Error(await readError(res, "退出失败"));
 }
 
 export async function refreshAccount(body: RefreshRequest): Promise<Session> {
-  const res = await fetch(`${API}/account/refresh`, {
+  const res = await apiFetch(`${API}/account/refresh`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
@@ -388,7 +427,7 @@ export async function refreshAccount(body: RefreshRequest): Promise<Session> {
 }
 
 export async function fetchSyncStatus(): Promise<SyncStatus> {
-  const res = await fetch(`${API}/sync/status`);
+  const res = await apiFetch(`${API}/sync/status`);
   if (!res.ok) throw new Error(await readError(res, "加载同步状态失败"));
   return res.json() as Promise<SyncStatus>;
 }
@@ -396,7 +435,7 @@ export async function fetchSyncStatus(): Promise<SyncStatus> {
 export async function patchSyncPolicy(
   patch: SyncPolicyPatch,
 ): Promise<SyncStatus> {
-  const res = await fetch(`${API}/sync/policy`, {
+  const res = await apiFetch(`${API}/sync/policy`, {
     method: "PATCH",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(patch),
@@ -408,7 +447,7 @@ export async function patchSyncPolicy(
 export async function runSync(
   direction: "push" | "pull" | "both" = "both",
 ): Promise<{ accepted: true; phase: SyncStatus["phase"] }> {
-  const res = await fetch(`${API}/sync/run`, {
+  const res = await apiFetch(`${API}/sync/run`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ direction }),
@@ -420,7 +459,7 @@ export async function runSync(
 export async function deleteCloudData(
   keepLocal = true,
 ): Promise<{ deleted: true; keepLocal: boolean }> {
-  const res = await fetch(`${API}/sync/cloud-data/delete`, {
+  const res = await apiFetch(`${API}/sync/cloud-data/delete`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ keepLocal }),
@@ -442,7 +481,7 @@ export type TranscriptLine =
   | { kind: "runtime"; sseId: string; event: RuntimeEvent };
 
 export async function clearTranscript(threadId: string): Promise<void> {
-  const res = await fetch(`${API}/transcripts/${encodeURIComponent(threadId)}`, {
+  const res = await apiFetch(`${API}/transcripts/${encodeURIComponent(threadId)}`, {
     method: "DELETE",
   });
   if (!res.ok) throw new Error("清空会话失败");
@@ -451,7 +490,7 @@ export async function clearTranscript(threadId: string): Promise<void> {
 export async function fetchTranscript(
   threadId: string,
 ): Promise<TranscriptLine[]> {
-  const res = await fetch(`${API}/transcripts/${encodeURIComponent(threadId)}`);
+  const res = await apiFetch(`${API}/transcripts/${encodeURIComponent(threadId)}`);
   if (!res.ok) return [];
   const body = (await res.json()) as { lines: TranscriptLine[] };
   return body.lines;
@@ -479,14 +518,14 @@ export type RelayStatusInfo = {
 };
 
 export async function fetchRelayStatus(): Promise<RelayStatusInfo> {
-  const res = await fetch(`${API}/relay/status`);
+  const res = await apiFetch(`${API}/relay/status`);
   if (!res.ok) throw new Error("加载远程指挥状态失败");
   return res.json() as Promise<RelayStatusInfo>;
 }
 
 /** 修改云端中转地址（ws:// 或 wss://）：持久化并立即重连。 */
 export async function saveRelayUrl(url: string): Promise<RelayStatusInfo> {
-  const res = await fetch(`${API}/relay/url`, {
+  const res = await apiFetch(`${API}/relay/url`, {
     method: "PUT",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ url }),
@@ -498,12 +537,12 @@ export async function saveRelayUrl(url: string): Promise<RelayStatusInfo> {
 export type PairingCodeInfo = {
   code: string;
   expiresAt: string;
-  qrPayload: { relayUrl: string; deviceId: string; code: string };
+  qrPayload: { relayUrl: string; deviceId: string; code: string; contentKey?: string };
 };
 
 /** 生成一次性配对码（5 分钟过期）；需 Harness 已启用并连上云端。 */
 export async function createPairingCode(): Promise<PairingCodeInfo> {
-  const res = await fetch(`${API}/relay/pairing-code`, { method: "POST" });
+  const res = await apiFetch(`${API}/relay/pairing-code`, { method: "POST" });
   if (!res.ok) throw new Error(await readError(res, "生成配对码失败"));
   return res.json() as Promise<PairingCodeInfo>;
 }

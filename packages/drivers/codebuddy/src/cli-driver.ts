@@ -4,7 +4,12 @@ import { createInterface } from "node:readline";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { cliAuthFailed, describeCliExit, runCapture } from "@botmaestro/driver-core";
+import {
+  cliAuthFailed,
+  describeCliExit,
+  formatPromptWithHistory,
+  runCapture,
+} from "@botmaestro/driver-core";
 import type { EngineDriver, TurnContext, TurnHandle } from "@botmaestro/driver-core";
 import type {
   ApprovalDecision,
@@ -318,14 +323,6 @@ function emitUnavailable(
 
 function noopHandle(turnId: string): TurnHandle {
   return { turnId, interrupt: async () => {} };
-}
-
-function formatPromptWithHistory(ctx: TurnContext): string {
-  if (!ctx.history?.length) return ctx.userMessage;
-  const lines = ctx.history.map((h) =>
-    h.role === "user" ? `User: ${h.content}` : `Assistant: ${h.content}`,
-  );
-  return `${lines.join("\n")}\n\nUser: ${ctx.userMessage}`;
 }
 
 /** CodeBuddy CLI 无图片输入参数：图片已由 Harness 落盘，提示模型用文件工具查看。 */

@@ -9,6 +9,7 @@ import type { EngineSecretId, SecretStatus } from "./secret-store.js";
 
 contextBridge.exposeInMainWorld("botmaestroDesktop", {
   platform: process.platform,
+  getApiToken: (): Promise<string> => ipcRenderer.invoke("botmaestro:api-token"),
   pickDirectory: (): Promise<string | null> =>
     ipcRenderer.invoke(DIRECTORY_IPC.pick),
   secrets: {

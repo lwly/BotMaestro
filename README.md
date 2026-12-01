@@ -1,6 +1,6 @@
 **像微信一样管一支本地 AI 团队。**
 
-BotMaestro 是开源的本机多智能体工作区。你像给同事派活一样，把任务交给已经在用的编码智能体——它自己接手、边做边流式汇报，危险操作停下来等你点头，做完交回来。执行全在你的电脑上，不绑定任何厂商。
+BotMaestro 是开源的本机多智能体工作区。你像给同事派活一样，把任务交给已经在用的编码智能体——它自己接手、边做边流式汇报，做完交回来。执行全在你的电脑上，不绑定任何厂商。
 
 [![CI](https://github.com/lwly/BotMaestro/actions/workflows/ci.yml/badge.svg)](https://github.com/lwly/BotMaestro/actions/workflows/ci.yml)
 
@@ -10,9 +10,9 @@ BotMaestro 是开源的本机多智能体工作区。你像给同事派活一样
 
 你手上已经同时开着 Codex、Cursor Agent，还有另外几个智能体。每一个都关在自己的终端标签页里，会话一关就什么都不记得，同一段上下文你今天已经讲到第四遍。结果是智能体越加越多，你越忙。
 
-BotMaestro 把这些智能体收进同一个聊天工作区。左侧是项目和会话，中间是对话；Bot 有独立人格与引擎，小队指定队长接单；Shell / 写文件类操作必须经你 Allow / Deny。底层由本机 Harness 统一拉起 CLI、归一化流式事件。
+BotMaestro 把这些智能体收进同一个聊天工作区。左侧是项目和会话，中间是对话；Bot 有独立人格与引擎，小队指定队长接单。人设、项目共享指令和队长分派说明会写进发给引擎的提示词。底层由本机 Harness 统一拉起 CLI、归一化流式事件。
 
-**默认数据留在本机。** 云端只做手机远程指挥的信封透传；审批裁决和 CLI spawn 始终在电脑端完成。
+**默认数据留在本机。** 手机远程指挥时，云端只转发信封；对话正文在电脑和手机之间加密，中转看不到内容。CLI 始终在电脑端拉起。审批卡片只在驱动发出 `approval.required` 时出现（目前是 mock driver）。Codex、Cursor、CodeBuddy、DeepSeek 的真实 CLI 走各自的权限模式，BotMaestro 不会替它们拦截 Shell 或写文件。Cursor 非交互模式加了 `--trust`，否则工作区信任弹窗会直接失败。
 
 ### 什么时候用 BotMaestro
 
@@ -53,15 +53,15 @@ BotMaestro 把这些智能体收进同一个聊天工作区。左侧是项目和
 
 *这活哪个 Bot 动过？它到底要跑什么命令？点开那张审批卡片。*
 
-- **流式对话 →** 统一 Runtime 事件（`message.delta` / `approval.required` / `turn.completed`），切换会话不丢生成中的状态。
-- **审批闭环 →** Shell / 写文件类工具请求必须经你允许或拒绝；超时默认拒绝。电脑和手机是同一套卡片。
+- **流式对话 →** 统一 Runtime 事件（`message.delta` / `turn.completed`，mock 下还有 `approval.required`），切换会话不丢生成中的状态。
+- **审批卡片 →** mock driver 会发出 `approval.required`，电脑和手机用同一张卡片，超时默认拒绝。真实 CLI 不产生这个事件，Allow / Deny 不会拦住它们自己的命令和写文件。
 - **中断 →** 生成中可停止当前 turn；同会话忙碌时拒绝重复发送。
 - **执行日志 →** 会话 transcript 落在本机 NDJSON，工具步骤可回看。
 - **引擎探测 →** `botmaestro doctor` 检查本机 CLI 是否安装、是否登录、数据目录是否可写。
 
 ## 整套都归你
 
-*你的机器、你的 CLI 账号、你的规矩——审批没点头，什么都不会在本机执行。*
+*你的机器、你的 CLI 账号、你的数据目录。真实引擎的命令权限由该 CLI 自己的策略决定。*
 
 - **数据在本机 →** 默认 `~/.botmaestro`：项目、Bot、小队、会话、审批审计。
 - **Web、桌面端、手机端 →** 同一套对话。Web 连本机 Harness；Electron 自己拉起 Harness；手机经 relay 远程指挥。

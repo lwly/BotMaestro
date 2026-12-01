@@ -50,6 +50,10 @@ const themeState = reactive<{ scheme: "light" | "dark" }>({ scheme: "dark" });
 
 function syncNativeTheme(scheme: "light" | "dark"): void {
   const dark = scheme === "dark";
+  const bg = dark ? darkTheme.bg : lightTheme.bg;
+  if (typeof document !== "undefined") {
+    document.documentElement.style.setProperty("--bm-bg", bg);
+  }
   uni.setTabBarStyle({
     color: dark ? "#9ca3af" : "#6b7280",
     selectedColor: dark ? "#a5b4fc" : "#4f46e5",

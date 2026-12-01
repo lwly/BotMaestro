@@ -50,4 +50,16 @@ export class ChatService {
     const { turnId, threadId } = await this.turns.startBotTurn(withHistory, bot);
     return { turnId, threadId, status: "started" };
   }
+
+  /**
+   * HTTP 与 relay RPC 共用。threadId 就是 sessionId（v0.6 起不含 `team:`）。
+   * 小队会话要同时停掉编排器，否则当前成员结束后还会派下一个。
+   */
+  async interruptTurn(turnId: string): Promise<{ threadId: string }> {
+    const { threadId } = await this.turns.interruptTurn(turnId);
+    if (this.registry.getSession(threadId)?.targetType === "team") {
+      this.orchestrator.abortThread(threadId);
+    }
+    return { threadId };
+  }
 }
