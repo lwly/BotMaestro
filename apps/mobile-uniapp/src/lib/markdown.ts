@@ -36,7 +36,8 @@ function inline(s: string): string {
   return out;
 }
 
-export function mdToHtml(md: string): string {
+/** textColor 跟着当前皮肤走，避免浅色气泡上仍是浅字。 */
+export function mdToHtml(md: string, textColor = "#1c1e24"): string {
   const lines = md.split("\n");
   const html: string[] = [];
   let inCode = false;
@@ -52,7 +53,9 @@ export function mdToHtml(md: string): string {
   };
   const flushPara = (): void => {
     if (paraBuf.length > 0) {
-      html.push(`<p style="margin:0 0 6px 0;">${inline(paraBuf.join("\n"))}</p>`);
+      html.push(
+        `<p style="margin:0 0 6px 0;color:${textColor};">${inline(paraBuf.join("\n"))}</p>`,
+      );
       paraBuf = [];
     }
   };
@@ -62,7 +65,7 @@ export function mdToHtml(md: string): string {
     if (fence) {
       if (inCode) {
         html.push(
-          `<pre style="background:rgba(127,127,127,0.12);padding:8px;border-radius:8px;overflow-x:auto;margin:6px 0;"><code style="font-size:13px;">${escapeHtml(codeBuf.join("\n"))}</code></pre>`,
+          `<pre style="background:rgba(127,127,127,0.12);padding:8px;border-radius:8px;overflow-x:auto;margin:6px 0;color:${textColor};"><code style="font-size:13px;">${escapeHtml(codeBuf.join("\n"))}</code></pre>`,
         );
         codeBuf = [];
         inCode = false;
@@ -84,7 +87,7 @@ export function mdToHtml(md: string): string {
       const level = heading[1].length;
       const size = 18 - (level - 1) * 2;
       html.push(
-        `<h${level} style="font-size:${size}px;font-weight:700;margin:8px 0 4px 0;">${inline(heading[2])}</h${level}>`,
+        `<h${level} style="font-size:${size}px;font-weight:700;margin:8px 0 4px 0;color:${textColor};">${inline(heading[2])}</h${level}>`,
       );
       continue;
     }
@@ -96,7 +99,7 @@ export function mdToHtml(md: string): string {
         html.push('<ul style="margin:4px 0;padding-left:18px;">');
         listMode = "ul";
       }
-      html.push(`<li style="margin:2px 0;">${inline(ul[1])}</li>`);
+      html.push(`<li style="margin:2px 0;color:${textColor};">${inline(ul[1])}</li>`);
       continue;
     }
     const ol = raw.match(/^\s*\d+[.)]\s+(.*)$/);
@@ -107,7 +110,7 @@ export function mdToHtml(md: string): string {
         html.push('<ol style="margin:4px 0;padding-left:18px;">');
         listMode = "ol";
       }
-      html.push(`<li style="margin:2px 0;">${inline(ol[1])}</li>`);
+      html.push(`<li style="margin:2px 0;color:${textColor};">${inline(ol[1])}</li>`);
       continue;
     }
     if (raw.trim() === "") {
@@ -119,7 +122,7 @@ export function mdToHtml(md: string): string {
   }
   if (inCode) {
     html.push(
-      `<pre style="background:rgba(127,127,127,0.12);padding:8px;border-radius:8px;overflow-x:auto;margin:6px 0;"><code style="font-size:13px;">${escapeHtml(codeBuf.join("\n"))}</code></pre>`,
+      `<pre style="background:rgba(127,127,127,0.12);padding:8px;border-radius:8px;overflow-x:auto;margin:6px 0;color:${textColor};"><code style="font-size:13px;">${escapeHtml(codeBuf.join("\n"))}</code></pre>`,
     );
   }
   flushPara();

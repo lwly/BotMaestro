@@ -13,7 +13,7 @@ const theme = useTheme();
 
 const isUser = computed(() => props.item.kind === "user");
 const mdHtml = computed(() =>
-  props.item.kind === "assistant" ? mdToHtml(props.item.text) : "",
+  props.item.kind === "assistant" ? mdToHtml(props.item.text, theme.value.text) : "",
 );
 </script>
 
@@ -33,7 +33,11 @@ const mdHtml = computed(() =>
       <text v-if="isUser" class="userText">{{ item.text }}</text>
       <template v-else>
         <rich-text class="md" :nodes="mdHtml" />
-        <text v-if="item.kind === 'assistant' && item.streaming" class="cursor">▍</text>
+        <text
+          v-if="item.kind === 'assistant' && item.streaming"
+          class="cursor"
+          :style="{ color: theme.textDim }"
+        >▍</text>
         <text
           v-if="item.kind === 'assistant' && item.failedMessage"
           class="failed"

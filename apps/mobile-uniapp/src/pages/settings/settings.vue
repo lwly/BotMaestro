@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from "vue";
-import { useTheme } from "../../theme";
+import { setAppTheme, useTheme, useThemePref } from "../../theme";
 import { applyRelayUrlChange } from "../../lib/connection";
 import {
   getNotificationPref,
@@ -8,10 +8,17 @@ import {
   setRelayOverride,
   clearRelayOverride,
   resolveRelayWsUrl,
+  type ThemePref,
 } from "../../lib/settings";
 
-/** 设置页（F-MB-10）：通知开关、云端地址、退出登录。 */
+/** 设置页（F-MB-10）：通知开关、外观、云端地址。 */
 const theme = useTheme();
+const themePref = useThemePref();
+const themeChoices: { id: ThemePref; label: string }[] = [
+  { id: "system", label: "系统" },
+  { id: "light", label: "浅色" },
+  { id: "dark", label: "深色" },
+];
 const notifications = ref(getNotificationPref());
 const relayUrl = ref(resolveRelayWsUrl());
 const saved = ref<string | null>(null);
@@ -91,7 +98,7 @@ function goBack(): void {
       <text class="rowTitle" :style="{ color: theme.text }">应用内通知</text>
       <switch
         :checked="notifications"
-        color="#2563eb"
+        :color="theme.primary"
         @change="toggleNotifications"
       />
     </view>
@@ -101,7 +108,24 @@ function goBack(): void {
       :style="{ backgroundColor: theme.card, borderBottomColor: theme.border }"
     >
       <text class="rowTitle" :style="{ color: theme.text }">外观</text>
-      <text :style="{ color: theme.textDim, fontSize: '13px' }">跟随系统</text>
+      <view class="seg" :style="{ borderColor: theme.border }">
+        <view
+          v-for="opt in themeChoices"
+          :key="opt.id"
+          class="segItem"
+          :style="{
+            backgroundColor: themePref === opt.id ? theme.primary : 'transparent',
+          }"
+          @click="setAppTheme(opt.id)"
+        >
+          <text
+            :style="{
+              color: themePref === opt.id ? theme.primaryText : theme.textDim,
+              fontSize: '12px',
+            }"
+          >{{ opt.label }}</text>
+        </view>
+      </view>
     </view>
 
     <view class="section">
@@ -183,6 +207,17 @@ function goBack(): void {
 }
 .rowTitle {
   font-size: 15px;
+}
+.seg {
+  display: flex;
+  flex-direction: row;
+  border-width: 1px;
+  border-style: solid;
+  border-radius: 8px;
+  overflow: hidden;
+}
+.segItem {
+  padding: 5px 10px;
 }
 .section {
   padding: 18px 16px 8px;

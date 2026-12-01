@@ -1,6 +1,11 @@
 import { computed, reactive } from "vue";
+import { getThemePref, setThemePref, type ThemePref } from "./lib/settings";
 
-/** 深浅色 token（跟随系统：uni.getSystemInfoSync().theme + uni.onThemeChange）。 */
+/**
+ * 深浅色 token。
+ * 浅色对齐桌面端 `html[data-theme="light"]`：冷灰底、白卡片、靛蓝强调。
+ * 偏好存在 pref.theme：system 跟随系统，light / dark 锁定。
+ */
 export interface ThemeTokens {
   bg: string;
   card: string;
@@ -46,45 +51,89 @@ export const darkTheme: ThemeTokens = {
   botBubble: "#191c24",
 };
 
-const themeState = reactive<{ scheme: "light" | "dark" }>({ scheme: "dark" });
+const themeState = reactive<{ scheme: "light" | "dark"; pref: ThemePref }>({
+  scheme: "dark",
+  pref: "system",
+});
+
+function readSystemScheme(): "light" | "dark" {
+  try {
+    const info = uni.getSystemInfoSync();
+    if (info.theme === "light" || info.theme === "dark") return info.theme;
+  } catch {
+    /* 读不到系统主题时用深色 */
+  }
+  return "dark";
+}
+
+function resolveScheme(pref: ThemePref): "light" | "dark" {
+  return pref === "system" ? readSystemScheme() : pref;
+}
 
 function syncNativeTheme(scheme: "light" | "dark"): void {
   const dark = scheme === "dark";
-  const bg = dark ? darkTheme.bg : lightTheme.bg;
+  const tokens = dark ? darkTheme : lightTheme;
   if (typeof document !== "undefined") {
-    document.documentElement.style.setProperty("--bm-bg", bg);
+    document.documentElement.style.setProperty("--bm-bg", tokens.bg);
+    document.documentElement.style.colorScheme = scheme;
   }
-  uni.setTabBarStyle({
-    color: dark ? "#9ca3af" : "#6b7280",
-    selectedColor: dark ? "#a5b4fc" : "#4f46e5",
-    backgroundColor: dark ? "#14161c" : "#ffffff",
-    borderStyle: dark ? "black" : "white",
-  });
-  uni.setNavigationBarColor({
-    frontColor: dark ? "#ffffff" : "#000000",
-    backgroundColor: dark ? "#0c0d10" : "#f5f6fa",
-  });
+  try {
+    uni.setTabBarStyle({
+      color: dark ? "#9ca3af" : "#6b7280",
+      selectedColor: dark ? "#a5b4fc" : "#4f46e5",
+      backgroundColor: dark ? "#14161c" : "#ffffff",
+      borderStyle: dark ? "black" : "white",
+    });
+  } catch {
+    /* 非 tab 页调用时忽略 */
+  }
+  try {
+    uni.setNavigationBarColor({
+      frontColor: dark ? "#ffffff" : "#000000",
+      backgroundColor: tokens.bg,
+    });
+  } catch {
+    /* 自定义导航页忽略 */
+  }
+  try {
+    uni.setBackgroundColor({
+      backgroundColor: tokens.bg,
+      backgroundColorTop: tokens.bg,
+      backgroundColorBottom: tokens.bg,
+    });
+  } catch {
+    /* H5 无该 API 时忽略 */
+  }
 }
 
-/** App 启动时调用一次：读取系统主题并监听切换。 */
-export function initTheme(): void {
-  try {
-    const info = uni.getSystemInfoSync();
-    if (info.theme === "dark" || info.theme === "light") {
-      themeState.scheme = info.theme;
-    }
-  } catch {
-    /* 保留默认深色 */
-  }
+function applyPref(pref: ThemePref): void {
+  themeState.pref = pref;
+  themeState.scheme = resolveScheme(pref);
   syncNativeTheme(themeState.scheme);
+}
+
+/** 设置页切换外观：写入本地偏好并立即换肤。 */
+export function setAppTheme(pref: ThemePref): void {
+  setThemePref(pref);
+  applyPref(pref);
+}
+
+/** App 启动时调用一次：读偏好；选「系统」时再监听系统切换。 */
+export function initTheme(): void {
+  applyPref(getThemePref());
   try {
     uni.onThemeChange?.((res) => {
-      themeState.scheme = res.theme === "dark" ? "dark" : "light";
+      if (themeState.pref !== "system") return;
+      themeState.scheme = res.theme === "light" ? "light" : "dark";
       syncNativeTheme(themeState.scheme);
     });
   } catch {
     /* H5 无该 API 时忽略 */
   }
+}
+
+export function useThemePref() {
+  return computed(() => themeState.pref);
 }
 
 /** 页面/组件中使用：computed tokens，模板内自动解包。 */
