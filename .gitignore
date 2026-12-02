@@ -13,6 +13,7 @@ packages/desktop/release/
 vitest.config.ts.timestamp-*.mjs
 .wbapp_*.genie
 
+docs/articles/
 # AI 生图源文件（图标源稿）
 generated-images/
 dist-bundle/
