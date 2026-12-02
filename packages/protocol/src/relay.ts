@@ -22,6 +22,7 @@ export const RelayErrorCodeSchema = z.enum([
   "NOT_FOUND",
   "PAIRING_CODE_EXPIRED",
   "PAIRING_CODE_USED",
+  "MOBILE_DENIED",
   "INTERNAL",
 ]);
 export type RelayErrorCode = z.infer<typeof RelayErrorCodeSchema>;
@@ -278,6 +279,53 @@ export const MobileUnboundFrameSchema = z.object({
   mobileId: z.string().min(1),
 });
 export type MobileUnboundFrame = z.infer<typeof MobileUnboundFrameSchema>;
+
+// ── 手机访问控制分层（TECH v0.7 §5，M2-B；sealed-box 不动） ────────────
+// 新增 RPC 端点默认不在白名单，显式加入才对手机可见。
+// 「查看」档允许：读会话/历史/事件流（bootstrap、history、events.subscribe）。
+// 「操作」档额外允许：发消息、中断、审批裁决、新建会话、解绑。
+// 违规回 rpc.result.error code=MOBILE_DENIED。
+
+export const MOBILE_VIEW_METHODS = ["bootstrap", "history", "events.subscribe"] as const satisfies readonly RpcMethod[];
+
+export const MOBILE_OPERATE_METHODS = [
+  "send_message",
+  "interrupt",
+  "resolve_approval",
+  "session.create",
+  "unbind",
+] as const satisfies readonly RpcMethod[];
+
+export const MOBILE_METHODS: ReadonlySet<RpcMethod> = new Set([
+  ...MOBILE_VIEW_METHODS,
+  ...MOBILE_OPERATE_METHODS,
+]);
+
+/** 设备权限档位：配对默认 view，升级 operate 需电脑端确认（M2-2 落库）。 */
+export type MobilePerm = "view" | "operate";
+
+/** 该设备权限档能否调用此方法；方法不在白名单一律拒绝。 */
+export function mobileMethodAllowed(method: RpcMethod, perm: MobilePerm): boolean {
+  if (!MOBILE_METHODS.has(method)) return false;
+  if (perm === "operate") return true;
+  return (MOBILE_VIEW_METHODS as readonly string[]).includes(method);
+}
+
+/**
+ * 手机可见的通知帧 kind（runtime/presence/配对回执/解绑）。
+ * 新增通知 kind 默认不可见，显式加入才推送。
+ */
+export const MOBILE_NOTIFICATIONS: ReadonlySet<string> = new Set([
+  "runtime",
+  "presence",
+  "pairing.claimed",
+  "mobile.unbound",
+]);
+
+/** 该通知帧 kind 是否对手机可见。 */
+export function mobileNotificationVisible(kind: string): boolean {
+  return MOBILE_NOTIFICATIONS.has(kind);
+}
 
 export const RelayEnvelopeSchema = z.discriminatedUnion("kind", [
   DesktopHelloFrameSchema,
