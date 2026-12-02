@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import {
   cliAuthFailed,
+  defaultProcessHost,
   describeCliExit,
   formatPromptWithHistory,
   runCapture,
+  type ProcessHost,
 } from "@botmaestro/driver-core";
 import type { EngineDriver, TurnContext, TurnHandle } from "@botmaestro/driver-core";
 import type {
@@ -27,8 +28,12 @@ const UNAVAILABLE_ZH =
 
 export class CursorCliDriver implements EngineDriver {
   readonly engine = "cursor" as const;
+  readonly capabilities = { usageProbe: false, accounts: false, steer: false, interruptSettle: false } as const;
 
-  constructor(private readonly opts: CursorCliOptions = {}) {}
+  constructor(
+    private readonly opts: CursorCliOptions = {},
+    private readonly host: ProcessHost = defaultProcessHost,
+  ) {}
 
   async probe(): Promise<ProbeResult> {
     const bin = this.bin();
@@ -111,12 +116,13 @@ export class CursorCliDriver implements EngineDriver {
       role: ctx.role,
     });
 
-    let child;
+    let proc;
     try {
       const mcpArgs = await prepareCursorMcpArgs(ctx);
-      child = spawn(
-        bin,
-        [
+      proc = await this.host.spawn({
+        id: `cursor:turn:${turnId}`,
+        argv: [
+          bin,
           "-p",
           // 非交互模式无法回应 Workspace Trust 弹窗（会以
           // "Workspace Trust Required" 退出码 1 失败），显式信任工作目录。
@@ -128,25 +134,22 @@ export class CursorCliDriver implements EngineDriver {
           ...(this.opts.extraArgs ?? []),
           withImageNote(ctx, formatPromptWithHistory(ctx)),
         ],
-        {
-          cwd: ctx.cwd,
-          shell: false,
-          env: process.env,
-          stdio: ["ignore", "pipe", "pipe"],
-        },
-      );
+        cwd: ctx.cwd,
+        env: process.env as Record<string, string>,
+        purpose: "turn",
+      });
     } catch (err) {
       emitUnavailable(sink, ctx, turnId, err);
       return noopHandle(turnId);
     }
 
-    const rl = createInterface({ input: child.stdout });
+    const rl = createInterface({ input: proc.stdout });
     let sawTerminal = false;
     let spawnFailed = false;
     // CLI 未产出 JSON 就失败时（如未登录），非 JSON 的 stdout 行与 stderr 是唯一线索。
     let cliOut = "";
 
-    child.on("error", (err) => {
+    void proc.failure.catch((err) => {
       if (cancelled || spawnFailed) return;
       spawnFailed = true;
       emitUnavailable(sink, ctx, turnId, err);
@@ -173,17 +176,18 @@ export class CursorCliDriver implements EngineDriver {
         sink(ev);
       }
     });
-    child.stderr.on("data", (c: Buffer) => {
+    proc.stderr.on("data", (c: Buffer) => {
       cliOut += c.toString();
     });
 
     const done = new Promise<void>((resolve) => {
-      child.on("close", (code) => {
-        rl.close();
-        if (cancelled || spawnFailed) {
-          resolve();
-          return;
-        }
+      void proc.exit
+        .then(({ code }) => {
+          rl.close();
+          if (cancelled || spawnFailed) {
+            resolve();
+            return;
+          }
         if (!sawTerminal) {
           const authFailed = cliAuthFailed(cliOut);
           if (authFailed) {
@@ -214,7 +218,8 @@ export class CursorCliDriver implements EngineDriver {
           }
         }
         resolve();
-      });
+        })
+        .catch(() => {});
     });
 
     void done;
@@ -223,8 +228,8 @@ export class CursorCliDriver implements EngineDriver {
       turnId,
       interrupt: async () => {
         cancelled = true;
-        child.kill("SIGTERM");
-        setTimeout(() => child.kill("SIGKILL"), 2000).unref();
+        void proc.kill("SIGTERM");
+        setTimeout(() => void proc.kill("SIGKILL"), 2000).unref();
         sink({
           v: 1,
           type: "turn.failed",

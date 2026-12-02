@@ -9,3 +9,6 @@ export * from "./resources.js";
 export * from "./account-sync.js";
 export * from "./relay.js";
 export * from "./sealed-box.js";
+export * from "./quota/types.js";
+export * from "./quota/pace.js";
+export * from "./task/types.js";

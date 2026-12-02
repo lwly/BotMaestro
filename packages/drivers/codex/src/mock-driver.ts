@@ -15,6 +15,7 @@ const __dir = dirname(fileURLToPath(import.meta.url));
 /** M0/M1：不 spawn CLI，按 fixture 回放 JSONL 并映射为 RuntimeEvent。 */
 export class CodexMockDriver implements EngineDriver {
   readonly engine = "codex" as const;
+  readonly capabilities = { usageProbe: false, accounts: false, steer: false, interruptSettle: false } as const;
   private readonly approvalGates = new Map<
     string,
     { resolve: (d: ApprovalDecision) => void }

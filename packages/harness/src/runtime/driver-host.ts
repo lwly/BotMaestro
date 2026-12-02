@@ -3,7 +3,7 @@ import { createCodexDriver } from "@botmaestro/driver-codex";
 import { createCursorDriver } from "@botmaestro/driver-cursor";
 import { createDeepSeekDriver } from "@botmaestro/driver-deepseek";
 import type { EngineDriver } from "@botmaestro/driver-core";
-import type { EngineId, ModelCatalog, ProbeResult } from "@botmaestro/protocol";
+import type { AgentUsage, EngineId, ModelCatalog, ProbeResult } from "@botmaestro/protocol";
 
 const ENGINE_ORDER: EngineId[] = [
   "cursor",
@@ -12,14 +12,27 @@ const ENGINE_ORDER: EngineId[] = [
   "deepseek",
 ];
 
+/** 用量缓存条目：支持探测的引擎带读数，不支持的单独列出（UI 显示「暂不支持」）。 */
+export type UsageSnapshot = {
+  usages: AgentUsage[];
+  unsupported: EngineId[];
+  fetchedAt: number;
+};
+
+export type UsageListener = (snapshot: UsageSnapshot) => void;
+
 export class DriverHost {
   private readonly drivers: Map<EngineId, EngineDriver>;
   /** 最近一次探测结果缓存：/health 立即返回，不被真实 CLI 探测（~10s）阻塞。 */
   private probes: ProbeResult[];
   private probing: Promise<void> | null = null;
+  /** 用量缓存与并发合并；仅 capabilities.usageProbe 的引擎会被调用。 */
+  private usageCache: UsageSnapshot | null = null;
+  private usageLoading: Promise<UsageSnapshot> | null = null;
+  private readonly usageListeners = new Set<UsageListener>();
 
-  constructor() {
-    this.drivers = new Map<EngineId, EngineDriver>([
+  constructor(drivers?: Map<EngineId, EngineDriver>) {
+    this.drivers = drivers ?? new Map<EngineId, EngineDriver>([
       ["cursor", createCursorDriver()],
       ["codex", createCodexDriver()],
       ["codebuddy", createCodeBuddyDriver()],
@@ -88,6 +101,66 @@ export class DriverHost {
       };
     }
     return driver.listModels();
+  }
+
+  /** 订阅用量刷新通知（usage.updated）；返回取消函数。 */
+  onUsageUpdated(fn: UsageListener): () => void {
+    this.usageListeners.add(fn);
+    return () => this.usageListeners.delete(fn);
+  }
+
+  /** 最近一次用量快照缓存；未刷新过为 null。 */
+  get cachedUsage(): UsageSnapshot | null {
+    return this.usageCache;
+  }
+
+  /**
+   * 聚合所有支持探测引擎的用量（沿用 refreshProbes 的并发合并模式）。
+   * driver.usage() 抛错或返回 null 时该引擎不进 usages（UI 显示「未知」）。
+   */
+  async usageAll(): Promise<UsageSnapshot> {
+    if (this.usageLoading) {
+      return this.usageLoading;
+    }
+    this.usageLoading = (async () => {
+      const usages: AgentUsage[] = [];
+      const unsupported: EngineId[] = [];
+      await Promise.all(
+        ENGINE_ORDER.map(async (engine) => {
+          const driver = this.drivers.get(engine);
+          if (!driver) {
+            unsupported.push(engine);
+            return;
+          }
+          if (!driver.capabilities.usageProbe || !driver.usage) {
+            unsupported.push(engine);
+            return;
+          }
+          try {
+            const usage = await driver.usage();
+            if (usage) usages.push(usage);
+            else unsupported.push(engine);
+          } catch {
+            unsupported.push(engine);
+          }
+        }),
+      );
+      const snapshot: UsageSnapshot = { usages, unsupported, fetchedAt: Date.now() };
+      this.usageCache = snapshot;
+      for (const fn of this.usageListeners) {
+        try {
+          fn(snapshot);
+        } catch {
+          // 监听器异常不影响刷新
+        }
+      }
+      return snapshot;
+    })();
+    try {
+      return await this.usageLoading;
+    } finally {
+      this.usageLoading = null;
+    }
   }
 
   async probeAll(): Promise<ProbeResult[]> {

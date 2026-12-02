@@ -1,14 +1,15 @@
 import { randomUUID } from "node:crypto";
-import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import {
   cliAuthFailed,
+  defaultProcessHost,
   describeCliExit,
   formatPromptWithHistory,
   runCapture,
+  type ProcessHost,
 } from "@botmaestro/driver-core";
 import type { EngineDriver, TurnContext, TurnHandle } from "@botmaestro/driver-core";
 import type {
@@ -87,8 +88,12 @@ function readCodeBuddyAccessToken(): string | null {
 
 export class CodeBuddyCliDriver implements EngineDriver {
   readonly engine = "codebuddy" as const;
+  readonly capabilities = { usageProbe: false, accounts: true, steer: false, interruptSettle: false } as const;
 
-  constructor(private readonly opts: CodeBuddyCliOptions = {}) {}
+  constructor(
+    private readonly opts: CodeBuddyCliOptions = {},
+    private readonly host: ProcessHost = defaultProcessHost,
+  ) {}
 
   async probe(): Promise<ProbeResult> {
     const bin = this.bin();
@@ -160,12 +165,13 @@ export class CodeBuddyCliDriver implements EngineDriver {
       role: ctx.role,
     });
 
-    let child;
+    let proc;
     try {
       const mcpArgs = await prepareCodeBuddyMcpArgs(ctx);
-      child = spawn(
-        bin,
-        [
+      proc = await this.host.spawn({
+        id: `codebuddy:turn:${turnId}`,
+        argv: [
+          bin,
           "-p",
           "--output-format",
           "stream-json",
@@ -175,25 +181,22 @@ export class CodeBuddyCliDriver implements EngineDriver {
           ...(this.opts.extraArgs ?? []),
           withImageNote(ctx, formatPromptWithHistory(ctx)),
         ],
-        {
-          cwd: ctx.cwd,
-          shell: false,
-          env: resolveCodeBuddyEnv(),
-          stdio: ["ignore", "pipe", "pipe"],
-        },
-      );
+        cwd: ctx.cwd,
+        env: resolveCodeBuddyEnv() as Record<string, string>,
+        purpose: "turn",
+      });
     } catch (err) {
       emitUnavailable(sink, ctx, turnId, err);
       return noopHandle(turnId);
     }
 
-    const rl = createInterface({ input: child.stdout });
+    const rl = createInterface({ input: proc.stdout });
     let sawTerminal = false;
     let spawnFailed = false;
     // CLI 未产出 JSON 就失败时（如未登录），非 JSON 的 stdout 行与 stderr 是唯一线索。
     let cliOut = "";
 
-    child.on("error", (err) => {
+    void proc.failure.catch((err) => {
       if (cancelled || spawnFailed) return;
       spawnFailed = true;
       emitUnavailable(sink, ctx, turnId, err);
@@ -220,17 +223,18 @@ export class CodeBuddyCliDriver implements EngineDriver {
         sink(ev);
       }
     });
-    child.stderr.on("data", (c: Buffer) => {
+    proc.stderr.on("data", (c: Buffer) => {
       cliOut += c.toString();
     });
 
     const done = new Promise<void>((resolve) => {
-      child.on("close", (code) => {
-        rl.close();
-        if (cancelled || spawnFailed) {
-          resolve();
-          return;
-        }
+      void proc.exit
+        .then(({ code }) => {
+          rl.close();
+          if (cancelled || spawnFailed) {
+            resolve();
+            return;
+          }
         if (!sawTerminal) {
           const authFailed = cliAuthFailed(cliOut);
           if (authFailed) {
@@ -262,7 +266,8 @@ export class CodeBuddyCliDriver implements EngineDriver {
           }
         }
         resolve();
-      });
+        })
+        .catch(() => {});
     });
 
     void done;
@@ -271,8 +276,8 @@ export class CodeBuddyCliDriver implements EngineDriver {
       turnId,
       interrupt: async () => {
         cancelled = true;
-        child.kill("SIGTERM");
-        setTimeout(() => child.kill("SIGKILL"), 2000).unref();
+        void proc.kill("SIGTERM");
+        setTimeout(() => void proc.kill("SIGKILL"), 2000).unref();
         sink({
           v: 1,
           type: "turn.failed",

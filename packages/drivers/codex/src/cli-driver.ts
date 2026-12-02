@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
-import { formatPromptWithHistory, runCapture } from "@botmaestro/driver-core";
+import { defaultProcessHost, formatPromptWithHistory, runCapture, type ProcessHost } from "@botmaestro/driver-core";
 import type { EngineDriver, TurnContext, TurnHandle } from "@botmaestro/driver-core";
 import type {
   ApprovalDecision,
@@ -11,6 +10,7 @@ import type {
 } from "@botmaestro/protocol";
 import { mapCodexRowToRuntime, type CodexJsonlRow } from "./parse-jsonl.js";
 import { codexMcpConfigArgs } from "./mcp-args.js";
+import { readCodexUsage } from "./usage.js";
 
 export interface CodexCliOptions {
   bin?: string;
@@ -19,8 +19,12 @@ export interface CodexCliOptions {
 
 export class CodexCliDriver implements EngineDriver {
   readonly engine = "codex" as const;
+  readonly capabilities = { usageProbe: true, accounts: true, steer: false, interruptSettle: false } as const;
 
-  constructor(private readonly opts: CodexCliOptions = {}) {}
+  constructor(
+    private readonly opts: CodexCliOptions = {},
+    private readonly host: ProcessHost = defaultProcessHost,
+  ) {}
 
   async probe(): Promise<ProbeResult> {
     const bin = this.bin();
@@ -54,6 +58,11 @@ export class CodexCliDriver implements EngineDriver {
     }
   }
 
+  /** 读官方用量（capabilities.usageProbe 为真才被调用）；失败返回 null 容错。 */
+  async usage() {
+    return readCodexUsage();
+  }
+
   /** Codex CLI 暂无模型列表子命令（`codex models` 会启动 TUI）。 */
   async listModels(): Promise<ModelCatalog> {
     return {
@@ -71,9 +80,10 @@ export class CodexCliDriver implements EngineDriver {
     const turnId = randomUUID();
     let cancelled = false;
     const imageArgs = (ctx.imagePaths ?? []).flatMap((p) => ["-i", p]);
-    const child = spawn(
-      this.bin(),
-      [
+    const proc = await this.host.spawn({
+      id: `codex:turn:${turnId}`,
+      argv: [
+        this.bin(),
         "exec",
         "--json",
         ...imageArgs,
@@ -81,18 +91,15 @@ export class CodexCliDriver implements EngineDriver {
         ...(this.opts.extraArgs ?? []),
         formatPromptWithHistory(ctx),
       ],
-      {
-        cwd: ctx.cwd,
-        shell: false,
-        env: process.env,
-        stdio: ["ignore", "pipe", "pipe"],
-      },
-    );
+      cwd: ctx.cwd,
+      env: process.env as Record<string, string>,
+      purpose: "turn",
+    });
 
-    const rl = createInterface({ input: child.stdout });
+    const rl = createInterface({ input: proc.stdout });
     let sawTerminal = false;
 
-    child.on("error", (err) => {
+    void proc.failure.catch((err) => {
       if (cancelled || sawTerminal) return;
       sawTerminal = true;
       const missing = (err as NodeJS.ErrnoException).code === "ENOENT";
@@ -140,12 +147,13 @@ export class CodexCliDriver implements EngineDriver {
     });
 
     const done = new Promise<void>((resolve) => {
-      child.on("close", (code) => {
-        rl.close();
-        if (cancelled) {
-          resolve();
-          return;
-        }
+      void proc.exit
+        .then(({ code }) => {
+          rl.close();
+          if (cancelled) {
+            resolve();
+            return;
+          }
         if (!sawTerminal) {
           if (code && code !== 0) {
             sink({
@@ -166,7 +174,8 @@ export class CodexCliDriver implements EngineDriver {
           }
         }
         resolve();
-      });
+        })
+        .catch(() => {});
     });
 
     void done;
@@ -175,8 +184,8 @@ export class CodexCliDriver implements EngineDriver {
       turnId,
       interrupt: async () => {
         cancelled = true;
-        child.kill("SIGTERM");
-        setTimeout(() => child.kill("SIGKILL"), 2000).unref();
+        void proc.kill("SIGTERM");
+        setTimeout(() => void proc.kill("SIGKILL"), 2000).unref();
         sink({
           v: 1,
           type: "turn.failed",

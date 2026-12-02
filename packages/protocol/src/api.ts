@@ -191,3 +191,38 @@ export const TranscriptMessageLineSchema = z.object({
   /** 用户消息可携带图片附件（base64），回放时用于渲染。 */
   images: z.array(ImageAttachmentSchema).max(6).optional(),
 });
+
+// ── M1-A 额度协议 REST 契约（TECH v0.7 §1.4）─────────────────────────
+
+export const UsageWindowSchema = z.object({
+  kind: z.enum(["five-hour", "weekly", "monthly", "custom"]),
+  usedPercent: z.number().min(0).max(100),
+  resetsAt: z.number(),
+  windowStartsAt: z.number(),
+});
+export type UsageWindow = z.infer<typeof UsageWindowSchema>;
+
+export const AgentUsageSchema = z.object({
+  engine: EngineIdSchema,
+  account: z.string().optional(),
+  windows: z.array(UsageWindowSchema),
+  fetchedAt: z.number(),
+});
+export type AgentUsage = z.infer<typeof AgentUsageSchema>;
+
+/** GET /engines/usage 响应：支持探测的带读数，不支持的引擎列出（UI 显示「暂不支持」）。 */
+export const UsageSnapshotSchema = z.object({
+  usages: z.array(AgentUsageSchema),
+  unsupported: z.array(EngineIdSchema),
+  fetchedAt: z.number(),
+});
+export type UsageSnapshotDto = z.infer<typeof UsageSnapshotSchema>;
+
+/** GET /engines/usage/stream 的 usage.updated SSE 事件体。 */
+export const UsageUpdatedEventSchema = z.object({
+  type: z.literal("usage.updated"),
+  usages: z.array(AgentUsageSchema),
+  unsupported: z.array(EngineIdSchema),
+  fetchedAt: z.number(),
+});
+export type UsageUpdatedEventDto = z.infer<typeof UsageUpdatedEventSchema>;

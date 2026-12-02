@@ -24,6 +24,11 @@ import {
 } from "../src/api.js";
 import { ApiErrorBodySchema, AppErrorCodeSchema } from "../src/errors.js";
 import {
+  AgentUsageSchema,
+  UsageSnapshotSchema,
+  UsageUpdatedEventSchema,
+} from "../src/api.js";
+import {
   BotPatchSchema,
   McpServerPatchSchema,
   ProjectPatchSchema,
@@ -67,6 +72,8 @@ type OpenApiSpec = {
 
 const ZOD_TO_OPENAPI: Array<{ schema: ZodTypeAny; openApiName: string }> = [
   { schema: ProbeResultSchema, openApiName: "ProbeResult" },
+  { schema: UsageSnapshotSchema, openApiName: "UsageSnapshot" },
+  { schema: UsageUpdatedEventSchema, openApiName: "UsageUpdatedEvent" },
   { schema: HealthResponseSchema, openApiName: "HealthResponse" },
   { schema: MigrationSummarySchema, openApiName: "MigrationSummary" },
   { schema: SendMessageRequestSchema, openApiName: "SendMessageRequest" },

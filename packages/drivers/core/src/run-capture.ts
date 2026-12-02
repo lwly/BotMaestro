@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { defaultProcessHost, nextProcId, type ProcessHost } from "./process-host.js";
 
 export interface RunCaptureOptions {
   /** 整体硬超时（毫秒），超时后 SIGKILL 并以 ETIMEDOUT/"probe timeout" 拒绝。默认 15000。 */
@@ -12,6 +12,8 @@ export interface RunCaptureOptions {
    * 仅适用于一次性探测/列表类命令，不要用于流式交互命令。
    */
   idleMs?: number;
+  /** 进程宿主；缺省用进程内 InProcessHost（行为与直接 spawn 等价）。 */
+  host?: ProcessHost;
 }
 
 /**
@@ -23,26 +25,30 @@ export interface RunCaptureOptions {
  *
  * reject 条件：spawn 失败、硬超时（ETIMEDOUT）、close 时无输出且退出码非 0。
  */
-export function runCapture(
+export async function runCapture(
   bin: string,
   args: string[],
   options: RunCaptureOptions = {},
 ): Promise<string> {
   const timeoutMs = options.timeoutMs ?? 15_000;
   const idleMs = options.idleMs ?? 2_000;
+  const host = options.host ?? defaultProcessHost;
 
-  return new Promise((resolve, reject) => {
-    const child = spawn(bin, args, { shell: false, stdio: ["ignore", "pipe", "pipe"] });
+  const proc = await host.spawn({
+    id: nextProcId("probe"),
+    argv: [bin, ...args],
+    cwd: process.cwd(),
+    purpose: "probe",
+  });
+  const child: { kill: (sig: "SIGKILL" | "SIGTERM") => Promise<void> } = proc;
+
+  return new Promise<string>((resolve, reject) => {
     let out = "";
     let settled = false;
     let idleTimer: NodeJS.Timeout | null = null;
 
     const killChild = (): void => {
-      try {
-        child.kill("SIGKILL");
-      } catch {
-        // 进程可能已退出，忽略
-      }
+      void child.kill("SIGKILL");
     };
 
     const finish = (fn: () => void): void => {
@@ -72,24 +78,26 @@ export function runCapture(
       idleTimer.unref();
     };
 
-    child.stdout.on("data", (c: Buffer) => {
+    proc.stdout.on("data", (c: Buffer) => {
       out += c.toString();
       armIdleTimer();
     });
-    child.stderr.on("data", (c: Buffer) => {
+    proc.stderr.on("data", (c: Buffer) => {
       out += c.toString();
       armIdleTimer();
     });
 
-    child.on("error", (err: Error) => {
+    void proc.failure.catch((err: Error) => {
       finish(() => reject(err));
     });
 
-    child.on("close", (code: number | null) => {
-      finish(() => {
-        if (code === 0 || out) resolve(out);
-        else reject(new Error(`exit ${code}`));
-      });
-    });
+    void proc.exit
+      .then(({ code }) => {
+        finish(() => {
+          if (code === 0 || out) resolve(out);
+          else reject(new Error(`exit ${code}`));
+        });
+      })
+      .catch(() => {});
   });
 }

@@ -5,29 +5,67 @@
     "version": "0.0.1",
     "description": "Harness HTTP 契约（M1+）与 `packages/protocol` Zod DTO 对齐。权威路由表见 docs/SERVER.md §6.1；Account + Sync Client 已挂载（mock）。SSE 信封见 TECH.md §6.1。"
   },
-  "servers": [{ "url": "http://127.0.0.1:8799" }],
+  "servers": [
+    {
+      "url": "http://127.0.0.1:8799"
+    }
+  ],
   "tags": [
-    { "name": "Health" },
-    { "name": "Projects" },
-    { "name": "Sessions" },
-    { "name": "Bots" },
-    { "name": "Skills" },
-    { "name": "MCP" },
-    { "name": "Teams" },
-    { "name": "Chat" },
-    { "name": "Events" },
-    { "name": "Transcripts" },
-    { "name": "Turns" },
-    { "name": "Approvals" },
-    { "name": "Settings" },
-    { "name": "Engines" },
-    { "name": "Account" },
-    { "name": "Sync" }
+    {
+      "name": "Health"
+    },
+    {
+      "name": "Projects"
+    },
+    {
+      "name": "Sessions"
+    },
+    {
+      "name": "Bots"
+    },
+    {
+      "name": "Skills"
+    },
+    {
+      "name": "MCP"
+    },
+    {
+      "name": "Teams"
+    },
+    {
+      "name": "Chat"
+    },
+    {
+      "name": "Events"
+    },
+    {
+      "name": "Transcripts"
+    },
+    {
+      "name": "Turns"
+    },
+    {
+      "name": "Approvals"
+    },
+    {
+      "name": "Settings"
+    },
+    {
+      "name": "Engines"
+    },
+    {
+      "name": "Account"
+    },
+    {
+      "name": "Sync"
+    }
   ],
   "paths": {
     "/openapi.json": {
       "get": {
-        "tags": ["Health"],
+        "tags": [
+          "Health"
+        ],
         "operationId": "getOpenApiDocument",
         "summary": "返回本 OpenAPI 文档（与 npm 包导出一致）",
         "responses": {
@@ -46,7 +84,9 @@
     },
     "/health": {
       "get": {
-        "tags": ["Health"],
+        "tags": [
+          "Health"
+        ],
         "operationId": "getHealth",
         "summary": "服务健康与引擎探测",
         "responses": {
@@ -54,7 +94,9 @@
             "description": "OK",
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/HealthResponse" }
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
               }
             }
           }
@@ -63,26 +105,34 @@
     },
     "/projects": {
       "get": {
-        "tags": ["Projects"],
+        "tags": [
+          "Projects"
+        ],
         "operationId": "listProjects",
         "responses": {
           "200": {
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/ProjectList" }
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectList"
+                }
               }
             }
           }
         }
       },
       "post": {
-        "tags": ["Projects"],
+        "tags": [
+          "Projects"
+        ],
         "operationId": "createProject",
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
-              "schema": { "$ref": "#/components/schemas/Project" }
+              "schema": {
+                "$ref": "#/components/schemas/Project"
+              }
             }
           }
         },
@@ -90,39 +140,61 @@
           "201": {
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/Project" }
+                "schema": {
+                  "$ref": "#/components/schemas/Project"
+                }
               }
             }
           },
-          "400": { "$ref": "#/components/responses/ValidationError" }
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          }
         }
       }
     },
     "/projects/{projectId}": {
       "get": {
-        "tags": ["Projects"],
+        "tags": [
+          "Projects"
+        ],
         "operationId": "getProject",
-        "parameters": [{ "$ref": "#/components/parameters/projectId" }],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/projectId"
+          }
+        ],
         "responses": {
           "200": {
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/Project" }
+                "schema": {
+                  "$ref": "#/components/schemas/Project"
+                }
               }
             }
           },
-          "404": { "$ref": "#/components/responses/NotFound" }
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
         }
       },
       "patch": {
-        "tags": ["Projects"],
+        "tags": [
+          "Projects"
+        ],
         "operationId": "patchProject",
-        "parameters": [{ "$ref": "#/components/parameters/projectId" }],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/projectId"
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
-              "schema": { "$ref": "#/components/schemas/ProjectPatch" }
+              "schema": {
+                "$ref": "#/components/schemas/ProjectPatch"
+              }
             }
           }
         },
@@ -130,59 +202,95 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/Project" }
+                "schema": {
+                  "$ref": "#/components/schemas/Project"
+                }
               }
             }
           },
-          "400": { "$ref": "#/components/responses/ValidationError" },
-          "404": { "$ref": "#/components/responses/NotFound" }
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
         }
       },
       "delete": {
-        "tags": ["Projects"],
+        "tags": [
+          "Projects"
+        ],
         "operationId": "deleteProject",
         "summary": "删除项目并级联删除其下全部会话（至少保留 1 个项目）",
-        "parameters": [{ "$ref": "#/components/parameters/projectId" }],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/projectId"
+          }
+        ],
         "responses": {
           "200": {
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/Ok" }
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
               }
             }
           },
-          "404": { "$ref": "#/components/responses/NotFound" },
-          "400": { "$ref": "#/components/responses/LastProject" }
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "400": {
+            "$ref": "#/components/responses/LastProject"
+          }
         }
       }
     },
     "/projects/{projectId}/sessions": {
       "get": {
-        "tags": ["Sessions"],
+        "tags": [
+          "Sessions"
+        ],
         "operationId": "listProjectSessions",
         "summary": "项目会话列表（含 preview/unread，取代旧 roster）",
-        "parameters": [{ "$ref": "#/components/parameters/projectId" }],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/projectId"
+          }
+        ],
         "responses": {
           "200": {
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/ProjectSessionList" }
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectSessionList"
+                }
               }
             }
           },
-          "404": { "$ref": "#/components/responses/NotFound" }
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
         }
       },
       "post": {
-        "tags": ["Sessions"],
+        "tags": [
+          "Sessions"
+        ],
         "operationId": "createSession",
         "summary": "新建会话（对象为全局 Bot 或小队，二选一）",
-        "parameters": [{ "$ref": "#/components/parameters/projectId" }],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/projectId"
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
-              "schema": { "$ref": "#/components/schemas/SessionCreate" }
+              "schema": {
+                "$ref": "#/components/schemas/SessionCreate"
+              }
             }
           }
         },
@@ -190,37 +298,51 @@
           "201": {
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/SessionMeta" }
+                "schema": {
+                  "$ref": "#/components/schemas/SessionMeta"
+                }
               }
             }
           },
-          "400": { "$ref": "#/components/responses/ValidationError" },
-          "404": { "$ref": "#/components/responses/NotFound" }
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
         }
       }
     },
     "/bots": {
       "get": {
-        "tags": ["Bots"],
+        "tags": [
+          "Bots"
+        ],
         "operationId": "listBots",
         "responses": {
           "200": {
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/BotList" }
+                "schema": {
+                  "$ref": "#/components/schemas/BotList"
+                }
               }
             }
           }
         }
       },
       "post": {
-        "tags": ["Bots"],
+        "tags": [
+          "Bots"
+        ],
         "operationId": "createBot",
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
-              "schema": { "$ref": "#/components/schemas/BotMeta" }
+              "schema": {
+                "$ref": "#/components/schemas/BotMeta"
+              }
             }
           }
         },
@@ -228,39 +350,61 @@
           "201": {
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/BotMeta" }
+                "schema": {
+                  "$ref": "#/components/schemas/BotMeta"
+                }
               }
             }
           },
-          "400": { "$ref": "#/components/responses/ValidationError" }
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          }
         }
       }
     },
     "/bots/{botId}": {
       "get": {
-        "tags": ["Bots"],
+        "tags": [
+          "Bots"
+        ],
         "operationId": "getBot",
-        "parameters": [{ "$ref": "#/components/parameters/botId" }],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/botId"
+          }
+        ],
         "responses": {
           "200": {
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/BotMeta" }
+                "schema": {
+                  "$ref": "#/components/schemas/BotMeta"
+                }
               }
             }
           },
-          "404": { "$ref": "#/components/responses/NotFound" }
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
         }
       },
       "patch": {
-        "tags": ["Bots"],
+        "tags": [
+          "Bots"
+        ],
         "operationId": "patchBot",
-        "parameters": [{ "$ref": "#/components/parameters/botId" }],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/botId"
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
-              "schema": { "$ref": "#/components/schemas/BotPatch" }
+              "schema": {
+                "$ref": "#/components/schemas/BotPatch"
+              }
             }
           }
         },
@@ -268,71 +412,107 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/BotMeta" }
+                "schema": {
+                  "$ref": "#/components/schemas/BotMeta"
+                }
               }
             }
           },
-          "400": { "$ref": "#/components/responses/ValidationError" },
-          "404": { "$ref": "#/components/responses/NotFound" }
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
         }
       },
       "delete": {
-        "tags": ["Bots"],
+        "tags": [
+          "Bots"
+        ],
         "operationId": "deleteBot",
-        "parameters": [{ "$ref": "#/components/parameters/botId" }],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/botId"
+          }
+        ],
         "responses": {
           "200": {
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/Ok" }
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
               }
             }
           },
-          "404": { "$ref": "#/components/responses/NotFound" },
-          "409": { "$ref": "#/components/responses/Referenced" }
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Referenced"
+          }
         }
       }
     },
     "/bots/{botId}/impact": {
       "get": {
-        "tags": ["Bots"],
+        "tags": [
+          "Bots"
+        ],
         "operationId": "getBotImpact",
         "summary": "删除 Bot 前的影响统计（引用会话数）",
-        "parameters": [{ "$ref": "#/components/parameters/botId" }],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/botId"
+          }
+        ],
         "responses": {
           "200": {
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/TargetImpact" }
+                "schema": {
+                  "$ref": "#/components/schemas/TargetImpact"
+                }
               }
             }
           },
-          "404": { "$ref": "#/components/responses/NotFound" }
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
         }
       }
     },
     "/skills": {
       "get": {
-        "tags": ["Skills"],
+        "tags": [
+          "Skills"
+        ],
         "operationId": "listSkills",
         "responses": {
           "200": {
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/SkillList" }
+                "schema": {
+                  "$ref": "#/components/schemas/SkillList"
+                }
               }
             }
           }
         }
       },
       "post": {
-        "tags": ["Skills"],
+        "tags": [
+          "Skills"
+        ],
         "operationId": "createSkill",
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
-              "schema": { "$ref": "#/components/schemas/SkillCreate" }
+              "schema": {
+                "$ref": "#/components/schemas/SkillCreate"
+              }
             }
           }
         },
@@ -340,61 +520,83 @@
           "201": {
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/SkillRecord" }
+                "schema": {
+                  "$ref": "#/components/schemas/SkillRecord"
+                }
               }
             }
           },
-          "400": { "$ref": "#/components/responses/ValidationError" },
-          "409": { "$ref": "#/components/responses/Referenced" }
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "409": {
+            "$ref": "#/components/responses/Referenced"
+          }
         }
       }
     },
     "/skills/{skillId}": {
       "delete": {
-        "tags": ["Skills"],
+        "tags": [
+          "Skills"
+        ],
         "operationId": "deleteSkill",
         "parameters": [
           {
             "name": "skillId",
             "in": "path",
             "required": true,
-            "schema": { "type": "string" }
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
           "200": {
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/Ok" }
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
               }
             }
           },
-          "404": { "$ref": "#/components/responses/NotFound" }
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
         }
       }
     },
     "/mcp-servers": {
       "get": {
-        "tags": ["MCP"],
+        "tags": [
+          "MCP"
+        ],
         "operationId": "listMcpServers",
         "responses": {
           "200": {
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/McpServerList" }
+                "schema": {
+                  "$ref": "#/components/schemas/McpServerList"
+                }
               }
             }
           }
         }
       },
       "post": {
-        "tags": ["MCP"],
+        "tags": [
+          "MCP"
+        ],
         "operationId": "createMcpServer",
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
-              "schema": { "$ref": "#/components/schemas/McpServer" }
+              "schema": {
+                "$ref": "#/components/schemas/McpServer"
+              }
             }
           }
         },
@@ -402,32 +604,44 @@
           "201": {
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/McpServer" }
+                "schema": {
+                  "$ref": "#/components/schemas/McpServer"
+                }
               }
             }
           },
-          "400": { "$ref": "#/components/responses/ValidationError" },
-          "409": { "$ref": "#/components/responses/Referenced" }
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "409": {
+            "$ref": "#/components/responses/Referenced"
+          }
         }
       }
     },
     "/mcp-servers/{serverId}": {
       "patch": {
-        "tags": ["MCP"],
+        "tags": [
+          "MCP"
+        ],
         "operationId": "patchMcpServer",
         "parameters": [
           {
             "name": "serverId",
             "in": "path",
             "required": true,
-            "schema": { "type": "string" }
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
-              "schema": { "$ref": "#/components/schemas/McpServerPatch" }
+              "schema": {
+                "$ref": "#/components/schemas/McpServerPatch"
+              }
             }
           }
         },
@@ -435,59 +649,81 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/McpServer" }
+                "schema": {
+                  "$ref": "#/components/schemas/McpServer"
+                }
               }
             }
           },
-          "400": { "$ref": "#/components/responses/ValidationError" },
-          "404": { "$ref": "#/components/responses/NotFound" }
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
         }
       },
       "delete": {
-        "tags": ["MCP"],
+        "tags": [
+          "MCP"
+        ],
         "operationId": "deleteMcpServer",
         "parameters": [
           {
             "name": "serverId",
             "in": "path",
             "required": true,
-            "schema": { "type": "string" }
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
           "200": {
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/Ok" }
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
               }
             }
           },
-          "404": { "$ref": "#/components/responses/NotFound" }
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
         }
       }
     },
     "/teams": {
       "get": {
-        "tags": ["Teams"],
+        "tags": [
+          "Teams"
+        ],
         "operationId": "listTeams",
         "responses": {
           "200": {
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/TeamList" }
+                "schema": {
+                  "$ref": "#/components/schemas/TeamList"
+                }
               }
             }
           }
         }
       },
       "post": {
-        "tags": ["Teams"],
+        "tags": [
+          "Teams"
+        ],
         "operationId": "createTeam",
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
-              "schema": { "$ref": "#/components/schemas/TeamMeta" }
+              "schema": {
+                "$ref": "#/components/schemas/TeamMeta"
+              }
             }
           }
         },
@@ -495,39 +731,61 @@
           "201": {
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/TeamMeta" }
+                "schema": {
+                  "$ref": "#/components/schemas/TeamMeta"
+                }
               }
             }
           },
-          "400": { "$ref": "#/components/responses/ValidationError" }
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          }
         }
       }
     },
     "/teams/{teamId}": {
       "get": {
-        "tags": ["Teams"],
+        "tags": [
+          "Teams"
+        ],
         "operationId": "getTeam",
-        "parameters": [{ "$ref": "#/components/parameters/teamId" }],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/teamId"
+          }
+        ],
         "responses": {
           "200": {
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/TeamMeta" }
+                "schema": {
+                  "$ref": "#/components/schemas/TeamMeta"
+                }
               }
             }
           },
-          "404": { "$ref": "#/components/responses/NotFound" }
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
         }
       },
       "patch": {
-        "tags": ["Teams"],
+        "tags": [
+          "Teams"
+        ],
         "operationId": "patchTeam",
-        "parameters": [{ "$ref": "#/components/parameters/teamId" }],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/teamId"
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
-              "schema": { "$ref": "#/components/schemas/TeamPatch" }
+              "schema": {
+                "$ref": "#/components/schemas/TeamPatch"
+              }
             }
           }
         },
@@ -535,59 +793,93 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/TeamMeta" }
+                "schema": {
+                  "$ref": "#/components/schemas/TeamMeta"
+                }
               }
             }
           },
-          "400": { "$ref": "#/components/responses/ValidationError" },
-          "404": { "$ref": "#/components/responses/NotFound" }
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
         }
       },
       "delete": {
-        "tags": ["Teams"],
+        "tags": [
+          "Teams"
+        ],
         "operationId": "deleteTeam",
-        "parameters": [{ "$ref": "#/components/parameters/teamId" }],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/teamId"
+          }
+        ],
         "responses": {
           "200": {
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/Ok" }
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
               }
             }
           },
-          "404": { "$ref": "#/components/responses/NotFound" }
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
         }
       }
     },
     "/teams/{teamId}/impact": {
       "get": {
-        "tags": ["Teams"],
+        "tags": [
+          "Teams"
+        ],
         "operationId": "getTeamImpact",
         "summary": "删除小队前的影响统计（引用会话数）",
-        "parameters": [{ "$ref": "#/components/parameters/teamId" }],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/teamId"
+          }
+        ],
         "responses": {
           "200": {
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/TargetImpact" }
+                "schema": {
+                  "$ref": "#/components/schemas/TargetImpact"
+                }
               }
             }
           },
-          "404": { "$ref": "#/components/responses/NotFound" }
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
         }
       }
     },
     "/sessions/{sessionId}/messages": {
       "post": {
-        "tags": ["Chat"],
+        "tags": [
+          "Chat"
+        ],
         "operationId": "postSessionMessage",
         "summary": "会话发消息（Bot 与小队统一入口；小队走队长接单）",
-        "parameters": [{ "$ref": "#/components/parameters/sessionId" }],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/sessionId"
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
-              "schema": { "$ref": "#/components/schemas/SendMessageRequest" }
+              "schema": {
+                "$ref": "#/components/schemas/SendMessageRequest"
+              }
             }
           }
         },
@@ -596,66 +888,104 @@
             "description": "Turn 已启动；threadId 即 sessionId",
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/MessageAccepted" }
+                "schema": {
+                  "$ref": "#/components/schemas/MessageAccepted"
+                }
               }
             }
           },
-          "400": { "$ref": "#/components/responses/ValidationError" },
-          "404": { "$ref": "#/components/responses/NotFound" },
-          "409": { "$ref": "#/components/responses/ThreadBusy" },
-          "429": { "$ref": "#/components/responses/TooManyTurns" }
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/ThreadBusy"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyTurns"
+          }
         }
       }
     },
     "/sessions/{sessionId}/events": {
       "get": {
-        "tags": ["Events"],
+        "tags": [
+          "Events"
+        ],
         "operationId": "subscribeSessionEvents",
         "summary": "会话 SSE（`event: runtime` / `event: ping`）",
         "parameters": [
-          { "$ref": "#/components/parameters/sessionId" },
-          { "$ref": "#/components/parameters/since" }
+          {
+            "$ref": "#/components/parameters/sessionId"
+          },
+          {
+            "$ref": "#/components/parameters/since"
+          }
         ],
         "responses": {
           "200": {
             "description": "text/event-stream；`event: runtime` 载荷为 RuntimeEvent JSON，`event: ping` 心跳",
             "content": {
               "text/event-stream": {
-                "schema": { "type": "string" }
+                "schema": {
+                  "type": "string"
+                }
               }
             }
           },
-          "404": { "$ref": "#/components/responses/NotFound" }
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
         }
       }
     },
     "/sessions/{sessionId}": {
       "get": {
-        "tags": ["Sessions"],
+        "tags": [
+          "Sessions"
+        ],
         "operationId": "getSession",
         "summary": "会话详情（含内联 target）",
-        "parameters": [{ "$ref": "#/components/parameters/sessionId" }],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/sessionId"
+          }
+        ],
         "responses": {
           "200": {
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/SessionSummary" }
+                "schema": {
+                  "$ref": "#/components/schemas/SessionSummary"
+                }
               }
             }
           },
-          "404": { "$ref": "#/components/responses/NotFound" }
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
         }
       },
       "patch": {
-        "tags": ["Sessions"],
+        "tags": [
+          "Sessions"
+        ],
         "operationId": "patchSession",
         "summary": "重命名 / 置顶 / 归档",
-        "parameters": [{ "$ref": "#/components/parameters/sessionId" }],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/sessionId"
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
-              "schema": { "$ref": "#/components/schemas/SessionPatch" }
+              "schema": {
+                "$ref": "#/components/schemas/SessionPatch"
+              }
             }
           }
         },
@@ -663,56 +993,88 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/SessionMeta" }
+                "schema": {
+                  "$ref": "#/components/schemas/SessionMeta"
+                }
               }
             }
           },
-          "400": { "$ref": "#/components/responses/ValidationError" },
-          "404": { "$ref": "#/components/responses/NotFound" }
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
         }
       },
       "delete": {
-        "tags": ["Sessions"],
+        "tags": [
+          "Sessions"
+        ],
         "operationId": "deleteSession",
         "summary": "删除会话并清空 transcript（不删除 Bot/小队本身）",
-        "parameters": [{ "$ref": "#/components/parameters/sessionId" }],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/sessionId"
+          }
+        ],
         "responses": {
           "200": {
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/Ok" }
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
               }
             }
           },
-          "404": { "$ref": "#/components/responses/NotFound" }
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
         }
       }
     },
     "/transcripts/{threadId}": {
       "get": {
-        "tags": ["Transcripts"],
+        "tags": [
+          "Transcripts"
+        ],
         "operationId": "getTranscript",
-        "parameters": [{ "$ref": "#/components/parameters/threadId" }],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/threadId"
+          }
+        ],
         "responses": {
           "200": {
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/TranscriptResponse" }
+                "schema": {
+                  "$ref": "#/components/schemas/TranscriptResponse"
+                }
               }
             }
           }
         }
       },
       "delete": {
-        "tags": ["Transcripts"],
+        "tags": [
+          "Transcripts"
+        ],
         "operationId": "deleteTranscript",
         "summary": "清空会话",
-        "parameters": [{ "$ref": "#/components/parameters/threadId" }],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/threadId"
+          }
+        ],
         "responses": {
           "200": {
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/TranscriptCleared" }
+                "schema": {
+                  "$ref": "#/components/schemas/TranscriptCleared"
+                }
               }
             }
           }
@@ -721,31 +1083,49 @@
     },
     "/turns/{turnId}/interrupt": {
       "post": {
-        "tags": ["Turns"],
+        "tags": [
+          "Turns"
+        ],
         "operationId": "interruptTurn",
-        "parameters": [{ "$ref": "#/components/parameters/turnId" }],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/turnId"
+          }
+        ],
         "responses": {
           "200": {
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/InterruptResponse" }
+                "schema": {
+                  "$ref": "#/components/schemas/InterruptResponse"
+                }
               }
             }
           },
-          "404": { "$ref": "#/components/responses/NotFound" }
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
         }
       }
     },
     "/approvals/{approvalId}": {
       "post": {
-        "tags": ["Approvals"],
+        "tags": [
+          "Approvals"
+        ],
         "operationId": "postApproval",
-        "parameters": [{ "$ref": "#/components/parameters/approvalId" }],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/approvalId"
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
-              "schema": { "$ref": "#/components/schemas/ApprovalRequest" }
+              "schema": {
+                "$ref": "#/components/schemas/ApprovalRequest"
+              }
             }
           }
         },
@@ -753,37 +1133,51 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/Ok" }
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
               }
             }
           },
-          "400": { "$ref": "#/components/responses/ValidationError" },
-          "404": { "$ref": "#/components/responses/NotFound" }
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
         }
       }
     },
     "/settings": {
       "get": {
-        "tags": ["Settings"],
+        "tags": [
+          "Settings"
+        ],
         "operationId": "getSettings",
         "responses": {
           "200": {
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/SettingsBundle" }
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsBundle"
+                }
               }
             }
           }
         }
       },
       "patch": {
-        "tags": ["Settings"],
+        "tags": [
+          "Settings"
+        ],
         "operationId": "patchSettings",
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
-              "schema": { "$ref": "#/components/schemas/UserSettingsPatch" }
+              "schema": {
+                "$ref": "#/components/schemas/UserSettingsPatch"
+              }
             }
           }
         },
@@ -791,23 +1185,31 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/UserSettingsEnvelope" }
+                "schema": {
+                  "$ref": "#/components/schemas/UserSettingsEnvelope"
+                }
               }
             }
           },
-          "400": { "$ref": "#/components/responses/ValidationError" }
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          }
         }
       }
     },
     "/account/register": {
       "post": {
-        "tags": ["Account"],
+        "tags": [
+          "Account"
+        ],
         "operationId": "registerAccount",
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
-              "schema": { "$ref": "#/components/schemas/RegisterRequest" }
+              "schema": {
+                "$ref": "#/components/schemas/RegisterRequest"
+              }
             }
           }
         },
@@ -815,23 +1217,31 @@
           "201": {
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/Session" }
+                "schema": {
+                  "$ref": "#/components/schemas/Session"
+                }
               }
             }
           },
-          "400": { "$ref": "#/components/responses/ValidationError" }
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          }
         }
       }
     },
     "/account/login": {
       "post": {
-        "tags": ["Account"],
+        "tags": [
+          "Account"
+        ],
         "operationId": "loginAccount",
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
-              "schema": { "$ref": "#/components/schemas/LoginRequest" }
+              "schema": {
+                "$ref": "#/components/schemas/LoginRequest"
+              }
             }
           }
         },
@@ -839,7 +1249,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/Session" }
+                "schema": {
+                  "$ref": "#/components/schemas/Session"
+                }
               }
             }
           },
@@ -847,7 +1259,9 @@
             "description": "邮箱或密码错误",
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/ApiError" }
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
               }
             }
           }
@@ -856,13 +1270,17 @@
     },
     "/account/logout": {
       "post": {
-        "tags": ["Account"],
+        "tags": [
+          "Account"
+        ],
         "operationId": "logoutAccount",
         "responses": {
           "200": {
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/Ok" }
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
               }
             }
           }
@@ -871,13 +1289,17 @@
     },
     "/account/refresh": {
       "post": {
-        "tags": ["Account"],
+        "tags": [
+          "Account"
+        ],
         "operationId": "refreshAccount",
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
-              "schema": { "$ref": "#/components/schemas/RefreshRequest" }
+              "schema": {
+                "$ref": "#/components/schemas/RefreshRequest"
+              }
             }
           }
         },
@@ -885,7 +1307,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/Session" }
+                "schema": {
+                  "$ref": "#/components/schemas/Session"
+                }
               }
             }
           }
@@ -894,14 +1318,18 @@
     },
     "/account/session": {
       "get": {
-        "tags": ["Account"],
+        "tags": [
+          "Account"
+        ],
         "operationId": "getAccountSession",
         "summary": "未登录返回 200 + authenticated:false",
         "responses": {
           "200": {
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/SessionStatus" }
+                "schema": {
+                  "$ref": "#/components/schemas/SessionStatus"
+                }
               }
             }
           }
@@ -910,14 +1338,18 @@
     },
     "/sync/status": {
       "get": {
-        "tags": ["Sync"],
+        "tags": [
+          "Sync"
+        ],
         "operationId": "getSyncStatus",
         "summary": "同步状态（未登录 phase=logged_out）",
         "responses": {
           "200": {
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/SyncStatus" }
+                "schema": {
+                  "$ref": "#/components/schemas/SyncStatus"
+                }
               }
             }
           }
@@ -926,26 +1358,34 @@
     },
     "/sync/policy": {
       "get": {
-        "tags": ["Sync"],
+        "tags": [
+          "Sync"
+        ],
         "operationId": "getSyncPolicy",
         "responses": {
           "200": {
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/SyncPolicy" }
+                "schema": {
+                  "$ref": "#/components/schemas/SyncPolicy"
+                }
               }
             }
           }
         }
       },
       "patch": {
-        "tags": ["Sync"],
+        "tags": [
+          "Sync"
+        ],
         "operationId": "patchSyncPolicy",
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
-              "schema": { "$ref": "#/components/schemas/SyncPolicyPatch" }
+              "schema": {
+                "$ref": "#/components/schemas/SyncPolicyPatch"
+              }
             }
           }
         },
@@ -953,7 +1393,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/SyncStatus" }
+                "schema": {
+                  "$ref": "#/components/schemas/SyncStatus"
+                }
               }
             }
           }
@@ -962,13 +1404,17 @@
     },
     "/sync/run": {
       "post": {
-        "tags": ["Sync"],
+        "tags": [
+          "Sync"
+        ],
         "operationId": "runSync",
         "summary": "触发一次推拉（后台，202 Accepted）",
         "requestBody": {
           "content": {
             "application/json": {
-              "schema": { "$ref": "#/components/schemas/SyncRunRequest" }
+              "schema": {
+                "$ref": "#/components/schemas/SyncRunRequest"
+              }
             }
           }
         },
@@ -976,7 +1422,9 @@
           "202": {
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/SyncRunResponse" }
+                "schema": {
+                  "$ref": "#/components/schemas/SyncRunResponse"
+                }
               }
             }
           },
@@ -984,7 +1432,9 @@
             "description": "未登录",
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/ApiError" }
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
               }
             }
           }
@@ -993,12 +1443,16 @@
     },
     "/sync/cloud-data/delete": {
       "post": {
-        "tags": ["Sync"],
+        "tags": [
+          "Sync"
+        ],
         "operationId": "deleteCloudData",
         "requestBody": {
           "content": {
             "application/json": {
-              "schema": { "$ref": "#/components/schemas/DeleteCloudDataRequest" }
+              "schema": {
+                "$ref": "#/components/schemas/DeleteCloudDataRequest"
+              }
             }
           }
         },
@@ -1006,7 +1460,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/DeleteCloudDataResponse" }
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteCloudDataResponse"
+                }
               }
             }
           }
@@ -1015,13 +1471,75 @@
     },
     "/engines/status": {
       "get": {
-        "tags": ["Engines"],
+        "tags": [
+          "Engines"
+        ],
         "operationId": "getEnginesStatus",
         "responses": {
           "200": {
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/EnginesStatus" }
+                "schema": {
+                  "$ref": "#/components/schemas/EnginesStatus"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/engines/usage": {
+      "get": {
+        "tags": [
+          "Engines"
+        ],
+        "operationId": "getEnginesUsage",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsageSnapshot"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/engines/usage/refresh": {
+      "post": {
+        "tags": [
+          "Engines"
+        ],
+        "operationId": "refreshEnginesUsage",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsageSnapshot"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/engines/usage/stream": {
+      "get": {
+        "tags": [
+          "Engines"
+        ],
+        "operationId": "streamEnginesUsage",
+        "description": "SSE；event=usage.updated，事件体为 UsageUpdatedEvent。",
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
               }
             }
           }
@@ -1035,51 +1553,74 @@
         "name": "projectId",
         "in": "path",
         "required": true,
-        "schema": { "type": "string", "minLength": 1 }
+        "schema": {
+          "type": "string",
+          "minLength": 1
+        }
       },
       "sessionId": {
         "name": "sessionId",
         "in": "path",
         "required": true,
-        "schema": { "type": "string", "minLength": 1 },
+        "schema": {
+          "type": "string",
+          "minLength": 1
+        },
         "description": "会话 id；即 threadId（如 `sess-x7k2`）"
       },
       "botId": {
         "name": "botId",
         "in": "path",
         "required": true,
-        "schema": { "type": "string", "minLength": 1 }
+        "schema": {
+          "type": "string",
+          "minLength": 1
+        }
       },
       "teamId": {
         "name": "teamId",
         "in": "path",
         "required": true,
-        "schema": { "type": "string", "minLength": 1 }
+        "schema": {
+          "type": "string",
+          "minLength": 1
+        }
       },
       "threadId": {
         "name": "threadId",
         "in": "path",
         "required": true,
-        "schema": { "type": "string", "minLength": 1 },
+        "schema": {
+          "type": "string",
+          "minLength": 1
+        },
         "description": "threadId 即 sessionId（如 `sess-x7k2`）"
       },
       "turnId": {
         "name": "turnId",
         "in": "path",
         "required": true,
-        "schema": { "type": "string", "minLength": 1 }
+        "schema": {
+          "type": "string",
+          "minLength": 1
+        }
       },
       "approvalId": {
         "name": "approvalId",
         "in": "path",
         "required": true,
-        "schema": { "type": "string", "minLength": 1 }
+        "schema": {
+          "type": "string",
+          "minLength": 1
+        }
       },
       "since": {
         "name": "since",
         "in": "query",
         "required": false,
-        "schema": { "type": "string" },
+        "schema": {
+          "type": "string"
+        },
         "description": "SSE 断线重放起始 sseId"
       }
     },
@@ -1088,7 +1629,9 @@
         "description": "VALIDATION",
         "content": {
           "application/json": {
-            "schema": { "$ref": "#/components/schemas/ApiError" }
+            "schema": {
+              "$ref": "#/components/schemas/ApiError"
+            }
           }
         }
       },
@@ -1096,7 +1639,9 @@
         "description": "NOT_FOUND",
         "content": {
           "application/json": {
-            "schema": { "$ref": "#/components/schemas/ApiError" }
+            "schema": {
+              "$ref": "#/components/schemas/ApiError"
+            }
           }
         }
       },
@@ -1104,7 +1649,9 @@
         "description": "THREAD_BUSY",
         "content": {
           "application/json": {
-            "schema": { "$ref": "#/components/schemas/ApiError" }
+            "schema": {
+              "$ref": "#/components/schemas/ApiError"
+            }
           }
         }
       },
@@ -1112,7 +1659,9 @@
         "description": "TOO_MANY_TURNS",
         "content": {
           "application/json": {
-            "schema": { "$ref": "#/components/schemas/ApiError" }
+            "schema": {
+              "$ref": "#/components/schemas/ApiError"
+            }
           }
         }
       },
@@ -1120,7 +1669,9 @@
         "description": "REFERENCED",
         "content": {
           "application/json": {
-            "schema": { "$ref": "#/components/schemas/ApiError" }
+            "schema": {
+              "$ref": "#/components/schemas/ApiError"
+            }
           }
         }
       },
@@ -1128,7 +1679,9 @@
         "description": "LAST_PROJECT",
         "content": {
           "application/json": {
-            "schema": { "$ref": "#/components/schemas/ApiError" }
+            "schema": {
+              "$ref": "#/components/schemas/ApiError"
+            }
           }
         }
       }
@@ -1136,19 +1689,36 @@
     "schemas": {
       "HealthResponse": {
         "type": "object",
-        "required": ["ok", "version", "dataDir", "engines"],
+        "required": [
+          "ok",
+          "version",
+          "dataDir",
+          "engines"
+        ],
         "properties": {
-          "ok": { "type": "boolean" },
-          "version": { "type": "string" },
-          "dataDir": { "type": "string" },
+          "ok": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "string"
+          },
+          "dataDir": {
+            "type": "string"
+          },
           "engines": {
             "type": "array",
-            "items": { "$ref": "#/components/schemas/ProbeResult" }
+            "items": {
+              "$ref": "#/components/schemas/ProbeResult"
+            }
           },
           "lastMigration": {
             "oneOf": [
-              { "$ref": "#/components/schemas/MigrationSummary" },
-              { "type": "null" }
+              {
+                "$ref": "#/components/schemas/MigrationSummary"
+              },
+              {
+                "type": "null"
+              }
             ]
           }
         }
@@ -1156,359 +1726,756 @@
       "MigrationSummary": {
         "type": "object",
         "description": "v0.5 → v0.6 一次性迁移摘要（本次启动执行过迁移时透出）",
-        "required": ["migratedAt", "projectCount", "sessionCount"],
+        "required": [
+          "migratedAt",
+          "projectCount",
+          "sessionCount"
+        ],
         "properties": {
-          "migratedAt": { "type": "string", "format": "date-time" },
-          "projectCount": { "type": "integer", "minimum": 0 },
-          "sessionCount": { "type": "integer", "minimum": 0 }
+          "migratedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "projectCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "sessionCount": {
+            "type": "integer",
+            "minimum": 0
+          }
         }
       },
       "ProbeResult": {
         "type": "object",
-        "required": ["engine", "installed", "version", "loggedIn"],
+        "required": [
+          "engine",
+          "installed",
+          "version",
+          "loggedIn"
+        ],
         "properties": {
           "engine": {
             "type": "string",
-            "enum": ["cursor", "codex", "codebuddy", "deepseek"]
+            "enum": [
+              "cursor",
+              "codex",
+              "codebuddy",
+              "deepseek"
+            ]
           },
-          "installed": { "type": "boolean" },
-          "version": { "type": ["string", "null"] },
-          "loggedIn": { "type": ["boolean", "null"] },
-          "detail": { "type": "string" }
+          "installed": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "loggedIn": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "detail": {
+            "type": "string"
+          }
         }
       },
       "EnginesStatus": {
         "type": "object",
-        "required": ["engines"],
+        "required": [
+          "engines"
+        ],
         "properties": {
           "engines": {
             "type": "array",
-            "items": { "$ref": "#/components/schemas/ProbeResult" }
+            "items": {
+              "$ref": "#/components/schemas/ProbeResult"
+            }
           }
         }
       },
       "Project": {
         "type": "object",
         "description": "项目（原 Channel；阵容概念取消）",
-        "required": ["id", "name"],
+        "required": [
+          "id",
+          "name"
+        ],
         "properties": {
-          "id": { "type": "string", "minLength": 1 },
-          "name": { "type": "string", "minLength": 1 },
-          "sharedPrompt": { "type": "string" },
-          "cwd": { "type": "string" }
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "sharedPrompt": {
+            "type": "string"
+          },
+          "cwd": {
+            "type": "string"
+          }
         }
       },
       "ProjectPatch": {
         "type": "object",
         "properties": {
-          "name": { "type": "string", "minLength": 1 },
-          "sharedPrompt": { "type": "string" },
-          "cwd": { "type": "string" }
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "sharedPrompt": {
+            "type": "string"
+          },
+          "cwd": {
+            "type": "string"
+          }
         }
       },
       "ProjectList": {
         "type": "object",
-        "required": ["projects"],
+        "required": [
+          "projects"
+        ],
         "properties": {
           "projects": {
             "type": "array",
-            "items": { "$ref": "#/components/schemas/Project" }
+            "items": {
+              "$ref": "#/components/schemas/Project"
+            }
           }
         }
       },
       "SessionMeta": {
         "type": "object",
         "description": "聊天会话（一级实体，取代 Thread）；id 即 threadId，禁含 `:`",
-        "required": ["id", "projectId", "targetType", "targetId", "name", "createdAt"],
+        "required": [
+          "id",
+          "projectId",
+          "targetType",
+          "targetId",
+          "name",
+          "createdAt"
+        ],
         "properties": {
-          "id": { "type": "string", "minLength": 1 },
-          "projectId": { "type": "string", "minLength": 1 },
-          "targetType": { "type": "string", "enum": ["bot", "team"] },
-          "targetId": { "type": "string", "minLength": 1 },
-          "name": { "type": "string", "minLength": 1 },
-          "createdAt": { "type": "string" },
-          "pinned": { "type": "boolean", "default": false },
-          "archived": { "type": "boolean", "default": false },
-          "cwd": { "type": "string", "description": "会话级工作目录覆盖" },
-          "extraPrompt": { "type": "string", "description": "会话级附加指令，追加在 system 末尾" }
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "projectId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "targetType": {
+            "type": "string",
+            "enum": [
+              "bot",
+              "team"
+            ]
+          },
+          "targetId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "pinned": {
+            "type": "boolean",
+            "default": false
+          },
+          "archived": {
+            "type": "boolean",
+            "default": false
+          },
+          "cwd": {
+            "type": "string",
+            "description": "会话级工作目录覆盖"
+          },
+          "extraPrompt": {
+            "type": "string",
+            "description": "会话级附加指令，追加在 system 末尾"
+          }
         }
       },
       "SessionCreate": {
         "type": "object",
         "description": "新建会话；projectId 由路径参数提供；name 缺省服务端取对象名",
-        "required": ["targetType", "targetId"],
+        "required": [
+          "targetType",
+          "targetId"
+        ],
         "properties": {
-          "projectId": { "type": "string", "minLength": 1 },
-          "targetType": { "type": "string", "enum": ["bot", "team"] },
-          "targetId": { "type": "string", "minLength": 1 },
-          "name": { "type": "string", "minLength": 1 },
-          "cwd": { "type": "string" },
-          "extraPrompt": { "type": "string" }
+          "projectId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "targetType": {
+            "type": "string",
+            "enum": [
+              "bot",
+              "team"
+            ]
+          },
+          "targetId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "cwd": {
+            "type": "string"
+          },
+          "extraPrompt": {
+            "type": "string"
+          }
         }
       },
       "SessionPatch": {
         "type": "object",
         "description": "重命名 / 置顶 / 归档 / 会话级 cwd 与附加指令（cwd、extraPrompt 显式 null 为清除）",
         "properties": {
-          "name": { "type": "string", "minLength": 1 },
-          "pinned": { "type": "boolean" },
-          "archived": { "type": "boolean" },
-          "cwd": { "type": ["string", "null"] },
-          "extraPrompt": { "type": ["string", "null"] }
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "pinned": {
+            "type": "boolean"
+          },
+          "archived": {
+            "type": "boolean"
+          },
+          "cwd": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "extraPrompt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
         }
       },
       "SessionSummary": {
         "type": "object",
         "description": "会话列表项：session + 内联 target（Bot 或小队）",
-        "required": ["session", "target", "preview", "unread", "approvalPending"],
+        "required": [
+          "session",
+          "target",
+          "preview",
+          "unread",
+          "approvalPending"
+        ],
         "properties": {
-          "session": { "$ref": "#/components/schemas/SessionMeta" },
+          "session": {
+            "$ref": "#/components/schemas/SessionMeta"
+          },
           "target": {
             "oneOf": [
-              { "$ref": "#/components/schemas/BotMeta" },
-              { "$ref": "#/components/schemas/TeamMeta" }
+              {
+                "$ref": "#/components/schemas/BotMeta"
+              },
+              {
+                "$ref": "#/components/schemas/TeamMeta"
+              }
             ]
           },
-          "preview": { "type": ["string", "null"] },
-          "unread": { "type": "integer", "minimum": 0 },
-          "approvalPending": { "type": "boolean" }
+          "preview": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "unread": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "approvalPending": {
+            "type": "boolean"
+          }
         }
       },
       "ProjectSessionList": {
         "type": "object",
-        "required": ["projectId", "sessions"],
+        "required": [
+          "projectId",
+          "sessions"
+        ],
         "properties": {
-          "projectId": { "type": "string" },
+          "projectId": {
+            "type": "string"
+          },
           "sessions": {
             "type": "array",
-            "items": { "$ref": "#/components/schemas/SessionSummary" }
+            "items": {
+              "$ref": "#/components/schemas/SessionSummary"
+            }
           }
         }
       },
       "TargetImpact": {
         "type": "object",
         "description": "删除 Bot/小队前的二次确认数据（OQ-N9）",
-        "required": ["targetType", "targetId", "sessionCount"],
+        "required": [
+          "targetType",
+          "targetId",
+          "sessionCount"
+        ],
         "properties": {
-          "targetType": { "type": "string", "enum": ["bot", "team"] },
-          "targetId": { "type": "string" },
-          "sessionCount": { "type": "integer", "minimum": 0 }
+          "targetType": {
+            "type": "string",
+            "enum": [
+              "bot",
+              "team"
+            ]
+          },
+          "targetId": {
+            "type": "string"
+          },
+          "sessionCount": {
+            "type": "integer",
+            "minimum": 0
+          }
         }
       },
       "BotMeta": {
         "type": "object",
-        "required": ["id", "name", "engine"],
+        "required": [
+          "id",
+          "name",
+          "engine"
+        ],
         "properties": {
-          "id": { "type": "string", "minLength": 1 },
-          "name": { "type": "string", "minLength": 1 },
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
           "engine": {
             "type": "string",
-            "enum": ["cursor", "codex", "codebuddy", "deepseek"]
+            "enum": [
+              "cursor",
+              "codex",
+              "codebuddy",
+              "deepseek"
+            ]
           },
-          "model": { "type": "string" },
-          "prompt": { "type": "string" },
-          "cwd": { "type": "string" },
-          "avatar": { "type": "string" },
+          "model": {
+            "type": "string"
+          },
+          "prompt": {
+            "type": "string"
+          },
+          "cwd": {
+            "type": "string"
+          },
+          "avatar": {
+            "type": "string"
+          },
           "skillIds": {
             "type": "array",
-            "items": { "type": "string", "minLength": 1 }
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
           },
           "mcpServerIds": {
             "type": "array",
-            "items": { "type": "string", "minLength": 1 }
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
           }
         }
       },
       "BotPatch": {
         "type": "object",
         "properties": {
-          "name": { "type": "string", "minLength": 1 },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
           "engine": {
             "type": "string",
-            "enum": ["cursor", "codex", "codebuddy", "deepseek"]
+            "enum": [
+              "cursor",
+              "codex",
+              "codebuddy",
+              "deepseek"
+            ]
           },
-          "model": { "type": "string" },
-          "prompt": { "type": "string" },
-          "cwd": { "type": "string" },
-          "avatar": { "type": "string" },
+          "model": {
+            "type": "string"
+          },
+          "prompt": {
+            "type": "string"
+          },
+          "cwd": {
+            "type": "string"
+          },
+          "avatar": {
+            "type": "string"
+          },
           "skillIds": {
             "type": "array",
-            "items": { "type": "string", "minLength": 1 }
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
           },
           "mcpServerIds": {
             "type": "array",
-            "items": { "type": "string", "minLength": 1 }
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
           }
         }
       },
       "SkillRecord": {
         "type": "object",
-        "required": ["id", "name", "description", "path"],
+        "required": [
+          "id",
+          "name",
+          "description",
+          "path"
+        ],
         "properties": {
-          "id": { "type": "string", "minLength": 1 },
-          "name": { "type": "string", "minLength": 1 },
-          "description": { "type": "string" },
-          "path": { "type": "string", "minLength": 1 }
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1
+          }
         }
       },
       "SkillCreate": {
         "type": "object",
-        "required": ["path"],
+        "required": [
+          "path"
+        ],
         "properties": {
-          "path": { "type": "string", "minLength": 1 }
+          "path": {
+            "type": "string",
+            "minLength": 1
+          }
         }
       },
       "SkillList": {
         "type": "object",
-        "required": ["skills"],
+        "required": [
+          "skills"
+        ],
         "properties": {
           "skills": {
             "type": "array",
-            "items": { "$ref": "#/components/schemas/SkillRecord" }
+            "items": {
+              "$ref": "#/components/schemas/SkillRecord"
+            }
           }
         }
       },
       "McpServer": {
         "type": "object",
-        "required": ["id", "name", "transport"],
+        "required": [
+          "id",
+          "name",
+          "transport"
+        ],
         "properties": {
-          "id": { "type": "string", "minLength": 1 },
-          "name": { "type": "string", "minLength": 1 },
-          "transport": { "type": "string", "enum": ["stdio", "http"] },
-          "command": { "type": "string" },
-          "args": { "type": "array", "items": { "type": "string" } },
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "transport": {
+            "type": "string",
+            "enum": [
+              "stdio",
+              "http"
+            ]
+          },
+          "command": {
+            "type": "string"
+          },
+          "args": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "env": {
             "type": "object",
-            "additionalProperties": { "type": "string" }
+            "additionalProperties": {
+              "type": "string"
+            }
           },
-          "url": { "type": "string" },
-          "bearerTokenEnv": { "type": "string" }
+          "url": {
+            "type": "string"
+          },
+          "bearerTokenEnv": {
+            "type": "string"
+          }
         }
       },
       "McpServerPatch": {
         "type": "object",
         "properties": {
-          "name": { "type": "string", "minLength": 1 },
-          "transport": { "type": "string", "enum": ["stdio", "http"] },
-          "command": { "type": "string" },
-          "args": { "type": "array", "items": { "type": "string" } },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "transport": {
+            "type": "string",
+            "enum": [
+              "stdio",
+              "http"
+            ]
+          },
+          "command": {
+            "type": "string"
+          },
+          "args": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "env": {
             "type": "object",
-            "additionalProperties": { "type": "string" }
+            "additionalProperties": {
+              "type": "string"
+            }
           },
-          "url": { "type": "string" },
-          "bearerTokenEnv": { "type": "string" }
+          "url": {
+            "type": "string"
+          },
+          "bearerTokenEnv": {
+            "type": "string"
+          }
         }
       },
       "McpServerList": {
         "type": "object",
-        "required": ["servers"],
+        "required": [
+          "servers"
+        ],
         "properties": {
           "servers": {
             "type": "array",
-            "items": { "$ref": "#/components/schemas/McpServer" }
+            "items": {
+              "$ref": "#/components/schemas/McpServer"
+            }
           }
         }
       },
       "BotList": {
         "type": "object",
-        "required": ["bots"],
+        "required": [
+          "bots"
+        ],
         "properties": {
           "bots": {
             "type": "array",
-            "items": { "$ref": "#/components/schemas/BotMeta" }
+            "items": {
+              "$ref": "#/components/schemas/BotMeta"
+            }
           }
         }
       },
       "TeamMeta": {
         "type": "object",
-        "required": ["id", "name", "captainBotId", "memberBotIds"],
+        "required": [
+          "id",
+          "name",
+          "captainBotId",
+          "memberBotIds"
+        ],
         "properties": {
-          "id": { "type": "string", "minLength": 1 },
-          "name": { "type": "string", "minLength": 1 },
-          "captainBotId": { "type": "string", "minLength": 1 },
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "captainBotId": {
+            "type": "string",
+            "minLength": 1
+          },
           "memberBotIds": {
             "type": "array",
-            "items": { "type": "string", "minLength": 1 }
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
           }
         }
       },
       "TeamPatch": {
         "type": "object",
         "properties": {
-          "name": { "type": "string", "minLength": 1 },
-          "captainBotId": { "type": "string", "minLength": 1 },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "captainBotId": {
+            "type": "string",
+            "minLength": 1
+          },
           "memberBotIds": {
             "type": "array",
-            "items": { "type": "string", "minLength": 1 }
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
           }
         }
       },
       "TeamList": {
         "type": "object",
-        "required": ["teams"],
+        "required": [
+          "teams"
+        ],
         "properties": {
           "teams": {
             "type": "array",
-            "items": { "$ref": "#/components/schemas/TeamMeta" }
+            "items": {
+              "$ref": "#/components/schemas/TeamMeta"
+            }
           }
         }
       },
       "ImageAttachment": {
         "type": "object",
-        "required": ["mime", "base64"],
+        "required": [
+          "mime",
+          "base64"
+        ],
         "properties": {
-          "mime": { "type": "string", "minLength": 1 },
-          "base64": { "type": "string", "minLength": 1 }
+          "mime": {
+            "type": "string",
+            "minLength": 1
+          },
+          "base64": {
+            "type": "string",
+            "minLength": 1
+          }
         }
       },
       "SendMessageRequest": {
         "type": "object",
-        "required": ["text"],
+        "required": [
+          "text"
+        ],
         "properties": {
-          "text": { "type": "string", "minLength": 1, "maxLength": 1048576 },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1048576
+          },
           "images": {
             "type": "array",
             "maxItems": 6,
-            "items": { "$ref": "#/components/schemas/ImageAttachment" }
+            "items": {
+              "$ref": "#/components/schemas/ImageAttachment"
+            }
           },
           "skillIds": {
             "type": "array",
             "maxItems": 32,
-            "items": { "type": "string", "minLength": 1 }
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
           },
           "mcpServerIds": {
             "type": "array",
             "maxItems": 32,
-            "items": { "type": "string", "minLength": 1 }
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
           }
         }
       },
       "MessageAccepted": {
         "type": "object",
-        "required": ["turnId", "threadId", "status"],
+        "required": [
+          "turnId",
+          "threadId",
+          "status"
+        ],
         "properties": {
-          "turnId": { "type": "string" },
-          "threadId": { "type": "string" },
-          "status": { "type": "string", "const": "started" }
+          "turnId": {
+            "type": "string"
+          },
+          "threadId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "const": "started"
+          }
         }
       },
       "ApprovalRequest": {
         "type": "object",
-        "required": ["decision"],
+        "required": [
+          "decision"
+        ],
         "properties": {
           "decision": {
             "type": "string",
-            "enum": ["allow_once", "allow_dir", "deny"]
+            "enum": [
+              "allow_once",
+              "allow_dir",
+              "deny"
+            ]
           }
         }
       },
       "RuntimeEvent": {
         "description": "与 RuntimeEventSchema 一致；SSE data 为无 sseId 的载荷。",
         "type": "object",
-        "required": ["v", "type"],
+        "required": [
+          "v",
+          "type"
+        ],
         "properties": {
-          "v": { "const": 1 },
+          "v": {
+            "const": 1
+          },
           "type": {
             "type": "string",
             "enum": [
@@ -1532,118 +2499,237 @@
       },
       "TranscriptRuntimeLine": {
         "type": "object",
-        "required": ["kind", "sseId"],
+        "required": [
+          "kind",
+          "sseId"
+        ],
         "properties": {
-          "kind": { "const": "runtime" },
-          "sseId": { "type": "string" },
-          "event": { "$ref": "#/components/schemas/RuntimeEvent" }
+          "kind": {
+            "const": "runtime"
+          },
+          "sseId": {
+            "type": "string"
+          },
+          "event": {
+            "$ref": "#/components/schemas/RuntimeEvent"
+          }
         }
       },
       "TranscriptMessageLine": {
         "type": "object",
-        "required": ["kind", "role", "text", "ts"],
+        "required": [
+          "kind",
+          "role",
+          "text",
+          "ts"
+        ],
         "properties": {
-          "kind": { "const": "message" },
-          "role": { "type": "string", "enum": ["user", "assistant", "system"] },
-          "text": { "type": "string" },
-          "ts": { "type": "string" },
+          "kind": {
+            "const": "message"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "user",
+              "assistant",
+              "system"
+            ]
+          },
+          "text": {
+            "type": "string"
+          },
+          "ts": {
+            "type": "string"
+          },
           "images": {
             "type": "array",
             "maxItems": 6,
-            "items": { "$ref": "#/components/schemas/ImageAttachment" }
+            "items": {
+              "$ref": "#/components/schemas/ImageAttachment"
+            }
           }
         }
       },
       "TranscriptLine": {
         "oneOf": [
-          { "$ref": "#/components/schemas/TranscriptRuntimeLine" },
-          { "$ref": "#/components/schemas/TranscriptMessageLine" }
+          {
+            "$ref": "#/components/schemas/TranscriptRuntimeLine"
+          },
+          {
+            "$ref": "#/components/schemas/TranscriptMessageLine"
+          }
         ]
       },
       "TranscriptResponse": {
         "type": "object",
-        "required": ["threadId", "lines"],
+        "required": [
+          "threadId",
+          "lines"
+        ],
         "properties": {
-          "threadId": { "type": "string" },
+          "threadId": {
+            "type": "string"
+          },
           "lines": {
             "type": "array",
-            "items": { "$ref": "#/components/schemas/TranscriptLine" }
+            "items": {
+              "$ref": "#/components/schemas/TranscriptLine"
+            }
           }
         }
       },
       "TranscriptCleared": {
         "type": "object",
-        "required": ["ok", "threadId"],
+        "required": [
+          "ok",
+          "threadId"
+        ],
         "properties": {
-          "ok": { "const": true },
-          "threadId": { "type": "string" }
+          "ok": {
+            "const": true
+          },
+          "threadId": {
+            "type": "string"
+          }
         }
       },
       "InterruptResponse": {
         "type": "object",
-        "required": ["ok", "threadId"],
+        "required": [
+          "ok",
+          "threadId"
+        ],
         "properties": {
-          "ok": { "const": true },
-          "threadId": { "type": "string" }
+          "ok": {
+            "const": true
+          },
+          "threadId": {
+            "type": "string"
+          }
         }
       },
       "Ok": {
         "type": "object",
-        "required": ["ok"],
+        "required": [
+          "ok"
+        ],
         "properties": {
-          "ok": { "const": true }
+          "ok": {
+            "const": true
+          }
         }
       },
       "UserSettings": {
         "type": "object",
         "properties": {
-          "globalCwd": { "type": "string" },
+          "globalCwd": {
+            "type": "string"
+          },
           "theme": {
             "type": "string",
-            "enum": ["dark", "light", "system"],
+            "enum": [
+              "dark",
+              "light",
+              "system"
+            ],
             "default": "dark"
           },
           "enginePaths": {
             "type": "object",
             "properties": {
-              "cursor": { "type": ["string", "null"] },
-              "codex": { "type": ["string", "null"] },
-              "codebuddy": { "type": ["string", "null"] },
-              "deepseek": { "type": ["string", "null"] }
+              "cursor": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "codex": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "codebuddy": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "deepseek": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
             }
           },
-          "maxGlobalActiveTurns": { "type": "integer", "minimum": 1 },
-          "approvalTimeoutMs": { "type": "integer", "minimum": 1 },
+          "maxGlobalActiveTurns": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "approvalTimeoutMs": {
+            "type": "integer",
+            "minimum": 1
+          },
           "logLevel": {
             "type": "string",
-            "enum": ["debug", "info", "warn", "error"]
+            "enum": [
+              "debug",
+              "info",
+              "warn",
+              "error"
+            ]
           },
-          "relayUrl": { "type": "string" }
+          "relayUrl": {
+            "type": "string"
+          }
         }
       },
       "EngineApiKeys": {
         "type": "object",
         "properties": {
-          "cursor": { "type": ["string", "null"] }
+          "cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
         }
       },
       "EngineSecretsStatus": {
         "type": "object",
         "properties": {
-          "cursor": { "type": "boolean" }
+          "cursor": {
+            "type": "boolean"
+          }
         }
       },
       "EffectiveSettings": {
         "allOf": [
-          { "$ref": "#/components/schemas/UserSettings" },
+          {
+            "$ref": "#/components/schemas/UserSettings"
+          },
           {
             "type": "object",
-            "required": ["dataDir", "host", "port"],
+            "required": [
+              "dataDir",
+              "host",
+              "port"
+            ],
             "properties": {
-              "dataDir": { "type": "string" },
-              "host": { "type": "string" },
-              "port": { "type": "integer", "minimum": 1 },
-              "engineSecrets": { "$ref": "#/components/schemas/EngineSecretsStatus" }
+              "dataDir": {
+                "type": "string"
+              },
+              "host": {
+                "type": "string"
+              },
+              "port": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "engineSecrets": {
+                "$ref": "#/components/schemas/EngineSecretsStatus"
+              }
             }
           }
         ]
@@ -1651,28 +2737,69 @@
       "UserSettingsPatch": {
         "type": "object",
         "properties": {
-          "globalCwd": { "type": "string" },
+          "globalCwd": {
+            "type": "string"
+          },
           "theme": {
             "type": "string",
-            "enum": ["dark", "light", "system"]
+            "enum": [
+              "dark",
+              "light",
+              "system"
+            ]
           },
           "enginePaths": {
             "type": "object",
             "properties": {
-              "cursor": { "type": ["string", "null"] },
-              "codex": { "type": ["string", "null"] },
-              "codebuddy": { "type": ["string", "null"] },
-              "deepseek": { "type": ["string", "null"] }
+              "cursor": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "codex": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "codebuddy": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "deepseek": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
             }
           },
-          "maxGlobalActiveTurns": { "type": "integer", "minimum": 1 },
-          "approvalTimeoutMs": { "type": "integer", "minimum": 1 },
+          "maxGlobalActiveTurns": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "approvalTimeoutMs": {
+            "type": "integer",
+            "minimum": 1
+          },
           "logLevel": {
             "type": "string",
-            "enum": ["debug", "info", "warn", "error"]
+            "enum": [
+              "debug",
+              "info",
+              "warn",
+              "error"
+            ]
           },
-          "relayUrl": { "type": "string" },
-          "engineApiKeys": { "$ref": "#/components/schemas/EngineApiKeys" }
+          "relayUrl": {
+            "type": "string"
+          },
+          "engineApiKeys": {
+            "$ref": "#/components/schemas/EngineApiKeys"
+          }
         }
       },
       "ApprovalRules": {
@@ -1680,23 +2807,37 @@
         "properties": {
           "pathPrefixes": {
             "type": "array",
-            "items": { "type": "string", "minLength": 1 }
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
           }
         }
       },
       "SettingsBundle": {
         "type": "object",
-        "required": ["settings", "approvalRules"],
+        "required": [
+          "settings",
+          "approvalRules"
+        ],
         "properties": {
-          "settings": { "$ref": "#/components/schemas/EffectiveSettings" },
-          "approvalRules": { "$ref": "#/components/schemas/ApprovalRules" }
+          "settings": {
+            "$ref": "#/components/schemas/EffectiveSettings"
+          },
+          "approvalRules": {
+            "$ref": "#/components/schemas/ApprovalRules"
+          }
         }
       },
       "UserSettingsEnvelope": {
         "type": "object",
-        "required": ["settings"],
+        "required": [
+          "settings"
+        ],
         "properties": {
-          "settings": { "$ref": "#/components/schemas/UserSettings" }
+          "settings": {
+            "$ref": "#/components/schemas/UserSettings"
+          }
         }
       },
       "AppErrorCode": {
@@ -1716,14 +2857,23 @@
       },
       "ApiError": {
         "type": "object",
-        "required": ["error"],
+        "required": [
+          "error"
+        ],
         "properties": {
           "error": {
             "type": "object",
-            "required": ["code", "message"],
+            "required": [
+              "code",
+              "message"
+            ],
             "properties": {
-              "code": { "$ref": "#/components/schemas/AppErrorCode" },
-              "message": { "type": "string" }
+              "code": {
+                "$ref": "#/components/schemas/AppErrorCode"
+              },
+              "message": {
+                "type": "string"
+              }
             }
           }
         }
@@ -1731,47 +2881,111 @@
       "LoginRequest": {
         "type": "object",
         "description": "M5 草案 · OQ-9 邮箱+密码；code 为验证码占位",
-        "required": ["email", "password"],
+        "required": [
+          "email",
+          "password"
+        ],
         "properties": {
-          "email": { "type": "string", "format": "email" },
-          "password": { "type": "string", "minLength": 8, "maxLength": 128 },
-          "code": { "type": "string", "minLength": 4, "maxLength": 12 }
+          "email": {
+            "type": "string",
+            "format": "email"
+          },
+          "password": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 128
+          },
+          "code": {
+            "type": "string",
+            "minLength": 4,
+            "maxLength": 12
+          }
         }
       },
       "RegisterRequest": {
         "type": "object",
         "description": "M5 草案 · 注册",
-        "required": ["email", "password"],
+        "required": [
+          "email",
+          "password"
+        ],
         "properties": {
-          "email": { "type": "string", "format": "email" },
-          "password": { "type": "string", "minLength": 8, "maxLength": 128 },
-          "code": { "type": "string", "minLength": 4, "maxLength": 12 },
-          "displayName": { "type": "string", "minLength": 1, "maxLength": 64 }
+          "email": {
+            "type": "string",
+            "format": "email"
+          },
+          "password": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 128
+          },
+          "code": {
+            "type": "string",
+            "minLength": 4,
+            "maxLength": 12
+          },
+          "displayName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
         }
       },
       "Session": {
         "type": "object",
         "description": "M5 草案 · 登录会话令牌",
-        "required": ["userId", "email", "accessToken", "refreshToken", "expiresAt"],
+        "required": [
+          "userId",
+          "email",
+          "accessToken",
+          "refreshToken",
+          "expiresAt"
+        ],
         "properties": {
-          "userId": { "type": "string", "minLength": 1 },
-          "email": { "type": "string", "format": "email" },
-          "displayName": { "type": "string" },
-          "accessToken": { "type": "string", "minLength": 1 },
-          "refreshToken": { "type": "string", "minLength": 1 },
-          "expiresAt": { "type": "string", "format": "date-time" }
+          "userId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "email": {
+            "type": "string",
+            "format": "email"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "accessToken": {
+            "type": "string",
+            "minLength": 1
+          },
+          "refreshToken": {
+            "type": "string",
+            "minLength": 1
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
         }
       },
       "SessionStatus": {
         "type": "object",
         "description": "M5 草案 · 当前登录态",
-        "required": ["authenticated", "session"],
+        "required": [
+          "authenticated",
+          "session"
+        ],
         "properties": {
-          "authenticated": { "type": "boolean" },
+          "authenticated": {
+            "type": "boolean"
+          },
           "session": {
             "oneOf": [
-              { "$ref": "#/components/schemas/Session" },
-              { "type": "null" }
+              {
+                "$ref": "#/components/schemas/Session"
+              },
+              {
+                "type": "null"
+              }
             ]
           }
         }
@@ -1779,52 +2993,115 @@
       "RefreshRequest": {
         "type": "object",
         "description": "M5 · 用 refresh token 换发新会话",
-        "required": ["refreshToken"],
+        "required": [
+          "refreshToken"
+        ],
         "properties": {
-          "refreshToken": { "type": "string", "minLength": 1 }
+          "refreshToken": {
+            "type": "string",
+            "minLength": 1
+          }
         }
       },
       "SyncPolicy": {
         "type": "object",
         "description": "M5 草案 · 同步策略；transcript 默认 off；clientEncryptTranscript 默认 false（OQ-11）",
         "properties": {
-          "paused": { "type": "boolean", "default": false },
-          "syncWorkspaceMeta": { "type": "boolean", "default": true },
+          "paused": {
+            "type": "boolean",
+            "default": false
+          },
+          "syncWorkspaceMeta": {
+            "type": "boolean",
+            "default": true
+          },
           "transcript": {
             "type": "string",
-            "enum": ["off", "selected", "all"],
+            "enum": [
+              "off",
+              "selected",
+              "all"
+            ],
             "default": "off"
           },
-          "clientEncryptTranscript": { "type": "boolean", "default": false }
+          "clientEncryptTranscript": {
+            "type": "boolean",
+            "default": false
+          }
         }
       },
       "SyncPolicyPatch": {
         "type": "object",
         "description": "M5 草案 · 部分更新同步策略",
         "properties": {
-          "paused": { "type": "boolean" },
-          "syncWorkspaceMeta": { "type": "boolean" },
-          "transcript": { "type": "string", "enum": ["off", "selected", "all"] },
-          "clientEncryptTranscript": { "type": "boolean" }
+          "paused": {
+            "type": "boolean"
+          },
+          "syncWorkspaceMeta": {
+            "type": "boolean"
+          },
+          "transcript": {
+            "type": "string",
+            "enum": [
+              "off",
+              "selected",
+              "all"
+            ]
+          },
+          "clientEncryptTranscript": {
+            "type": "boolean"
+          }
         }
       },
       "SyncStatus": {
         "type": "object",
         "description": "M5 草案 · 同步状态",
-        "required": ["phase", "lastSyncedAt", "lastError", "policy"],
+        "required": [
+          "phase",
+          "lastSyncedAt",
+          "lastError",
+          "policy"
+        ],
         "properties": {
           "phase": {
             "type": "string",
-            "enum": ["idle", "syncing", "error", "paused", "logged_out"]
+            "enum": [
+              "idle",
+              "syncing",
+              "error",
+              "paused",
+              "logged_out"
+            ]
           },
-          "lastSyncedAt": { "type": ["string", "null"], "format": "date-time" },
-          "lastError": { "type": ["string", "null"] },
-          "policy": { "$ref": "#/components/schemas/SyncPolicy" },
+          "lastSyncedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "lastError": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "policy": {
+            "$ref": "#/components/schemas/SyncPolicy"
+          },
           "backend": {
             "type": "object",
             "properties": {
-              "mode": { "type": "string", "enum": ["mock", "remote"] },
-              "baseUrl": { "type": "string" }
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "mock",
+                  "remote"
+                ]
+              },
+              "baseUrl": {
+                "type": "string"
+              }
             }
           }
         }
@@ -1835,19 +3112,37 @@
         "properties": {
           "direction": {
             "type": "string",
-            "enum": ["push", "pull", "both"],
+            "enum": [
+              "push",
+              "pull",
+              "both"
+            ],
             "default": "both"
           }
         }
       },
       "SyncRunResponse": {
         "type": "object",
-        "required": ["accepted", "phase"],
+        "required": [
+          "accepted",
+          "phase"
+        ],
         "properties": {
-          "accepted": { "type": "boolean", "enum": [true] },
+          "accepted": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
           "phase": {
             "type": "string",
-            "enum": ["idle", "syncing", "error", "paused", "logged_out"]
+            "enum": [
+              "idle",
+              "syncing",
+              "error",
+              "paused",
+              "logged_out"
+            ]
           }
         }
       },
@@ -1855,15 +3150,159 @@
         "type": "object",
         "description": "M5 草案 · 删除云端数据",
         "properties": {
-          "keepLocal": { "type": "boolean", "default": true }
+          "keepLocal": {
+            "type": "boolean",
+            "default": true
+          }
         }
       },
       "DeleteCloudDataResponse": {
         "type": "object",
-        "required": ["deleted", "keepLocal"],
+        "required": [
+          "deleted",
+          "keepLocal"
+        ],
         "properties": {
-          "deleted": { "type": "boolean", "enum": [true] },
-          "keepLocal": { "type": "boolean" }
+          "deleted": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "keepLocal": {
+            "type": "boolean"
+          }
+        }
+      },
+      "UsageWindow": {
+        "type": "object",
+        "required": [
+          "kind",
+          "usedPercent",
+          "resetsAt",
+          "windowStartsAt"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "five-hour",
+              "weekly",
+              "monthly",
+              "custom"
+            ]
+          },
+          "usedPercent": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "resetsAt": {
+            "type": "number"
+          },
+          "windowStartsAt": {
+            "type": "number"
+          }
+        }
+      },
+      "AgentUsage": {
+        "type": "object",
+        "required": [
+          "engine",
+          "windows",
+          "fetchedAt"
+        ],
+        "properties": {
+          "engine": {
+            "type": "string",
+            "enum": [
+              "cursor",
+              "codex",
+              "codebuddy",
+              "deepseek"
+            ]
+          },
+          "account": {
+            "type": "string"
+          },
+          "windows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UsageWindow"
+            }
+          },
+          "fetchedAt": {
+            "type": "number"
+          }
+        }
+      },
+      "UsageSnapshot": {
+        "type": "object",
+        "required": [
+          "usages",
+          "unsupported",
+          "fetchedAt"
+        ],
+        "properties": {
+          "usages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AgentUsage"
+            }
+          },
+          "unsupported": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "cursor",
+                "codex",
+                "codebuddy",
+                "deepseek"
+              ]
+            }
+          },
+          "fetchedAt": {
+            "type": "number"
+          }
+        }
+      },
+      "UsageUpdatedEvent": {
+        "type": "object",
+        "required": [
+          "type",
+          "usages",
+          "unsupported",
+          "fetchedAt"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "usage.updated"
+            ]
+          },
+          "usages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AgentUsage"
+            }
+          },
+          "unsupported": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "cursor",
+                "codex",
+                "codebuddy",
+                "deepseek"
+              ]
+            }
+          },
+          "fetchedAt": {
+            "type": "number"
+          }
         }
       }
     }

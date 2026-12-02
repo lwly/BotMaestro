@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
-import { formatPromptWithHistory, runCapture } from "@botmaestro/driver-core";
+import { defaultProcessHost, formatPromptWithHistory, runCapture, type ProcessHost } from "@botmaestro/driver-core";
 import type { EngineDriver, TurnContext, TurnHandle } from "@botmaestro/driver-core";
 import type {
   ApprovalDecision,
@@ -32,8 +31,12 @@ const DSH_MISSING_ZH =
  */
 export class DeepSeekCliDriver implements EngineDriver {
   readonly engine = "deepseek" as const;
+  readonly capabilities = { usageProbe: false, accounts: false, steer: false, interruptSettle: false } as const;
 
-  constructor(private readonly opts: DeepSeekCliOptions = {}) {}
+  constructor(
+    private readonly opts: DeepSeekCliOptions = {},
+    private readonly host: ProcessHost = defaultProcessHost,
+  ) {}
 
   async probe(): Promise<ProbeResult> {
     const bin = this.bin();
@@ -73,25 +76,23 @@ export class DeepSeekCliDriver implements EngineDriver {
   ): Promise<TurnHandle> {
     const turnId = randomUUID();
     let cancelled = false;
-    const child = spawn(
-      this.bin(),
-      ["headless", "--json", "-", ...(this.opts.extraArgs ?? [])],
-      {
-        cwd: ctx.cwd,
-        shell: false,
-        env: process.env,
-        stdio: ["pipe", "pipe", "pipe"],
-      },
-    );
+    const proc = await this.host.spawn({
+      id: `deepseek:turn:${turnId}`,
+      argv: [this.bin(), "headless", "--json", "-", ...(this.opts.extraArgs ?? [])],
+      cwd: ctx.cwd,
+      env: process.env as Record<string, string>,
+      stdin: "pipe",
+      purpose: "turn",
+    });
 
     // 任务文本走 stdin（`-` 参数）：避免命令行长度限制与首字符为 - 的歧义
-    child.stdin.write(formatPromptWithHistory(ctx));
-    child.stdin.end();
+    proc.stdin?.write(formatPromptWithHistory(ctx));
+    proc.stdin?.end();
 
-    const rl = createInterface({ input: child.stdout });
+    const rl = createInterface({ input: proc.stdout });
     let sawTerminal = false;
 
-    child.on("error", (err) => {
+    void proc.failure.catch((err) => {
       if (cancelled || sawTerminal) return;
       sawTerminal = true;
       const missing = (err as NodeJS.ErrnoException).code === "ENOENT";
@@ -108,7 +109,7 @@ export class DeepSeekCliDriver implements EngineDriver {
     });
     let sawText = false;
     let stderrTail = "";
-    child.stderr.on("data", (chunk: Buffer) => {
+    proc.stderr.on("data", (chunk: Buffer) => {
       stderrTail = `${stderrTail}${chunk.toString()}`.slice(-2000);
     });
 
@@ -171,12 +172,13 @@ export class DeepSeekCliDriver implements EngineDriver {
     });
 
     const done = new Promise<void>((resolve) => {
-      child.on("close", (code) => {
-        rl.close();
-        if (cancelled) {
-          resolve();
-          return;
-        }
+      void proc.exit
+        .then(({ code }) => {
+          rl.close();
+          if (cancelled) {
+            resolve();
+            return;
+          }
         if (!sawTerminal) {
           if (code && code !== 0) {
             const tail = stderrTail.trim().split("\n").pop();
@@ -195,7 +197,8 @@ export class DeepSeekCliDriver implements EngineDriver {
           }
         }
         resolve();
-      });
+        })
+        .catch(() => {});
     });
 
     void done;
@@ -204,8 +207,8 @@ export class DeepSeekCliDriver implements EngineDriver {
       turnId,
       interrupt: async () => {
         cancelled = true;
-        child.kill("SIGTERM");
-        setTimeout(() => child.kill("SIGKILL"), 2000).unref();
+        void proc.kill("SIGTERM");
+        setTimeout(() => void proc.kill("SIGKILL"), 2000).unref();
         sink({
           v: 1,
           type: "turn.failed",
