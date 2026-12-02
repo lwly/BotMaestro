@@ -238,7 +238,7 @@ export function BotModal({ open, engines, bot, onClose, onSave }: Props) {
             )}
           </div>
           {engine === "deepseek" ? (
-            <p className="form-hint">DeepSeek 不会调用 MCP，只使用上面勾选的技能正文。</p>
+            <p className="form-hint">dsh 这一轮不注入 MCP，只使用上面勾选的技能正文。</p>
           ) : (
             <div className="field">
               <span className="field-label">MCP</span>

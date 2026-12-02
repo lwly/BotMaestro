@@ -7,7 +7,7 @@
 | 状态 | 与仓库代码对齐。增量提案见 [reviews/PRD-v0.6-projects-sessions.md](./reviews/PRD-v0.6-projects-sessions.md)，以本文与代码为准 |
 | 平台 | Web（连本机 Harness）+ Electron（macOS、Windows）+ 手机 uni-app |
 | 语言 | 简体中文 UI |
-| 引擎 | Codex、Cursor Agent、CodeBuddy、DeepSeek（`dsh` CLI 或 API） |
+| 引擎 | Codex、Cursor Agent、CodeBuddy、dsh |
 | 原型 | [prototype/index.html](../prototype/index.html) |
 
 ---
@@ -23,7 +23,7 @@
 | 编号 | 目标 | 当前验收 |
 |------|------|----------|
 | G1 | 多会话并行 | 多个会话可同时存在；切换不丢该会话的流式状态 |
-| G2 | 多引擎 | Codex、Cursor、CodeBuddy、DeepSeek 各可完成一轮问答；未安装或未登录时友好降级，不打挂工作区 |
+| G2 | 多引擎 | Codex、Cursor、CodeBuddy、dsh 各可完成一轮问答；未安装或未登录时友好降级，不打挂工作区 |
 | G3 | 审批卡片 | mock driver 发出 `approval.required` 时，桌面端可「允许一次 / 允许目录 / 拒绝」。真实 CLI 不产生该事件，BotMaestro 不替它们拦截 Shell 或写文件 |
 | G4 | Web + 桌面 | 浏览器与 Electron 共用 `packages/ui` |
 | G5 | 中文 | 界面、空状态、错误文案为简体中文 |
@@ -42,7 +42,7 @@
 - Linux 桌面版
 - 甘特图、看板、工单流
 - 手机端创建或编辑 Bot、小队、项目（手机可在已有项目里新建会话）
-- 替 Codex / Cursor / CodeBuddy / DeepSeek 真实 CLI 做命令级审批
+- 替 Codex / Cursor / CodeBuddy / dsh 真实 CLI 做命令级审批
 
 ---
 
@@ -143,8 +143,8 @@ system = bot.prompt + project.sharedPrompt + session.extraPrompt + Bot 勾选的
 | Bot 管理 | 列表与新建 / 编辑 / 删除。编辑时可勾选技能和 MCP |
 | 小队管理 | 队长与成员 |
 | 技能 | 登记含 SKILL.md 的本机目录。Bot 勾选的，和输入框这一轮引入的，正文都写进提示词 |
-| MCP | 登记 stdio 或 http 服务器。Bot 勾选的和输入框这一轮引入的，只在 Cursor、Codex、CodeBuddy 这一轮调用里带上，不改它们的全局配置。DeepSeek 不调用 |
-| 引擎密钥 | Cursor、DeepSeek 的 Key。Web 只注入当前进程；桌面端进系统钥匙串。不写入 `settings.json` |
+| MCP | 登记 stdio 或 http 服务器。Bot 勾选的和输入框这一轮引入的，只在 Cursor、Codex、CodeBuddy 这一轮调用里带上，不改它们的全局配置。dsh 不调用 |
+| 引擎密钥 | Cursor 的 Key。Web 只注入当前进程；桌面端进系统钥匙串。不写入 `settings.json`。dsh 不在这里配密钥 |
 
 新建会话弹窗：Bot / 小队两个 Tab、搜索、可选会话名。没有 Bot 或小队时，提示去设置里创建。
 
@@ -181,7 +181,7 @@ system = bot.prompt + project.sharedPrompt + session.extraPrompt + Bot 勾选的
 | Codex | `codex --version` / `codex doctor`；默认 mock，`BOTMAESTRO_CODEX_DRIVER=cli` 切真 CLI | `@botmaestro/driver-codex` |
 | Cursor Agent | `agent --version`；非交互加 `--trust` | `@botmaestro/driver-cursor` |
 | CodeBuddy | `codebuddy -V`；权限由 `--permission-mode` 控制 | `@botmaestro/driver-codebuddy` |
-| DeepSeek | 本机有 `dsh` 走 CLI，否则 API Key；`BOTMAESTRO_DEEPSEEK_DRIVER=cli\|api` 可强制 | `@botmaestro/driver-deepseek` |
+| dsh | `dsh -V`；`dsh headless --json`。可用 `BOTMAESTRO_DEEPSEEK_DSH_BIN` 指定可执行文件 | `@botmaestro/driver-deepseek` |
 
 统一事件包括 `message.delta`、`turn.completed`、`turn.failed`、`engine.unavailable`。`approval.required` 目前来自 mock driver。
 

@@ -1624,15 +1624,13 @@
       "EngineApiKeys": {
         "type": "object",
         "properties": {
-          "cursor": { "type": ["string", "null"] },
-          "deepseek": { "type": ["string", "null"] }
+          "cursor": { "type": ["string", "null"] }
         }
       },
       "EngineSecretsStatus": {
         "type": "object",
         "properties": {
-          "cursor": { "type": "boolean" },
-          "deepseek": { "type": "boolean" }
+          "cursor": { "type": "boolean" }
         }
       },
       "EffectiveSettings": {

@@ -3010,7 +3010,7 @@ button.small {
   color: #065f46;
 }
 
-/* 引擎状态条目的原因提示（如 DeepSeek 未配置密钥的解决指引） */
+/* 引擎状态条目的原因提示（如未安装 CLI） */
 .engine-status-list .engine-hint {
   color: var(--text-muted);
   font-family: var(--font);

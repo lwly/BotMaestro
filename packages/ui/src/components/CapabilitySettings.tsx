@@ -196,7 +196,7 @@ export function McpSettings() {
         <h3 id="settings-mcp">MCP</h3>
       </div>
       <p className="form-hint">
-        只在 Cursor、Codex、CodeBuddy 的这一轮调用里带上，不改它们自己的全局配置。环境变量值留在本机，不会进手机中转。DeepSeek 不会调用这些服务器。
+        只在 Cursor、Codex、CodeBuddy 的这一轮调用里带上，不改它们自己的全局配置。环境变量值留在本机，不会进手机中转。dsh 这一轮不注入这些服务器。
       </p>
       <div className="form-grid">
         <label className="field">

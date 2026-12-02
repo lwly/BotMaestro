@@ -10,7 +10,6 @@ import { dataPath, readJsonFile, writeJsonAtomic } from "../persistence/json-sto
 import type { ApprovalRulesStore } from "../persistence/approval-rules-store.js";
 
 const CURSOR_ENV = "CURSOR_API_KEY";
-const DEEPSEEK_ENV = "DEEPSEEK_API_KEY";
 
 export type EffectiveSettings = UserSettings & {
   dataDir: string;
@@ -25,7 +24,7 @@ export type EffectiveSettings = UserSettings & {
  */
 export class SettingsService {
   /** Session-only secrets (Web / runtime PATCH); desktop also injects via env at spawn. */
-  private readonly memoryKeys: { cursor?: string; deepseek?: string } = {};
+  private readonly memoryKeys: { cursor?: string } = {};
 
   constructor(
     private readonly config: HarnessConfig,
@@ -33,8 +32,6 @@ export class SettingsService {
   ) {
     const fromEnv = process.env[CURSOR_ENV]?.trim();
     if (fromEnv) this.memoryKeys.cursor = fromEnv;
-    const deepseekEnv = process.env[DEEPSEEK_ENV]?.trim();
-    if (deepseekEnv) this.memoryKeys.deepseek = deepseekEnv;
   }
 
   async getEffective(): Promise<EffectiveSettings> {
@@ -118,16 +115,12 @@ export class SettingsService {
   secretsStatus(): EngineSecretsStatus {
     return {
       cursor: Boolean(this.memoryKeys.cursor || process.env[CURSOR_ENV]),
-      deepseek: Boolean(this.memoryKeys.deepseek || process.env[DEEPSEEK_ENV]),
     };
   }
 
   private applyEngineApiKeys(keys: EngineApiKeys): void {
     if (keys.cursor !== undefined) {
       applyKey(keys.cursor, CURSOR_ENV, this.memoryKeys, "cursor");
-    }
-    if (keys.deepseek !== undefined) {
-      applyKey(keys.deepseek, DEEPSEEK_ENV, this.memoryKeys, "deepseek");
     }
   }
 }

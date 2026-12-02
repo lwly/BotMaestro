@@ -314,7 +314,7 @@ function settingsBody() {
   if (state.settingsTab === "bots") {
     const rows = state.bots.map((b) => `<p>${esc(b.name)} <span class="badge-pill">${esc(b.engine)}</span></p>`).join("");
     return `${rows}<form data-action="add-bot"><label class="field">名称<input name="name" required placeholder="文档官" /></label>
-      <label class="field">引擎<select name="engine"><option>Codex</option><option>Cursor</option><option>CodeBuddy</option><option>DeepSeek</option></select></label>
+      <label class="field">引擎<select name="engine"><option>Codex</option><option>Cursor</option><option>CodeBuddy</option><option>dsh</option></select></label>
       <label class="field">人设<textarea name="prompt" rows="2"></textarea></label>
       <button class="primary">新建 Bot</button></form>`;
   }
@@ -326,9 +326,8 @@ function settingsBody() {
       <button class="primary">新建小队</button></form>
       <p class="hint">成员在正式版里多选。原型只记队长，用来演示全局小队不挂在项目阵容上。</p>`;
   }
-  return `<p class="hint">Cursor 与 DeepSeek 的 Key 只注入当前进程，或在桌面端进钥匙串。不写入 settings.json。</p>
-    <label class="field">Cursor API Key<input type="password" placeholder="未保存到原型" /></label>
-    <label class="field">DeepSeek API Key<input type="password" placeholder="未保存到原型" /></label>`;
+  return `<p class="hint">Cursor 的 Key 只注入当前进程，或在桌面端进钥匙串。不写入 settings.json。dsh 不在这里配密钥。</p>
+    <label class="field">Cursor API Key<input type="password" placeholder="未保存到原型" /></label>`;
 }
 
 function sessionModal(close) {

@@ -45,7 +45,7 @@ export const SendMessageRequestSchema = z.object({
   images: z.array(ImageAttachmentSchema).max(6).optional(),
   /** 这一轮额外引入的技能，与 Bot 上勾选的合并。 */
   skillIds: z.array(z.string().min(1)).max(32).optional(),
-  /** 这一轮额外引入的 MCP。DeepSeek 在构造 turn 时丢掉。 */
+  /** 这一轮额外引入的 MCP。dsh 在构造 turn 时丢掉。 */
   mcpServerIds: z.array(z.string().min(1)).max(32).optional(),
 });
 export type SendMessageRequest = z.infer<typeof SendMessageRequestSchema>;
@@ -146,7 +146,7 @@ export const BotMetaSchema = z.object({
   avatar: z.string().optional(),
   /** 本机技能库 id。缺省表示不附加。 */
   skillIds: z.array(z.string().min(1)).optional(),
-  /** 本机 MCP 服务器 id。DeepSeek 不调用这些服务器。 */
+  /** 本机 MCP 服务器 id。dsh 不调用这些服务器。 */
   mcpServerIds: z.array(z.string().min(1)).optional(),
 });
 export type BotMeta = z.infer<typeof BotMetaSchema>;

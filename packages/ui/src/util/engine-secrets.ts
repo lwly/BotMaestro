@@ -12,7 +12,7 @@ export function isDesktopShell(): boolean {
  * - Otherwise: session-only PATCH (never settings.json plaintext).
  */
 export async function saveEngineApiKey(
-  engine: "cursor" | "deepseek",
+  engine: "cursor",
   value: string,
 ): Promise<{
   mode: "keychain" | "session";

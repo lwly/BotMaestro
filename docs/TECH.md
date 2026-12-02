@@ -26,7 +26,7 @@
 | 目标 | 技术交付物 |
 |------|------------|
 | G1 多 Bot 并行 | Turn 池 + 按 `threadId` 隔离的 SSE 订阅与缓冲 |
-| G2 多引擎 | `Driver` SPI + Codex / Cursor / CodeBuddy / DeepSeek |
+| G2 多引擎 | `Driver` SPI + Codex / Cursor / CodeBuddy / dsh |
 | G3 审批 | `PermissionBroker`。`approval.required` 来自 mock driver；真实 CLI 走各自权限模式 |
 | G4 Web + 桌面 + 手机 | 同一 Vite UI；Harness 静态托管 + Electron 子进程；手机 uni-app 经 relay |
 | G5 中文 | 界面硬编码 zh-CN |
@@ -68,7 +68,7 @@
                                 │ child_process spawn, stdio
               ┌─────────────────┼─────────────────┐
               ▼                 ▼                 ▼
-     Cursor / Codex / CodeBuddy / DeepSeek
+     Cursor / Codex / CodeBuddy / dsh
 ```
 
 ### 2.2 部署形态

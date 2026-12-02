@@ -2,7 +2,7 @@
 
 BotMaestro 是开源的本机多智能体工作区。你像给同事派活一样，把任务交给已经在用的编码智能体——它自己接手、边做边流式汇报，做完交回来。执行全在你的电脑上，不绑定任何厂商。
 
-A local chat workspace for the coding CLIs you already run — Codex, Cursor, CodeBuddy, and DeepSeek. The agents stay on your machine. [English intro](docs/ANNOUNCE.md#english).
+A local chat workspace for the coding CLIs you already run — Codex, Cursor, CodeBuddy, and dsh. The agents stay on your machine. [English intro](docs/ANNOUNCE.md#english).
 
 ![工程助手在「工作」项目里回复第一句话](docs/screenshot.png)
 
@@ -26,13 +26,13 @@ git clone --depth 1 https://github.com/lwly/BotMaestro.git && cd BotMaestro && c
 
 BotMaestro 把这些智能体收进同一个聊天工作区。左侧是项目和会话，中间是对话；Bot 有独立人格与引擎，小队指定队长接单。人设、项目共享指令和队长分派说明会写进发给引擎的提示词。底层由本机 Harness 统一拉起 CLI、归一化流式事件。
 
-**默认数据留在本机。** 手机远程指挥时，云端只转发信封；对话正文在电脑和手机之间加密，中转看不到内容。CLI 始终在电脑端拉起。审批卡片只在驱动发出 `approval.required` 时出现（目前是 mock driver）。Codex、Cursor、CodeBuddy、DeepSeek 的真实 CLI 走各自的权限模式，BotMaestro 不会替它们拦截 Shell 或写文件。Cursor 非交互模式加了 `--trust`，否则工作区信任弹窗会直接失败。
+**默认数据留在本机。** 手机远程指挥时，云端只转发信封；对话正文在电脑和手机之间加密，中转看不到内容。CLI 始终在电脑端拉起。审批卡片只在驱动发出 `approval.required` 时出现（目前是 mock driver）。Codex、Cursor、CodeBuddy、dsh 的真实 CLI 走各自的权限模式，BotMaestro 不会替它们拦截 Shell 或写文件。Cursor 非交互模式加了 `--trust`，否则工作区信任弹窗会直接失败。
 
 ### 什么时候用 BotMaestro
 
 适合这些情况：
 
-- **同时用多种智能体 CLI**——Codex、Cursor Agent、CodeBuddy、DeepSeek——希望所有 Bot 在一个聊天界面里，而不是每家供应商各开一个终端。
+- **同时用多种智能体 CLI**——Codex、Cursor Agent、CodeBuddy、dsh——希望所有 Bot 在一个聊天界面里，而不是每家供应商各开一个终端。
 - **智能体要跑在你能掌控的机器上**，用的是你已经登录好的工具账号，代码和密钥不出门。
 - **需要一支专岗阵容**：工程助手改仓库、评审 Bot 只读分析、文档 Bot 写片段；或者编成小队，只对队长下需求。
 - **离开电脑也要指挥**：通勤路上用手机看会话、发消息、点审批，执行仍留在家里那台机器上。
@@ -47,9 +47,9 @@ BotMaestro 把这些智能体收进同一个聊天工作区。左侧是项目和
 
 ## 组一支队伍
 
-*Codex、Cursor、CodeBuddy、DeepSeek——不用挑一个，全都招进来。*
+*Codex、Cursor、CodeBuddy、dsh——不用挑一个，全都招进来。*
 
-- **[你已经在用的智能体 CLI](#支持的引擎) →** Codex、Cursor Agent、CodeBuddy；DeepSeek 可走 `dsh` CLI 或 API Key。
+- **[你已经在用的智能体 CLI](#支持的引擎) →** Codex、Cursor Agent、CodeBuddy、dsh。
 - **Bot 也是联系人 →** 起个名字、选个引擎、写好人设，它就出现在会话列表里。
 - **小队 →** 多 Bot 混编，指定队长；你只跟队长说话，由队长协调成员。
 - **你自己的机器 →** 它们的「工位」就是你的电脑。Harness 在本机拉起 CLI，代码不出门。
@@ -166,21 +166,21 @@ pnpm dev:mobile-uniapp   # 浏览器开 http://localhost:5174；真机用 HBuild
 
 ## 支持的引擎
 
-BotMaestro 不自带模型。它驱动的是你本来就装好、登录好的那些智能体 CLI（DeepSeek 也可走 API）。换引擎就是给 Bot 改一个下拉框。Harness 会探测本机已安装的引擎，同一个工作区里不同 Bot 可以用不同引擎。
+BotMaestro 不自带模型，也不对接大模型 API。它只拉起你已经装好的智能体 CLI。换引擎就是给 Bot 改一个下拉框。Harness 会探测本机已安装的引擎，同一个工作区里不同 Bot 可以用不同引擎。
 
 | 引擎 | 探测 / 接入 | Driver |
 | --- | --- | --- |
 | OpenAI Codex | `codex --version`、`codex doctor` | `@botmaestro/driver-codex` |
 | Cursor Agent | `agent --version`（兼容 `cursor agent`） | `@botmaestro/driver-cursor` |
 | CodeBuddy | `codebuddy -V` | `@botmaestro/driver-codebuddy` |
-| DeepSeek | 本机有 `dsh` 则走 CLI；否则 `DEEPSEEK_API_KEY` + HTTP API | `@botmaestro/driver-deepseek` |
+| dsh | `dsh -V` | `@botmaestro/driver-deepseek` |
 
 登录 / 鉴权：
 
 - **Codex**：`codex login`；`codex doctor` 报告 auth。
 - **Cursor**：`CURSOR_API_KEY` 或 `agent login`。
 - **CodeBuddy**：非交互用 `-p`；权限由 `--permission-mode` 控制（不默认 `-y`）。
-- **DeepSeek**：Key 经设置页 / 钥匙串 / 环境变量注入，不写入 `settings.json`。`BOTMAESTRO_DEEPSEEK_DRIVER=cli|api` 可强制模式。
+- **dsh**：登录和模型由 CLI 自己管。`BOTMAESTRO_DEEPSEEK_DSH_BIN` 可指定可执行文件。
 
 未安装或未登录时 UI 友好降级，不会把整个工作区打挂。各引擎探测命令与 fixture 见 [docs/engines/](docs/engines/README.md)。
 
@@ -227,7 +227,7 @@ BotMaestro 不自带模型。它驱动的是你本来就装好、登录好的那
 | 今天就让 Bot 回一句 | 上方[十分钟上手](#十分钟跑通第一句对话) · [部署文档](docs/DEPLOY.md) |
 | 搞清楚这套系统怎么运转 | [TECH.md](docs/TECH.md) · [SERVER.md](docs/SERVER.md) |
 | 项目、会话、小队怎么建模 | [PRD.md](docs/PRD.md) · [项目/会话增量](docs/reviews/PRD-v0.6-projects-sessions.md) |
-| 接上本机引擎 | [引擎探测](docs/engines/README.md) · Codex / Cursor / CodeBuddy / DeepSeek |
+| 接上本机引擎 | [引擎探测](docs/engines/README.md) · Codex / Cursor / CodeBuddy / dsh |
 | 用手机远程指挥 | [mobile-PRD.md](docs/mobile-PRD.md) · [mobile-TECH.md](docs/mobile-TECH.md) |
 | 部署在自己的机器上 | [DEPLOY.md](docs/DEPLOY.md)（四种形态 / 环境变量 / FAQ） |
 | 用脚本驱动它 | [@botmaestro/cli](packages/cli/README.md) · [OpenAPI](packages/protocol/openapi/openapi.json) |
@@ -253,7 +253,7 @@ BotMaestro 不自带模型。它驱动的是你本来就装好、登录好的那
   └─────────────────────────────┬──────────────────────────────
                                 │ child_process · stdio
               ┌─────────────────┴──────────────────┐
-              │  Codex · Cursor Agent · CodeBuddy · DeepSeek  │
+              │  Codex · Cursor Agent · CodeBuddy · dsh       │
               └────────────────────────────────────┘
 ```
 
@@ -265,7 +265,7 @@ BotMaestro 不自带模型。它驱动的是你本来就装好、登录好的那
 | Harness | Node ≥ 20、Hono、REST + SSE |
 | 中转 | `relay-server`（Node + `ws`，纯内存） |
 | 持久化 | JSON 元数据 + NDJSON transcript（`~/.botmaestro`） |
-| 智能体 | 本机 Driver 拉起 Codex / Cursor / CodeBuddy / DeepSeek |
+| 智能体 | 本机 Driver 拉起 Codex / Cursor / CodeBuddy / dsh |
 
 **依赖方向：** `protocol` ← `drivers/*` ← `harness` ← `cli` / `ui` / `desktop`。UI 只认统一事件，引擎差异止于 Driver。
 

@@ -41,7 +41,7 @@ relay-server（内存、配对、转发）
 电脑端 Harness + Relay Client
    │  spawn CLI
    ▼
-Codex / Cursor / CodeBuddy / DeepSeek
+Codex / Cursor / CodeBuddy / dsh
 ```
 
 1. Harness 是会话与审批的真相源。

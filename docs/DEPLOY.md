@@ -21,7 +21,7 @@ corepack enable && corepack prepare pnpm@9.15.0 --activate
 # 或：npm i -g pnpm@9
 ```
 
-引擎（按需）：Codex / Cursor Agent / CodeBuddy 本机 CLI 已登录即可被探测；DeepSeek 走 API Key（`DEEPSEEK_API_KEY`）或 `dsh` CLI（装有则优先 CLI 模式）。
+引擎（按需）：Codex / Cursor Agent / CodeBuddy / dsh 本机 CLI 已安装即可被探测。dsh 不使用 API Key。
 
 ## 安装与构建
 
@@ -123,9 +123,7 @@ node packages/cli/dist/cli.js serve
 | `BOTMAESTRO_SYNC_MODE` | `mock` | `remote` 走远程账号同步 |
 | `BOTMAESTRO_SYNC_MOCK_DIR` | — | mock 双设备模拟目录 |
 | `BOTMAESTRO_SYNC_BASE_URL` | — | remote 同步服务地址 |
-| `DEEPSEEK_API_KEY` | — | DeepSeek API 引擎密钥（会话注入，不落盘） |
-| `BOTMAESTRO_DEEPSEEK_BASE_URL` | 官方端点 | DeepSeek 端点覆盖 |
-| `BOTMAESTRO_DEEPSEEK_DRIVER` | 自动探测 | `cli` / `api` 强制指定 |
+| `BOTMAESTRO_DEEPSEEK_DSH_BIN` | `dsh` | dsh 可执行文件路径 |
 
 ### relay-server
 

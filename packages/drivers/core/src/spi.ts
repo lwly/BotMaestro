@@ -24,7 +24,7 @@ export interface TurnContext {
   imagePaths?: string[];
   /** 来自 NDJSON 的近期对话（不含当前 userMessage） */
   history?: Array<{ role: "user" | "assistant"; content: string }>;
-  /** 这个 Bot 勾选的 MCP。DeepSeek API 驱动不读它。 */
+  /** 这个 Bot 勾选的 MCP。dsh 驱动不读它。 */
   mcpServers?: McpServer[];
   /** Harness 数据目录下的覆盖层。CLI 把本次 MCP 写在这里，不改用户全局配置。 */
   mcpConfigDir?: string;

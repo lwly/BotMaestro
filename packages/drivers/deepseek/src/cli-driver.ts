@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
-import { accessSync, constants as fsConstants } from "node:fs";
 import { createInterface } from "node:readline";
 import { formatPromptWithHistory, runCapture } from "@botmaestro/driver-core";
 import type { EngineDriver, TurnContext, TurnHandle } from "@botmaestro/driver-core";
@@ -10,7 +9,6 @@ import type {
   ProbeResult,
   RuntimeEvent,
 } from "@botmaestro/protocol";
-import { DEEPSEEK_NO_KEY_ZH } from "./parse-sse.js";
 import {
   dshReasonFailure,
   dshReasonSucceeded,
@@ -24,61 +22,13 @@ export interface DeepSeekCliOptions {
   extraArgs?: string[];
 }
 
-/** dsh 可执行文件候选名：macOS/Linux 为 dsh，Windows 补后缀。 */
-const DSH_CANDIDATES =
-  process.platform === "win32" ? ["dsh.exe", "dsh.cmd", "dsh"] : ["dsh"];
+const DSH_MISSING_ZH =
+  "未找到 dsh 可执行文件，请安装 DeepSeek Harness（npm i -g @deepseek-ai/dsh）";
 
 /**
- * 同步探测 dsh 可执行文件（工厂模式选择用，避免 spawn 开销）。
- * 返回可执行文件完整路径；找不到返回 null。
- */
-export function resolveDshBin(env: NodeJS.ProcessEnv = process.env): string | null {
-  const override = env.BOTMAESTRO_DEEPSEEK_DSH_BIN?.trim();
-  if (override) {
-    try {
-      accessSync(override, fsConstants.X_OK);
-      return override;
-    } catch {
-      return null;
-    }
-  }
-  const separator = process.platform === "win32" ? ";" : ":";
-  const dirs = (env.PATH ?? "").split(separator).filter(Boolean);
-  for (const dir of dirs) {
-    for (const name of DSH_CANDIDATES) {
-      const candidate = `${dir}/${name}`;
-      try {
-        accessSync(candidate, fsConstants.X_OK);
-        return candidate;
-      } catch {
-        // 当前目录无此候选，继续找
-      }
-    }
-  }
-  return null;
-}
-
-export type DeepSeekDriverMode = "api" | "cli";
-
-/**
- * 解析 DeepSeek 驱动模式：
- * - BOTMAESTRO_DEEPSEEK_DRIVER=cli|api 显式指定优先；
- * - 未指定时自动探测：本机装有 dsh → cli（优先 CLI），否则回退 api。
- */
-export function resolveDeepSeekMode(
-  env: NodeJS.ProcessEnv = process.env,
-): DeepSeekDriverMode {
-  const raw = env.BOTMAESTRO_DEEPSEEK_DRIVER?.trim().toLowerCase();
-  if (raw === "cli") return "cli";
-  if (raw === "api") return "api";
-  return resolveDshBin(env) ? "cli" : "api";
-}
-
-/**
- * DeepSeek Harness CLI Driver（dsh，https://github.com/deepseek-ai/deepseek-harness）。
- * `dsh headless --json` 一次性任务模式：子进程 NDJSON 事件流 → RuntimeEvent。
- * 鉴权沿用 harness 注入的 DEEPSEEK_API_KEY（dsh 支持从启动环境读取）。
- * 用 BOTMAESTRO_DEEPSEEK_DRIVER=cli 启用（默认仍为 api 直连模式）。
+ * dsh CLI Driver（https://github.com/deepseek-ai/deepseek-harness）。
+ * `dsh headless --json`：子进程 NDJSON → RuntimeEvent。
+ * 登录和模型由 dsh 自己管，这里不接大模型 API，也不注入密钥。
  */
 export class DeepSeekCliDriver implements EngineDriver {
   readonly engine = "deepseek" as const;
@@ -87,36 +37,24 @@ export class DeepSeekCliDriver implements EngineDriver {
 
   async probe(): Promise<ProbeResult> {
     const bin = this.bin();
-    let version: string | null;
     try {
-      version = parseDshVersion(await runCapture(bin, ["-V"]));
+      const version = parseDshVersion(await runCapture(bin, ["-V"], { timeoutMs: 8_000 }));
+      return {
+        engine: "deepseek",
+        installed: Boolean(version),
+        version,
+        loggedIn: null,
+        detail: version ? "DeepSeekCliDriver" : DSH_MISSING_ZH,
+      };
     } catch {
       return {
         engine: "deepseek",
         installed: false,
         version: null,
         loggedIn: null,
-        detail: "未找到 dsh 可执行文件，请安装 DeepSeek Harness（npm i -g @deepseek-ai/dsh）",
+        detail: DSH_MISSING_ZH,
       };
     }
-    // CLI 模式没有 dsh 之外的登录态：可用性由 DEEPSEEK_API_KEY 决定
-    const hasKey = Boolean(process.env.DEEPSEEK_API_KEY?.trim());
-    if (!hasKey) {
-      return {
-        engine: "deepseek",
-        installed: false,
-        version,
-        loggedIn: null,
-        detail: DEEPSEEK_NO_KEY_ZH,
-      };
-    }
-    return {
-      engine: "deepseek",
-      installed: true,
-      version,
-      loggedIn: true,
-      detail: "DeepSeekCliDriver",
-    };
   }
 
   /** dsh 未提供模型列表子命令；默认模型由 dsh 配置（agent-default-model）决定。 */

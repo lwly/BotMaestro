@@ -23,17 +23,15 @@ export const UserSettingsSchema = z.object({
 });
 export type UserSettings = z.infer<typeof UserSettingsSchema>;
 
-/** 引擎 API Key：仅会话内 / 桌面钥匙串；禁止写入 settings.json。 */
+/** 引擎 API Key：仅会话内 / 桌面钥匙串；禁止写入 settings.json。dsh 不走这里。 */
 export const EngineApiKeysSchema = z.object({
   cursor: z.string().nullable().optional(),
-  deepseek: z.string().nullable().optional(),
 });
 export type EngineApiKeys = z.infer<typeof EngineApiKeysSchema>;
 
 /** GET /settings 仅返回是否已配置，永不回传明文。 */
 export const EngineSecretsStatusSchema = z.object({
   cursor: z.boolean().optional(),
-  deepseek: z.boolean().optional(),
 });
 export type EngineSecretsStatus = z.infer<typeof EngineSecretsStatusSchema>;
 
