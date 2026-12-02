@@ -21,6 +21,12 @@ export type UsageSnapshot = {
 
 export type UsageListener = (snapshot: UsageSnapshot) => void;
 
+/** 按账号探测目标（M2）：default 账号 accountId 缺省；env 为账号目录注入。 */
+export type AccountUsageTarget = { accountId?: string; env: Record<string, string> };
+export type AccountTargetsProvider = (
+  engine: EngineId,
+) => Promise<AccountUsageTarget[]>;
+
 export class DriverHost {
   private readonly drivers: Map<EngineId, EngineDriver>;
   /** 最近一次探测结果缓存：/health 立即返回，不被真实 CLI 探测（~10s）阻塞。 */
@@ -30,6 +36,8 @@ export class DriverHost {
   private usageCache: UsageSnapshot | null = null;
   private usageLoading: Promise<UsageSnapshot> | null = null;
   private readonly usageListeners = new Set<UsageListener>();
+  /** 账号探测目标提供方（M2，AppContext 注入）；未注入时只探测默认账号。 */
+  private accountTargetsProvider: AccountTargetsProvider | null = null;
 
   constructor(drivers?: Map<EngineId, EngineDriver>) {
     this.drivers = drivers ?? new Map<EngineId, EngineDriver>([
@@ -109,6 +117,11 @@ export class DriverHost {
     return () => this.usageListeners.delete(fn);
   }
 
+  /** 注入账号探测目标提供方（AppContext 创建 AgentAccountsService 后调用）。 */
+  setAccountTargets(provider: AccountTargetsProvider): void {
+    this.accountTargetsProvider = provider;
+  }
+
   /** 最近一次用量快照缓存；未刷新过为 null。 */
   get cachedUsage(): UsageSnapshot | null {
     return this.usageCache;
@@ -136,12 +149,31 @@ export class DriverHost {
             unsupported.push(engine);
             return;
           }
-          try {
-            const usage = await driver.usage();
-            if (usage) usages.push(usage);
-            else unsupported.push(engine);
-          } catch {
+          // M2：按账号探测——default 账号在前，其余账号经 env 注入分别请求（结果保持目标顺序）
+          const targets = this.accountTargetsProvider
+            ? await this.accountTargetsProvider(engine).catch(() => [{ env: {} } as AccountUsageTarget])
+            : [{ env: {} }];
+          const collected = (
+            await Promise.all(
+              targets.map(async (target): Promise<AgentUsage | null> => {
+                try {
+                  const usage = await driver.usage!(target.env);
+                  if (!usage) return null;
+                  return {
+                    ...usage,
+                    ...(target.accountId ? { account: target.accountId } : {}),
+                  };
+                } catch {
+                  // 单账号失败不影响其它账号（UI 对该账号显示「未知」）
+                  return null;
+                }
+              }),
+            )
+          ).filter((entry): entry is AgentUsage => entry !== null);
+          if (collected.length === 0) {
             unsupported.push(engine);
+          } else {
+            usages.push(...collected);
           }
         }),
       );

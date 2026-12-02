@@ -92,4 +92,46 @@ describe("DriverHost.usageAll", () => {
     await host.usageAll();
     expect(received).toHaveLength(1);
   });
+
+  it("按账号探测：每个账号各调一次 usage 并回填 account 字段（M2-4）", async () => {
+    const seenEnvs: Array<Record<string, string> | undefined> = [];
+    const host = hostWith([
+      stubDriver("codex", { usageProbe: true, accounts: true, steer: false, interruptSettle: false }, async (env) => {
+        seenEnvs.push(env);
+        return usageOf("codex", env?.CODEX_HOME ? 70 : 20);
+      }),
+    ]);
+    host.setAccountTargets(async (engine) => {
+      expect(engine).toBe("codex");
+      return [
+        { accountId: undefined, env: {} },
+        { accountId: "work", env: { CODEX_HOME: "/tmp/acct-work" } },
+      ];
+    });
+    const snapshot = await host.usageAll();
+    expect(seenEnvs).toEqual([{}, { CODEX_HOME: "/tmp/acct-work" }]);
+    expect(snapshot.usages).toHaveLength(2);
+    // 结果保持目标顺序：default 在前（usedPercent 在 windows[0] 内）
+    expect(snapshot.usages[0]).toMatchObject({ engine: "codex", windows: [{ usedPercent: 20 }] });
+    expect(snapshot.usages[0]?.account).toBeUndefined();
+    expect(snapshot.usages[1]).toMatchObject({ engine: "codex", account: "work", windows: [{ usedPercent: 70 }] });
+    expect(snapshot.unsupported.sort()).toEqual(["codebuddy", "cursor", "deepseek"]);
+  });
+
+  it("单账号探测失败不影响其它账号的结果", async () => {
+    const host = hostWith([
+      stubDriver("codex", { usageProbe: true, accounts: true, steer: false, interruptSettle: false }, async (env) => {
+        if (env?.CODEX_HOME) throw new Error("boom");
+        return usageOf("codex", 30);
+      }),
+    ]);
+    host.setAccountTargets(async () => [
+      { accountId: undefined, env: {} },
+      { accountId: "broken", env: { CODEX_HOME: "/tmp/broken" } },
+    ]);
+    const snapshot = await host.usageAll();
+    expect(snapshot.usages).toHaveLength(1);
+    expect(snapshot.usages[0]?.engine).toBe("codex");
+    expect(snapshot.unsupported.sort()).toEqual(["codebuddy", "cursor", "deepseek"]);
+  });
 });

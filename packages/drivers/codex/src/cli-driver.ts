@@ -66,8 +66,10 @@ export class CodexCliDriver implements EngineDriver {
   }
 
   /** 读官方用量（capabilities.usageProbe 为真才被调用）；失败返回 null 容错。 */
-  async usage() {
-    return readCodexUsage();
+  async usage(accountEnv?: Record<string, string>) {
+    // M2：按账号探测时注入 CODEX_HOME；缺省读本机默认账号（CODEX_HOME env 或 ~/.codex）
+    const home = accountEnv?.CODEX_HOME;
+    return readCodexUsage(home);
   }
 
   /** 在账号 env（CODEX_HOME 注入）下执行 codex login。 */

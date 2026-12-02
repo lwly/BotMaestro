@@ -81,8 +81,11 @@ export interface EngineDriver {
    * supported=false / models=null，UI 据此退回手动输入。
    */
   listModels?(): Promise<ModelCatalog>;
-  /** 读官方用量；capabilities.usageProbe 为真才被调用。解析失败返回 null（UI 显示「未知」而非报错）。 */
-  usage?(): Promise<AgentUsage | null>;
+  /**
+   * 读官方用量；capabilities.usageProbe 为真才被调用。解析失败返回 null（UI 显示「未知」而非报错）。
+   * accountEnv：M2 按账号探测时注入的配置目录 env（如 CODEX_HOME）；缺省读本机默认账号。
+   */
+  usage?(accountEnv?: Record<string, string>): Promise<AgentUsage | null>;
   /**
    * 在账号 env 下执行登录子命令（M2-A）；仅 capabilities.accounts 为真才实现。
    * driver 自行解析二进制与登录参数；env 由调用方给出账号目录注入。

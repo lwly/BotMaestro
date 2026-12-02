@@ -6,7 +6,7 @@ import { EventHub } from "./events/event-hub.js";
 import { ApprovalRulesStore } from "./persistence/approval-rules-store.js";
 import { CapabilityStore } from "./persistence/capability-store.js";
 import { TranscriptStore } from "./persistence/transcript-store.js";
-import { DriverHost } from "./runtime/driver-host.js";
+import { DriverHost, type AccountUsageTarget } from "./runtime/driver-host.js";
 import { PermissionBroker } from "./runtime/permission-broker.js";
 import { TeamOrchestrator } from "./runtime/team-orchestrator.js";
 import { TurnManager } from "./runtime/turn-manager.js";
@@ -147,6 +147,17 @@ export class AppContext {
     const agentAccounts = new AgentAccountsService(settings, (engine) =>
       driverHost.getDriver(engine),
     );
+    // 按账号用量探测（M2-4）：default 账号在前，其余账号经账号目录 env 注入
+    driverHost.setAccountTargets(async (engine) => {
+      const targets: AccountUsageTarget[] = [{ accountId: undefined, env: {} }];
+      for (const meta of (await agentAccounts.list(engine)).accounts) {
+        targets.push({
+          accountId: meta.id,
+          env: await agentAccounts.envFor(engine, meta.id),
+        });
+      }
+      return targets;
+    });
     const ctx = new AppContext(
       config,
       registry,
