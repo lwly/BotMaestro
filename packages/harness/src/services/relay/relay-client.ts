@@ -7,6 +7,7 @@ import {
   SeenIds,
   isSealedBox,
   makeRelayFrame,
+  mobileMethodAllowed,
   openJson,
   parseRelayFrame,
   rpcParamsAad,
@@ -32,6 +33,12 @@ import {
   saveRelayCredentials,
   type RelayCredentials,
 } from "../../persistence/relay-credentials.js";
+import {
+  loadMobileDevices,
+  mobilePermFor,
+  removeMobileDevice,
+  upsertMobileDevice,
+} from "../../persistence/mobile-devices.js";
 import { EventForwarder } from "./event-forwarder.js";
 import { isRelayUrlAllowed } from "./relay-url.js";
 import { RpcHandlers } from "./rpc-handlers.js";
@@ -324,7 +331,7 @@ export class RelayClient {
       return;
     }
     if (frame.kind === "pairing.claimed") {
-      void this.rememberPhone(frame.mobileId);
+      void this.rememberPhone(frame.mobileId, frame.deviceName);
       console.info(`手机「${frame.deviceName}」已完成配对绑定`);
       return;
     }
@@ -339,6 +346,14 @@ export class RelayClient {
     let resultFrame: RpcResultFrame;
     try {
       const opened = await this.openParams(frame);
+      // ── 手机访问控制统一校验点（TECH v0.7 §5，M2-B）────────────────
+      // sealed-box 打开后按密钥定位设备：per-phone 密钥查设备表（无记录默认 view，
+      // 新增端点默认不在白名单）；旧版共用密钥（无 mobileId）保持 v0.6 行为放行。
+      const mobileId = this.mobileIdForKey(opened.key);
+      const perm = mobileId ? mobilePermFor(await loadMobileDevices(), mobileId) : "operate";
+      if (!mobileMethodAllowed(frame.method, perm)) {
+        throw new AppError("MOBILE_DENIED", "当前设备权限档位不允许该操作", 403);
+      }
       if (!this.seenRpc.claim(frame.id)) {
         throw new AppError("UNAUTHORIZED", "拒绝重放的指令", 401);
       }
@@ -382,6 +397,7 @@ export class RelayClient {
         code === "VALIDATION" ||
         code === "NOT_FOUND" ||
         code === "UNAUTHORIZED" ||
+        code === "MOBILE_DENIED" ||
         code === "INTERNAL"
       ) {
         return { code, message: err.message };
@@ -466,7 +482,7 @@ export class RelayClient {
     throw new AppError("UNAUTHORIZED", "无法解密远程指令", 401);
   }
 
-  private async rememberPhone(mobileId: string): Promise<void> {
+  private async rememberPhone(mobileId: string, deviceName?: string): Promise<void> {
     const creds = this.credentials;
     const pending = creds?.pendingKey;
     if (!creds || !pending) return;
@@ -479,6 +495,23 @@ export class RelayClient {
       phoneKeys,
     };
     await saveRelayCredentials(this.credentials);
+    // 设备表落库：默认 view 档（TECH §5），升级 operate 由电脑端设备页确认
+    await upsertMobileDevice({
+      deviceId: mobileId,
+      label: deviceName?.trim() || "手机",
+      perm: "view",
+      pairedAt: new Date().toISOString(),
+    });
+  }
+
+  /** 按内容密钥反查 mobileId；旧版共用密钥返回 null。 */
+  private mobileIdForKey(key: string): string | null {
+    const creds = this.credentials;
+    if (!creds) return null;
+    for (const [id, value] of Object.entries(creds.phoneKeys ?? {})) {
+      if (value === key) return id;
+    }
+    return null;
   }
 
   private forgetKey(key: string): void {
@@ -493,9 +526,15 @@ export class RelayClient {
     void saveRelayCredentials(this.credentials);
   }
 
+  /** 电脑端主动解绑一部手机：删设备表记录与本地内容密钥（云端侧残余配对由手机下次使用失败自然失效）。 */
+  async unbindMobile(mobileId: string): Promise<void> {
+    this.forgetMobile(mobileId);
+  }
+
   private forgetMobile(mobileId: string): void {
     const creds = this.credentials;
     if (!creds) return;
+    void removeMobileDevice(mobileId);
     const phoneKeys = { ...(creds.phoneKeys ?? {}) };
     if (Object.prototype.hasOwnProperty.call(phoneKeys, mobileId)) {
       delete phoneKeys[mobileId];

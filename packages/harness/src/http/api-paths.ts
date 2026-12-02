@@ -11,6 +11,7 @@ export const API_PREFIXES = [
   "/approvals",
   "/turns",
   "/settings",
+  "/mobile",
   "/account",
   "/sync",
   "/health",

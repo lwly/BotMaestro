@@ -25,6 +25,7 @@ import {
 import { ApiErrorBodySchema, AppErrorCodeSchema } from "../src/errors.js";
 import {
   AgentUsageSchema,
+  MobileDeviceSchema,
   UsageSnapshotSchema,
   UsageUpdatedEventSchema,
 } from "../src/api.js";
@@ -74,6 +75,7 @@ const ZOD_TO_OPENAPI: Array<{ schema: ZodTypeAny; openApiName: string }> = [
   { schema: ProbeResultSchema, openApiName: "ProbeResult" },
   { schema: UsageSnapshotSchema, openApiName: "UsageSnapshot" },
   { schema: UsageUpdatedEventSchema, openApiName: "UsageUpdatedEvent" },
+  { schema: MobileDeviceSchema, openApiName: "MobileDevice" },
   { schema: HealthResponseSchema, openApiName: "HealthResponse" },
   { schema: MigrationSummarySchema, openApiName: "MigrationSummary" },
   { schema: SendMessageRequestSchema, openApiName: "SendMessageRequest" },

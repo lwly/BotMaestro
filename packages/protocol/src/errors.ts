@@ -11,6 +11,7 @@ export const AppErrorCodeSchema = z.enum([
   "TOO_MANY_TURNS",
   "UNAUTHORIZED",
   "CONFLICT",
+  "MOBILE_DENIED",
   "INTERNAL",
 ]);
 export type AppErrorCode = z.infer<typeof AppErrorCodeSchema>;

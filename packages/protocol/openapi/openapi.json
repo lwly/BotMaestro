@@ -1545,6 +1545,82 @@
           }
         }
       }
+    },
+    "/mobile/devices": {
+      "get": {
+        "tags": [
+          "Mobile"
+        ],
+        "operationId": "listMobileDevices",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MobileDeviceList"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/mobile/devices/{deviceId}": {
+      "patch": {
+        "tags": [
+          "Mobile"
+        ],
+        "operationId": "setMobileDevicePerm",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "perm"
+                ],
+                "properties": {
+                  "perm": {
+                    "type": "string",
+                    "enum": [
+                      "view",
+                      "operate"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MobileDevice"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Mobile"
+        ],
+        "operationId": "unbindMobileDevice",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2843,16 +2919,17 @@
       "AppErrorCode": {
         "type": "string",
         "enum": [
-          "NOT_FOUND",
-          "VALIDATION",
-          "THREAD_BUSY",
+          "CONFLICT",
           "ENGINE_UNAVAILABLE",
-          "REFERENCED",
+          "INTERNAL",
           "LAST_PROJECT",
+          "MOBILE_DENIED",
+          "NOT_FOUND",
+          "REFERENCED",
+          "THREAD_BUSY",
           "TOO_MANY_TURNS",
           "UNAUTHORIZED",
-          "CONFLICT",
-          "INTERNAL"
+          "VALIDATION"
         ]
       },
       "ApiError": {
@@ -3302,6 +3379,47 @@
           },
           "fetchedAt": {
             "type": "number"
+          }
+        }
+      },
+      "MobileDevice": {
+        "type": "object",
+        "required": [
+          "deviceId",
+          "label",
+          "perm",
+          "pairedAt"
+        ],
+        "properties": {
+          "deviceId": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "perm": {
+            "type": "string",
+            "enum": [
+              "view",
+              "operate"
+            ]
+          },
+          "pairedAt": {
+            "type": "string"
+          }
+        }
+      },
+      "MobileDeviceList": {
+        "type": "object",
+        "required": [
+          "devices"
+        ],
+        "properties": {
+          "devices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MobileDevice"
+            }
           }
         }
       }

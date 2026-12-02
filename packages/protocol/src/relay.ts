@@ -301,8 +301,9 @@ export const MOBILE_METHODS: ReadonlySet<RpcMethod> = new Set([
   ...MOBILE_OPERATE_METHODS,
 ]);
 
-/** 设备权限档位：配对默认 view，升级 operate 需电脑端确认（M2-2 落库）。 */
-export type MobilePerm = "view" | "operate";
+/** 设备权限档位：配对默认 view，升级 operate 需电脑端确认（M2-2 落库）。来源：api.js MobilePermSchema。 */
+import type { MobilePerm } from "./api.js";
+export type { MobilePerm };
 
 /** 该设备权限档能否调用此方法；方法不在白名单一律拒绝。 */
 export function mobileMethodAllowed(method: RpcMethod, perm: MobilePerm): boolean {

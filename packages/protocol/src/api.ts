@@ -226,3 +226,18 @@ export const UsageUpdatedEventSchema = z.object({
   fetchedAt: z.number(),
 });
 export type UsageUpdatedEventDto = z.infer<typeof UsageUpdatedEventSchema>;
+
+// ── M2-B 手机设备权限（TECH v0.7 §5）─────────────────────────────────
+
+export const MobilePermSchema = z.enum(["view", "operate"]);
+export type MobilePerm = z.infer<typeof MobilePermSchema>;
+
+/** ~/.botmaestro/mobile/devices.json 的一条设备记录（不含任何凭据）。 */
+export const MobileDeviceSchema = z.object({
+  deviceId: z.string().min(1),
+  label: z.string(),
+  perm: MobilePermSchema,
+  /** ISO 时间 */
+  pairedAt: z.string(),
+});
+export type MobileDevice = z.infer<typeof MobileDeviceSchema>;
