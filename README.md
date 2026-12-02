@@ -2,7 +2,21 @@
 
 BotMaestro 是开源的本机多智能体工作区。你像给同事派活一样，把任务交给已经在用的编码智能体——它自己接手、边做边流式汇报，做完交回来。执行全在你的电脑上，不绑定任何厂商。
 
+A local chat workspace for the coding CLIs you already run — Codex, Cursor, CodeBuddy, and DeepSeek. The agents stay on your machine. [English intro](docs/ANNOUNCE.md#english).
+
+![工程助手在「工作」项目里回复第一句话](docs/screenshot.png)
+
 [![CI](https://github.com/lwly/BotMaestro/actions/workflows/ci.yml/badge.svg)](https://github.com/lwly/BotMaestro/actions/workflows/ci.yml)
+
+## 马上跑起来
+
+需要 Node.js 20 或以上。一条命令，然后打开 http://127.0.0.1:8799 。默认走内置 mock，不用先登录任何 CLI。
+
+```bash
+git clone --depth 1 https://github.com/lwly/BotMaestro.git && cd BotMaestro && corepack enable && corepack prepare pnpm@9.15.0 --activate && pnpm install && pnpm serve:prod
+```
+
+左栏选「工作 → 工程助手」，发一句话。开发热更新、桌面端和手机远程见[开始使用](#开始使用)。
 
 ---
 
@@ -93,15 +107,13 @@ corepack enable && corepack prepare pnpm@9.15.0 --activate
 
 ### 安装
 
-```bash
-git clone https://github.com/lwly/BotMaestro.git
-cd BotMaestro
-pnpm install
-```
+上面的[一条命令](#马上跑起来)会克隆仓库、安装依赖并在 `:8799` 托管页面。只想热更新时，装好依赖后改用 `pnpm dev:web`。
 
 ### 十分钟跑通第一句对话
 
 默认写入种子数据：项目「工作 / 个人」、Bot「工程助手 / 代码评审」、小队「研发小队」。Codex 默认走 mock Driver，无需本机已登录 CLI 即可完成首轮对话。
+
+已经执行过上面的一条命令时，打开 **http://127.0.0.1:8799** 即可。开发热更新：
 
 ```bash
 # 可选：隔离开发数据（默认 ~/.botmaestro）
@@ -110,7 +122,7 @@ export BOTMAESTRO_DATA_DIR=/tmp/botmaestro-dev
 pnpm dev:web
 ```
 
-1. 浏览器打开 **http://127.0.0.1:5173**（Vite；API 代理到 Harness `:8799`）
+1. 浏览器打开 **http://127.0.0.1:5173**（Vite；API 代理到 Harness `:8799`）。单端口试用则是 **http://127.0.0.1:8799**
 2. 左侧选项目「工作」→ 会话「工程助手」
 3. 输入任意消息发送，等待流式回复
 

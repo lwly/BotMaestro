@@ -1,4 +1,4 @@
 {"type":"item.started","item_id":"mock-1"}
-{"type":"message.delta","delta":"（fixture）"}
-{"type":"message.delta","delta":"Codex mock 响应。"}
+{"type":"message.delta","delta":"在。我是工程助手，当前走内置 mock，没有调用本机 CLI。"}
+{"type":"message.delta","delta":"左边可以换代码评审，或只跟研发小队的队长说。"}
 {"type":"turn.completed"}
