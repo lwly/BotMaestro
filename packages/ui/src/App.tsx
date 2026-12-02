@@ -13,6 +13,7 @@ import {
 } from "./api.js";
 import { ApprovalCard } from "./components/ApprovalCard.js";
 import { BotModal } from "./components/BotModal.js";
+import { ComposerAttach } from "./components/ComposerAttach.js";
 import { ConfirmDialog } from "./components/ConfirmDialog.js";
 import { DetailPanel } from "./components/DetailPanel.js";
 import { Markdown } from "./components/Markdown.js";
@@ -963,6 +964,15 @@ export function App() {
               title="拖拽调整高度 · 双击恢复自动"
               onPointerDown={startComposerResize}
               onDoubleClick={() => setComposerHeight(null)}
+            />
+            <ComposerAttach
+              key={activeSession?.id ?? "none"}
+              disabled={!chat.connected || chat.busy || !activeSession}
+              allowMcp={titleBot?.engine !== "deepseek"}
+              skillIds={chat.skillIds}
+              mcpServerIds={chat.mcpServerIds}
+              onSkillIds={chat.setSkillIds}
+              onMcpServerIds={chat.setMcpServerIds}
             />
             {chat.pendingImages.length > 0 && (
               <div className="composer-chips">

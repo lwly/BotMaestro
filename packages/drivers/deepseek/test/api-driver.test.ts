@@ -1,7 +1,7 @@
 import { createServer, type Server } from "node:http";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { RuntimeEvent } from "@botmaestro/protocol";
-import { DeepSeekApiDriver } from "../src/api-driver.js";
+import { DeepSeekApiDriver, deepseekChatBody } from "../src/api-driver.js";
 
 /** 最小 SSE mock：按脚本逐条下发 chunk。 */
 function startMockServer(script: string[]): Promise<{ server: Server; port: number }> {
@@ -40,6 +40,30 @@ const baseCtx = {
   userMessage: "打个招呼",
   cwd: process.cwd(),
 };
+
+describe("DeepSeek chat body", () => {
+  it("keeps skill text and drops mcp servers", () => {
+    const body = deepseekChatBody(
+      {
+        ...baseCtx,
+        system: "技能：只读审查",
+        mcpServers: [
+          {
+            id: "docs",
+            name: "文档",
+            transport: "stdio",
+            command: "secret-mcp-bin",
+          },
+        ],
+      },
+      "deepseek-chat",
+    );
+    const encoded = JSON.stringify(body);
+    expect(encoded).toContain("只读审查");
+    expect(encoded).not.toContain("secret-mcp-bin");
+    expect(body).not.toHaveProperty("mcpServers");
+  });
+});
 
 describe("DeepSeekApiDriver.startTurn（mock SSE 服务）", () => {
   let server: Server;

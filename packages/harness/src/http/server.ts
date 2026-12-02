@@ -6,6 +6,7 @@ import { localGuard } from "./middleware/local-guard.js";
 import { mountStaticUi } from "./middleware/static-ui.js";
 import { createAccountRoutes } from "./routes/account.js";
 import { createBotRoutes } from "./routes/bots.js";
+import { createCapabilityRoutes } from "./routes/capabilities.js";
 import { createTeamRoutes } from "./routes/teams.js";
 import { createProjectRoutes } from "./routes/projects.js";
 import { createSessionRoutes } from "./routes/sessions.js";
@@ -45,6 +46,7 @@ export function createApp(ctx: AppContext): Hono {
   app.route("/", createProjectRoutes(ctx));
   app.route("/", createSessionRoutes(ctx));
   app.route("/", createBotRoutes(ctx));
+  app.route("/", createCapabilityRoutes(ctx));
   app.route("/", createTeamRoutes(ctx));
   app.route("/", createEngineRoutes(ctx));
   app.route("/", createEventRoutes(ctx));

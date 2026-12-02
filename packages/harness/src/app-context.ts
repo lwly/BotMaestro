@@ -4,6 +4,7 @@ import type { HarnessConfig } from "./config.js";
 import { Registry } from "./domain/registry.js";
 import { EventHub } from "./events/event-hub.js";
 import { ApprovalRulesStore } from "./persistence/approval-rules-store.js";
+import { CapabilityStore } from "./persistence/capability-store.js";
 import { TranscriptStore } from "./persistence/transcript-store.js";
 import { DriverHost } from "./runtime/driver-host.js";
 import { PermissionBroker } from "./runtime/permission-broker.js";
@@ -36,6 +37,7 @@ export class AppContext {
   readonly sessions: SessionService;
   readonly bots: BotService;
   readonly teams: TeamService;
+  readonly capabilities: CapabilityStore;
   /** 本次启动执行过的 v0.5→v0.6 迁移摘要；未迁移为 null（/health.lastMigration）。 */
   readonly lastMigration: MigrationSummary | null;
   /**
@@ -80,6 +82,7 @@ export class AppContext {
     this.sessions = sessions;
     this.bots = bots;
     this.teams = teams;
+    this.capabilities = new CapabilityStore(config.dataDir);
     this.lastMigration = lastMigration;
     this.relay = null;
   }

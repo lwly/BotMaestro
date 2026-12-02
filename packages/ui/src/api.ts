@@ -22,6 +22,8 @@ import type {
   SyncPolicy,
   SyncPolicyPatch,
   SyncStatus,
+  McpServer,
+  SkillRecord,
   TargetImpact,
   TargetType,
   TeamMeta,
@@ -208,7 +210,14 @@ export async function createBot(bot: BotMeta): Promise<BotMeta> {
 
 export async function updateBot(
   botId: string,
-  patch: { name?: string; engine?: string; model?: string | null; prompt?: string | null },
+  patch: {
+    name?: string;
+    engine?: string;
+    model?: string | null;
+    prompt?: string | null;
+    skillIds?: string[];
+    mcpServerIds?: string[];
+  },
 ): Promise<BotMeta> {
   const res = await apiFetch(
     `${API}/bots/${encodeURIComponent(botId)}`,
@@ -220,6 +229,56 @@ export async function updateBot(
   );
   if (!res.ok) throw new Error(await readError(res, "保存 Bot 失败"));
   return res.json() as Promise<BotMeta>;
+}
+
+export async function fetchSkills(): Promise<SkillRecord[]> {
+  const res = await apiFetch(`${API}/skills`);
+  if (!res.ok) throw new Error(await readError(res, "加载技能失败"));
+  const body = (await res.json()) as { skills: SkillRecord[] };
+  return body.skills;
+}
+
+export async function createSkill(path: string): Promise<SkillRecord> {
+  const res = await apiFetch(`${API}/skills`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ path }),
+  });
+  if (!res.ok) throw new Error(await readError(res, "添加技能失败"));
+  return res.json() as Promise<SkillRecord>;
+}
+
+export async function deleteSkill(id: string): Promise<void> {
+  const res = await apiFetch(`${API}/skills/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  });
+  if (!res.ok) throw new Error(await readError(res, "删除技能失败"));
+}
+
+export async function fetchMcpServers(): Promise<McpServer[]> {
+  const res = await apiFetch(`${API}/mcp-servers`);
+  if (!res.ok) throw new Error(await readError(res, "加载 MCP 失败"));
+  const body = (await res.json()) as { servers: McpServer[] };
+  return body.servers;
+}
+
+export async function createMcpServer(
+  server: McpServer,
+): Promise<McpServer> {
+  const res = await apiFetch(`${API}/mcp-servers`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(server),
+  });
+  if (!res.ok) throw new Error(await readError(res, "添加 MCP 失败"));
+  return res.json() as Promise<McpServer>;
+}
+
+export async function deleteMcpServer(id: string): Promise<void> {
+  const res = await apiFetch(`${API}/mcp-servers/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  });
+  if (!res.ok) throw new Error(await readError(res, "删除 MCP 失败"));
 }
 
 export async function deleteBot(botId: string): Promise<void> {
@@ -278,13 +337,21 @@ export async function sendMessage(
   sessionId: string,
   text: string,
   images?: ImageAttachment[],
+  attach?: { skillIds?: string[]; mcpServerIds?: string[] },
 ): Promise<SendMessageResponse> {
+  const skillIds = attach?.skillIds?.filter(Boolean);
+  const mcpServerIds = attach?.mcpServerIds?.filter(Boolean);
   const res = await apiFetch(
     `${API}/sessions/${encodeURIComponent(sessionId)}/messages`,
     {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ text, ...(images?.length ? { images } : {}) }),
+      body: JSON.stringify({
+        text,
+        ...(images?.length ? { images } : {}),
+        ...(skillIds?.length ? { skillIds } : {}),
+        ...(mcpServerIds?.length ? { mcpServerIds } : {}),
+      }),
     },
   );
   if (res.status === 409) {

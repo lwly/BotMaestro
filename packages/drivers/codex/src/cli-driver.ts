@@ -10,6 +10,7 @@ import type {
   RuntimeEvent,
 } from "@botmaestro/protocol";
 import { mapCodexRowToRuntime, type CodexJsonlRow } from "./parse-jsonl.js";
+import { codexMcpConfigArgs } from "./mcp-args.js";
 
 export interface CodexCliOptions {
   bin?: string;
@@ -76,6 +77,7 @@ export class CodexCliDriver implements EngineDriver {
         "exec",
         "--json",
         ...imageArgs,
+        ...codexMcpConfigArgs(ctx.mcpServers),
         ...(this.opts.extraArgs ?? []),
         formatPromptWithHistory(ctx),
       ],

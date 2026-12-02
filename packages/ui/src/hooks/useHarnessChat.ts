@@ -60,6 +60,8 @@ export function useHarnessChat(sessionId: string | null, isTeamSession: boolean)
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pendingImages, setPendingImages] = useState<ImageAttachment[]>([]);
+  const [skillIds, setSkillIds] = useState<string[]>([]);
+  const [mcpServerIds, setMcpServerIds] = useState<string[]>([]);
   const [pendingApproval, setPendingApproval] = useState<PendingApproval | null>(
     null,
   );
@@ -387,6 +389,8 @@ export function useHarnessChat(sessionId: string | null, isTeamSession: boolean)
     setActiveTurnId(null);
     setBusy(false);
     setPendingImages([]);
+    setSkillIds([]);
+    setMcpServerIds([]);
   }, [sessionId, threadId]);
 
   useEffect(() => {
@@ -435,7 +439,11 @@ export function useHarnessChat(sessionId: string | null, isTeamSession: boolean)
     setError(null);
     setDraft("");
     const images = pendingImages;
+    const skills = skillIds;
+    const mcps = mcpServerIds;
     setPendingImages([]);
+    setSkillIds([]);
+    setMcpServerIds([]);
     setItems((list) => [
       ...list,
       {
@@ -449,12 +457,15 @@ export function useHarnessChat(sessionId: string | null, isTeamSession: boolean)
     setBusy(true);
     try {
       // Bot 与小队统一入口：POST /sessions/:sessionId/messages
-      await sendMessage(sessionId, text, images);
+      await sendMessage(sessionId, text, images, {
+        skillIds: skills,
+        mcpServerIds: mcps,
+      });
     } catch (err) {
       setBusy(false);
       setError(err instanceof Error ? err.message : "发送失败");
     }
-  }, [draft, busy, sessionId, pendingImages]);
+  }, [draft, busy, sessionId, pendingImages, skillIds, mcpServerIds]);
 
   const decideApproval = useCallback(
     async (decision: "allow_once" | "allow_dir" | "deny") => {
@@ -515,5 +526,9 @@ export function useHarnessChat(sessionId: string | null, isTeamSession: boolean)
     pendingImages,
     addImages,
     removeImage,
+    skillIds,
+    setSkillIds,
+    mcpServerIds,
+    setMcpServerIds,
   };
 }

@@ -63,7 +63,9 @@
 ```
 Workspace（~/.botmaestro）
 ├── projects[]                 # 项目：name、sharedPrompt、cwd
-├── bots[]                     # 全局 Bot：人格、引擎、模型、prompt
+├── bots[]                     # 全局 Bot：人格、引擎、模型、prompt、skillIds、mcpServerIds
+├── skills.json                # 本机技能目录（不复制 SKILL.md）
+├── mcp-servers.json           # 本机 MCP；环境变量值不进 relay
 ├── teams[]                    # 全局小队：captainBotId、memberBotIds
 └── sessions[]                 # 会话：projectId、targetType、targetId、name
     └── transcript             # threads/<sessionId>.ndjson
@@ -73,14 +75,14 @@ Workspace（~/.botmaestro）
 |------|------|
 | **项目** | 工作空间。共享指令叫「项目指令」。至少保留 1 个，删最后一个返回 `LAST_PROJECT` |
 | **会话** | 在某个项目里和某一个 Bot 或某一支小队聊天。同一对象可开多个会话。承接未读、置顶、归档、审批态 |
-| **Bot** | 全局联系人。引擎四选一。删除时级联其会话，确认框写明影响会话数；仍被小队引用时先拦住 |
+| **Bot** | 全局联系人。引擎四选一，可勾选技能和 MCP。删除时级联其会话，确认框写明影响会话数；仍被小队引用时先拦住 |
 | **小队** | 全局编组。用户入口是队长。成员子 turn 写入同一会话 transcript，用 `memberBotId` 区分气泡 |
 
 有效上下文：
 
 ```text
 cwd    = session.cwd ?? project.cwd ?? bot.cwd
-system = bot.prompt + project.sharedPrompt + session.extraPrompt
+system = bot.prompt + project.sharedPrompt + session.extraPrompt + Bot 勾选的技能 + 本条消息引入的技能
 
 小队用户消息：botId = captain；system 前再加队长编排说明
 成员子 turn：与主会话共用 sessionId 作为 threadId
@@ -101,7 +103,7 @@ system = bot.prompt + project.sharedPrompt + session.extraPrompt
 │ 项目树     │ 顶栏：会话名 · 引擎 pill      │ 详情（默认收起）│
 │  └ 会话    │ 上下文条（默认收起）          │ 项目 / 会话 / 对象 │
 │            │ 消息流 + 审批卡片             │            │
-│ ⚙ 设置     │ 输入框（可拖高，可附图）      │            │
+│ ⚙ 设置     │ 输入框（可拖高，可附图，可引入技能和 MCP）│            │
 └────────────┴──────────────────────────────┴────────────┘
 ```
 
@@ -138,8 +140,10 @@ system = bot.prompt + project.sharedPrompt + session.extraPrompt
 | 账号 | 邮箱密码注册 / 登录 / 退出（本机 mock） |
 | 同步 | 状态、策略、立即同步、暂停、删除云端数据。默认同步元数据，transcript 默认关 |
 | 远程指挥 | 云端地址、连接状态、配对二维码、6 位码、加密密钥。默认开启，`BOTMAESTRO_RELAY_ENABLED=false` 关闭 |
-| Bot 管理 | 列表与新建 / 编辑 / 删除 |
+| Bot 管理 | 列表与新建 / 编辑 / 删除。编辑时可勾选技能和 MCP |
 | 小队管理 | 队长与成员 |
+| 技能 | 登记含 SKILL.md 的本机目录。Bot 勾选的，和输入框这一轮引入的，正文都写进提示词 |
+| MCP | 登记 stdio 或 http 服务器。Bot 勾选的和输入框这一轮引入的，只在 Cursor、Codex、CodeBuddy 这一轮调用里带上，不改它们的全局配置。DeepSeek 不调用 |
 | 引擎密钥 | Cursor、DeepSeek 的 Key。Web 只注入当前进程；桌面端进系统钥匙串。不写入 `settings.json` |
 
 新建会话弹窗：Bot / 小队两个 Tab、搜索、可选会话名。没有 Bot 或小队时，提示去设置里创建。

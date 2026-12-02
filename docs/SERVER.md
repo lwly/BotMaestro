@@ -280,6 +280,10 @@ sequenceDiagram
 | 流 | GET | `/sessions/:sessionId/events` | `event-hub` |
 | Bot | GET/POST | `/bots` | `routes/bots.ts` |
 | | GET/PATCH/DELETE | `/bots/:botId` | 删除校验小队引用；`GET .../impact` |
+| 技能 | GET/POST | `/skills` | `routes/capabilities.ts` |
+| | DELETE | `/skills/:skillId` | 只删登记，不删目录 |
+| MCP | GET/POST | `/mcp-servers` | 同上；环境变量值留在本机 |
+| | PATCH/DELETE | `/mcp-servers/:serverId` | |
 | 小队 | GET/POST | `/teams` | `routes/teams.ts` |
 | | GET/PATCH/DELETE | `/teams/:teamId` | `GET .../impact` |
 | Turn | POST | `/turns/:turnId/interrupt` | `turn-manager` |

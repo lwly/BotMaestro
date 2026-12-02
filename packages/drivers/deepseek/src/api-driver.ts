@@ -213,11 +213,9 @@ export class DeepSeekApiDriver implements EngineDriver {
           "Content-Type": "application/json",
           Authorization: `Bearer ${key}`,
         },
-        body: JSON.stringify({
-          model: ctx.model ?? this.opts.model ?? DEFAULT_MODEL,
-          stream: true,
-          messages: buildMessages(ctx),
-        }),
+        body: JSON.stringify(
+          deepseekChatBody(ctx, ctx.model ?? this.opts.model ?? DEFAULT_MODEL),
+        ),
         signal: controller.signal,
       });
     } catch (err) {
@@ -337,6 +335,19 @@ export class DeepSeekApiDriver implements EngineDriver {
 interface ChatMessage {
   role: "system" | "user" | "assistant";
   content: string;
+}
+
+/** 请求体只有模型对话。mcpServers 留在 TurnContext 上，不会发给 API。 */
+export function deepseekChatBody(ctx: TurnContext, model: string): {
+  model: string;
+  stream: true;
+  messages: ChatMessage[];
+} {
+  return {
+    model,
+    stream: true,
+    messages: buildMessages(ctx),
+  };
 }
 
 function buildMessages(ctx: TurnContext): ChatMessage[] {

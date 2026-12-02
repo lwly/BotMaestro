@@ -3,6 +3,8 @@ export const API_PREFIXES = [
   "/projects",
   "/sessions",
   "/bots",
+  "/skills",
+  "/mcp-servers",
   "/teams",
   "/engines",
   "/transcripts",

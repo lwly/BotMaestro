@@ -1,5 +1,6 @@
 import { SendMessageRequestSchema } from "@botmaestro/protocol";
-import { buildBotSessionTurnContext } from "../domain/turn-context.js";
+import { attachMcpConfigDir, buildBotSessionTurnContext } from "../domain/turn-context.js";
+import { CapabilityStore } from "../persistence/capability-store.js";
 import { withTranscriptHistory } from "../domain/transcript-history.js";
 import type { Registry } from "../domain/registry.js";
 import { saveUploads } from "../persistence/uploads.js";
@@ -27,12 +28,21 @@ export class ChatService {
     const payload = SendMessageRequestSchema.parse(body);
     const session = this.registry.requireSession(sessionId);
 
+    const extra = {
+      skillIds: payload.skillIds,
+      mcpServerIds: payload.mcpServerIds,
+    };
+
     if (session.targetType === "team") {
-      return this.orchestrator.runTeamTurn(session, payload.text, payload.images);
+      return this.orchestrator.runTeamTurn(session, payload.text, payload.images, extra);
     }
 
     const bot = this.registry.requireBot(session.targetId);
-    const ctx = buildBotSessionTurnContext(this.registry, session, payload.text);
+    const caps = await new CapabilityStore(this.dataDir).snapshot();
+    const ctx = attachMcpConfigDir(
+      buildBotSessionTurnContext(this.registry, session, payload.text, caps, extra),
+      this.dataDir,
+    );
     if (payload.images?.length) {
       ctx.images = payload.images;
       ctx.imagePaths = await saveUploads(this.dataDir, ctx.threadId, payload.images);

@@ -15,6 +15,7 @@ import type {
   RuntimeEvent,
 } from "@botmaestro/protocol";
 import { mapCursorRowToRuntime, type CursorJsonlRow } from "./parse-jsonl.js";
+import { prepareCursorMcpArgs } from "./mcp-args.js";
 
 export interface CursorCliOptions {
   bin?: string;
@@ -112,6 +113,7 @@ export class CursorCliDriver implements EngineDriver {
 
     let child;
     try {
+      const mcpArgs = await prepareCursorMcpArgs(ctx);
       child = spawn(
         bin,
         [
@@ -122,6 +124,7 @@ export class CursorCliDriver implements EngineDriver {
           "--output-format",
           "stream-json",
           "--stream-partial-output",
+          ...mcpArgs,
           ...(this.opts.extraArgs ?? []),
           withImageNote(ctx, formatPromptWithHistory(ctx)),
         ],

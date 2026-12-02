@@ -17,3 +17,12 @@
 - **DeepSeek**：无官方 agent CLI，直连 OpenAI 兼容 HTTP API；Key 经设置页/钥匙串/环境变量注入（同 Cursor 模式）。
 
 各引擎详见同目录 `codex.md`、`cursor.md`、`codebuddy.md`；fixture 见 `fixtures/`。
+
+Bot 勾选的技能，加上输入框这一轮引入的技能，对四个引擎都写进提示词。MCP 同样合并后只传给会自己调工具的 CLI，不改用户全局配置：
+
+| 引擎 | 本次 MCP |
+|------|----------|
+| Cursor | 写到数据目录 `runtime/mcp-overlay/.cursor/mcp.json`，参数 `--add-dir` + `--approve-mcps` |
+| Codex | `exec -c mcp_servers.<id>....`，不调用 `codex mcp add` |
+| CodeBuddy | `--mcp-config` 指向临时 JSON，不用 `--strict-mcp-config` |
+| DeepSeek | 不传 MCP |

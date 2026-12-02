@@ -43,6 +43,10 @@ export type HealthResponse = z.infer<typeof HealthResponseSchema>;
 export const SendMessageRequestSchema = z.object({
   text: z.string().min(1).max(1_048_576),
   images: z.array(ImageAttachmentSchema).max(6).optional(),
+  /** 这一轮额外引入的技能，与 Bot 上勾选的合并。 */
+  skillIds: z.array(z.string().min(1)).max(32).optional(),
+  /** 这一轮额外引入的 MCP。DeepSeek 在构造 turn 时丢掉。 */
+  mcpServerIds: z.array(z.string().min(1)).max(32).optional(),
 });
 export type SendMessageRequest = z.infer<typeof SendMessageRequestSchema>;
 
@@ -89,6 +93,49 @@ export const SessionMetaSchema = z.object({
 });
 export type SessionMeta = z.infer<typeof SessionMetaSchema>;
 
+/** 本机技能目录记录。path 是含 SKILL.md 的目录，不复制文件。 */
+export const SkillRecordSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  description: z.string(),
+  path: z.string().min(1),
+});
+export type SkillRecord = z.infer<typeof SkillRecordSchema>;
+
+export const SkillListSchema = z.object({
+  skills: z.array(SkillRecordSchema),
+});
+export type SkillList = z.infer<typeof SkillListSchema>;
+
+/** Codex `-c mcp_servers.<id>` 的裸键：字母或下划线开头，不含连字符。 */
+export const McpServerIdSchema = z
+  .string()
+  .regex(
+    /^[A-Za-z_][A-Za-z0-9_]*$/,
+    "MCP id 只能包含字母、数字和下划线，且以字母或下划线开头",
+  );
+
+export const McpTransportSchema = z.enum(["stdio", "http"]);
+export type McpTransport = z.infer<typeof McpTransportSchema>;
+
+export const McpServerSchema = z.object({
+  id: McpServerIdSchema,
+  name: z.string().min(1),
+  transport: McpTransportSchema,
+  command: z.string().optional(),
+  args: z.array(z.string()).optional(),
+  env: z.record(z.string()).optional(),
+  url: z.string().optional(),
+  /** 环境变量名，不存令牌本身。 */
+  bearerTokenEnv: z.string().optional(),
+});
+export type McpServer = z.infer<typeof McpServerSchema>;
+
+export const McpServerListSchema = z.object({
+  servers: z.array(McpServerSchema),
+});
+export type McpServerList = z.infer<typeof McpServerListSchema>;
+
 export const BotMetaSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
@@ -97,6 +144,10 @@ export const BotMetaSchema = z.object({
   prompt: z.string().optional(),
   cwd: z.string().optional(),
   avatar: z.string().optional(),
+  /** 本机技能库 id。缺省表示不附加。 */
+  skillIds: z.array(z.string().min(1)).optional(),
+  /** 本机 MCP 服务器 id。DeepSeek 不调用这些服务器。 */
+  mcpServerIds: z.array(z.string().min(1)).optional(),
 });
 export type BotMeta = z.infer<typeof BotMetaSchema>;
 

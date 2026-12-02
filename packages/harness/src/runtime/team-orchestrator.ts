@@ -2,11 +2,14 @@ import { parseAssignmentsFromCaptainText } from "@botmaestro/protocol";
 import type { SessionMeta, TeamMeta } from "@botmaestro/protocol";
 import type { TranscriptStore } from "../persistence/transcript-store.js";
 import {
+  attachMcpConfigDir,
   buildCaptainSummaryTurnContext,
   buildMemberTurnContext,
   buildTeamSessionTurnContext,
   type MemberTurnOutcome,
+  type MessageCapabilities,
 } from "../domain/turn-context.js";
+import { CapabilityStore } from "../persistence/capability-store.js";
 import type { Registry } from "../domain/registry.js";
 import type { EventHub } from "../events/event-hub.js";
 import type { TurnManager } from "./turn-manager.js";
@@ -50,10 +53,15 @@ export class TeamOrchestrator {
     session: SessionMeta,
     userText: string,
     images?: { mime: string; base64: string }[],
+    extra?: MessageCapabilities,
   ): Promise<{ turnId: string; threadId: string; status: "started" }> {
     const team = this.registry.requireTeam(session.targetId);
     const captain = this.registry.requireBot(team.captainBotId);
-    const ctx = buildTeamSessionTurnContext(this.registry, session, team, userText);
+    const caps = await new CapabilityStore(this.dataDir).snapshot();
+    const ctx = attachMcpConfigDir(
+      buildTeamSessionTurnContext(this.registry, session, team, userText, caps, extra),
+      this.dataDir,
+    );
     if (images?.length) {
       ctx.images = images;
       ctx.imagePaths = await saveUploads(this.dataDir, ctx.threadId, images);
@@ -116,12 +124,16 @@ export class TeamOrchestrator {
           brief: entry.brief,
         });
 
-        const mctx = buildMemberTurnContext(
-          this.registry,
-          session,
-          team,
-          entry.memberBotId,
-          entry.brief,
+        const mctx = attachMcpConfigDir(
+          buildMemberTurnContext(
+            this.registry,
+            session,
+            team,
+            entry.memberBotId,
+            entry.brief,
+            await new CapabilityStore(this.dataDir).snapshot(),
+          ),
+          this.dataDir,
         );
         const memberCtx = await withTranscriptHistory(this.transcripts, mctx);
         const { turnId: memberTurnId } = await this.startTurn(memberCtx, member);
@@ -173,11 +185,15 @@ export class TeamOrchestrator {
       }
 
       if (block.summarize && outcomes.length > 0 && !signal.aborted) {
-        const summaryCtx = buildCaptainSummaryTurnContext(
-          this.registry,
-          session,
-          team,
-          outcomes,
+        const summaryCtx = attachMcpConfigDir(
+          buildCaptainSummaryTurnContext(
+            this.registry,
+            session,
+            team,
+            outcomes,
+            await new CapabilityStore(this.dataDir).snapshot(),
+          ),
+          this.dataDir,
         );
         const summaryRich = await withTranscriptHistory(this.transcripts, summaryCtx);
         const { turnId: summaryTurnId } = await this.startTurn(summaryRich, captain);

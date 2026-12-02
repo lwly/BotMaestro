@@ -52,6 +52,8 @@ export type BotDraft = {
   engine: EngineId;
   model: string;
   prompt: string;
+  skillIds: string[];
+  mcpServerIds: string[];
 };
 
 export type TeamDraft = {
@@ -526,6 +528,8 @@ export function useWorkspace() {
         engine: draft.engine,
         model: draft.model.trim() || undefined,
         prompt: draft.prompt.trim() || undefined,
+        skillIds: draft.skillIds,
+        mcpServerIds: draft.engine === "deepseek" ? [] : draft.mcpServerIds,
       });
       await refreshLists();
       return bot;
@@ -545,6 +549,8 @@ export function useWorkspace() {
           engine: draft.engine,
           model: draft.model.trim() || null,
           prompt: draft.prompt.trim() || null,
+          skillIds: draft.skillIds,
+          mcpServerIds: draft.engine === "deepseek" ? [] : draft.mcpServerIds,
         });
         await refreshLists();
         return bot;

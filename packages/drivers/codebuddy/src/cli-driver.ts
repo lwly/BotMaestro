@@ -18,6 +18,7 @@ import type {
   RuntimeEvent,
 } from "@botmaestro/protocol";
 import { mapCodeBuddyRowToRuntime, type CodeBuddyJsonlRow } from "./parse-jsonl.js";
+import { prepareCodeBuddyMcpArgs } from "./mcp-args.js";
 
 export interface CodeBuddyCliOptions {
   bin?: string;
@@ -161,6 +162,7 @@ export class CodeBuddyCliDriver implements EngineDriver {
 
     let child;
     try {
+      const mcpArgs = await prepareCodeBuddyMcpArgs(ctx);
       child = spawn(
         bin,
         [
@@ -169,6 +171,7 @@ export class CodeBuddyCliDriver implements EngineDriver {
           "stream-json",
           "--permission-mode",
           "default",
+          ...mcpArgs,
           ...(this.opts.extraArgs ?? []),
           withImageNote(ctx, formatPromptWithHistory(ctx)),
         ],

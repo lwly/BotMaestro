@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   BotMetaSchema,
+  McpServerSchema,
   ProjectSchema,
   SessionMetaSchema,
   TargetTypeSchema,
@@ -75,6 +76,17 @@ export const TargetImpactSchema = z.object({
 export type TargetImpact = z.infer<typeof TargetImpactSchema>;
 
 // ── Bot / Team（全局资源，CRUD 不变） ─────────────────────────────────
+
+export const SkillCreateSchema = z.object({
+  path: z.string().min(1),
+});
+export type SkillCreate = z.infer<typeof SkillCreateSchema>;
+
+export const McpServerCreateSchema = McpServerSchema;
+export type McpServerCreate = z.infer<typeof McpServerCreateSchema>;
+
+export const McpServerPatchSchema = McpServerSchema.partial().omit({ id: true });
+export type McpServerPatch = z.infer<typeof McpServerPatchSchema>;
 
 export const BotCreateSchema = BotMetaSchema;
 export type BotCreate = z.infer<typeof BotCreateSchema>;

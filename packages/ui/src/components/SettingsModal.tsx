@@ -21,6 +21,7 @@ import {
   EngineStatusSection,
   TeamManageSection,
 } from "./ManagePanel.js";
+import { McpSettings, SkillSettings } from "./CapabilitySettings.js";
 import { useDialogEscape } from "../hooks/useDialogEscape.js";
 import { QrCode } from "./QrCode.js";
 import {
@@ -50,6 +51,8 @@ type SettingsTab =
   | "relay"
   | "bots"
   | "teams"
+  | "skills"
+  | "mcp"
   | "engines";
 
 const SETTINGS_TABS: Array<{ key: SettingsTab; label: string }> = [
@@ -58,6 +61,8 @@ const SETTINGS_TABS: Array<{ key: SettingsTab; label: string }> = [
   { key: "relay", label: "远程指挥" },
   { key: "bots", label: "Bot 管理" },
   { key: "teams", label: "小队管理" },
+  { key: "skills", label: "技能" },
+  { key: "mcp", label: "MCP" },
   { key: "engines", label: "引擎密钥" },
 ];
 
@@ -732,6 +737,9 @@ export function SettingsModal({
             onDeleteTeam={onDeleteTeam}
           />
         )}
+
+        {activeTab === "skills" && <SkillSettings />}
+        {activeTab === "mcp" && <McpSettings />}
 
         {activeTab === "engines" && (
         <section className="settings-section" aria-labelledby="settings-engines">

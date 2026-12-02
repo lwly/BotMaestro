@@ -1,6 +1,13 @@
-import type { BotMeta, EngineId, ModelCatalog, ProbeResult } from "@botmaestro/protocol";
+import type {
+  BotMeta,
+  EngineId,
+  McpServer,
+  ModelCatalog,
+  ProbeResult,
+  SkillRecord,
+} from "@botmaestro/protocol";
 import { useEffect, useRef, useState } from "react";
-import { engineLabel, fetchEngineModels } from "../api.js";
+import { engineLabel, fetchEngineModels, fetchMcpServers, fetchSkills } from "../api.js";
 import { useDialogEscape } from "../hooks/useDialogEscape.js";
 import type { BotDraft } from "../hooks/useWorkspace.js";
 import {
@@ -10,6 +17,10 @@ import {
 } from "../util/engines.js";
 
 const ENGINES: EngineId[] = ["cursor", "codex", "codebuddy", "deepseek"];
+
+function toggleId(ids: string[], id: string): string[] {
+  return ids.includes(id) ? ids.filter((item) => item !== id) : [...ids, id];
+}
 
 type Props = {
   open: boolean;
@@ -25,6 +36,10 @@ export function BotModal({ open, engines, bot, onClose, onSave }: Props) {
   const [engine, setEngine] = useState<EngineId>("codex");
   const [model, setModel] = useState("auto");
   const [prompt, setPrompt] = useState("");
+  const [skillIds, setSkillIds] = useState<string[]>([]);
+  const [mcpServerIds, setMcpServerIds] = useState<string[]>([]);
+  const [skills, setSkills] = useState<SkillRecord[]>([]);
+  const [mcpServers, setMcpServers] = useState<McpServer[]>([]);
   const [busy, setBusy] = useState(false);
   const [catalog, setCatalog] = useState<ModelCatalog | null>(null);
   const [modelsLoading, setModelsLoading] = useState(false);
@@ -38,12 +53,16 @@ export function BotModal({ open, engines, bot, onClose, onSave }: Props) {
       setEngine(bot.engine);
       setModel(bot.model ?? "auto");
       setPrompt(bot.prompt ?? "");
+      setSkillIds(bot.skillIds ?? []);
+      setMcpServerIds(bot.mcpServerIds ?? []);
       skipNextModelReset.current = true;
     } else {
       setName("新助手");
       setEngine("codex");
       setModel("auto");
       setPrompt("");
+      setSkillIds([]);
+      setMcpServerIds([]);
     }
     setBusy(false);
   }, [open, bot]);
@@ -73,6 +92,28 @@ export function BotModal({ open, engines, bot, onClose, onSave }: Props) {
     };
   }, [open, engine]);
 
+  useEffect(() => {
+    if (!open) return;
+    let alive = true;
+    fetchSkills()
+      .then((list) => {
+        if (alive) setSkills(list);
+      })
+      .catch(() => {
+        if (alive) setSkills([]);
+      });
+    fetchMcpServers()
+      .then((list) => {
+        if (alive) setMcpServers(list);
+      })
+      .catch(() => {
+        if (alive) setMcpServers([]);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [open]);
+
   useDialogEscape(open, onClose);
 
   if (!open) return null;
@@ -98,7 +139,14 @@ export function BotModal({ open, engines, bot, onClose, onSave }: Props) {
             e.preventDefault();
             if (!name.trim() || busy) return;
             setBusy(true);
-            void onSave({ name, engine, model, prompt })
+            void onSave({
+              name,
+              engine,
+              model,
+              prompt,
+              skillIds,
+              mcpServerIds: engine === "deepseek" ? [] : mcpServerIds,
+            })
               .then(onClose)
               .catch(() => setBusy(false));
           }}
@@ -167,6 +215,55 @@ export function BotModal({ open, engines, bot, onClose, onSave }: Props) {
               onChange={(e) => setPrompt(e.target.value)}
             />
           </label>
+          <div className="field">
+            <span className="field-label">技能</span>
+            {skills.length === 0 ? (
+              <p className="form-hint">还没有技能。到设置 → 技能里添加目录。</p>
+            ) : (
+              <div className="check-list">
+                {skills.map((skill) => (
+                  <label key={skill.id} className="check-row">
+                    <input
+                      type="checkbox"
+                      checked={skillIds.includes(skill.id)}
+                      onChange={() => setSkillIds((ids) => toggleId(ids, skill.id))}
+                    />
+                    <span>
+                      {skill.name}
+                      {skill.description ? ` · ${skill.description}` : ""}
+                    </span>
+                  </label>
+                ))}
+              </div>
+            )}
+          </div>
+          {engine === "deepseek" ? (
+            <p className="form-hint">DeepSeek 不会调用 MCP，只使用上面勾选的技能正文。</p>
+          ) : (
+            <div className="field">
+              <span className="field-label">MCP</span>
+              {mcpServers.length === 0 ? (
+                <p className="form-hint">还没有 MCP。到设置 → MCP 里添加服务器。</p>
+              ) : (
+                <div className="check-list">
+                  {mcpServers.map((server) => (
+                    <label key={server.id} className="check-row">
+                      <input
+                        type="checkbox"
+                        checked={mcpServerIds.includes(server.id)}
+                        onChange={() =>
+                          setMcpServerIds((ids) => toggleId(ids, server.id))
+                        }
+                      />
+                      <span>
+                        {server.name} · {server.transport}
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
           <div className="modal-actions">
             <button type="submit" disabled={busy || !name.trim()}>
               {busy
