@@ -89,11 +89,28 @@ function readCodeBuddyAccessToken(): string | null {
 export class CodeBuddyCliDriver implements EngineDriver {
   readonly engine = "codebuddy" as const;
   readonly capabilities = { usageProbe: false, accounts: true, steer: false, interruptSettle: false } as const;
+  readonly accountDescriptor = {
+    envVar: "CODEBUDDY_CONFIG_DIR",
+    defaultDir: "~/.codebuddy",
+    sharedLinks: [],
+    loginCommand: ["login"],
+  } as const;
 
   constructor(
     private readonly opts: CodeBuddyCliOptions = {},
     private readonly host: ProcessHost = defaultProcessHost,
   ) {}
+
+  /** 在账号 env（CODEBUDDY_CONFIG_DIR 注入）下执行登录。 */
+  async loginWith(accountEnv: Record<string, string>, host: ProcessHost) {
+    return host.spawn({
+      id: `codebuddy:login:${Date.now()}`,
+      argv: [this.bin(), "login"],
+      cwd: process.cwd(),
+      env: { ...process.env, ...accountEnv } as Record<string, string>,
+      purpose: "login",
+    });
+  }
 
   async probe(): Promise<ProbeResult> {
     const bin = this.bin();

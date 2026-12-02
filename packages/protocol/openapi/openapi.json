@@ -1621,6 +1621,115 @@
           }
         }
       }
+    },
+    "/engines/{engineId}/accounts": {
+      "get": {
+        "tags": [
+          "Engines"
+        ],
+        "operationId": "listEngineAccounts",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "accounts"
+                  ],
+                  "properties": {
+                    "defaultDir": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "accounts": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/EngineAccountMeta"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Engines"
+        ],
+        "operationId": "createEngineAccount",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "label"
+                ],
+                "properties": {
+                  "label": {
+                    "type": "string"
+                  },
+                  "id": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EngineAccountMeta"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/engines/{engineId}/accounts/{accountId}": {
+      "delete": {
+        "tags": [
+          "Engines"
+        ],
+        "operationId": "removeEngineAccount",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/engines/{engineId}/accounts/{accountId}/login": {
+      "post": {
+        "tags": [
+          "Engines"
+        ],
+        "operationId": "loginEngineAccount",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2758,6 +2867,12 @@
           },
           "relayUrl": {
             "type": "string"
+          },
+          "accounts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EngineAccountMeta"
+            }
           }
         }
       },
@@ -2875,6 +2990,12 @@
           },
           "engineApiKeys": {
             "$ref": "#/components/schemas/EngineApiKeys"
+          },
+          "accounts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EngineAccountMeta"
+            }
           }
         }
       },
@@ -3420,6 +3541,36 @@
             "items": {
               "$ref": "#/components/schemas/MobileDevice"
             }
+          }
+        }
+      },
+      "EngineAccountMeta": {
+        "type": "object",
+        "required": [
+          "id",
+          "engine",
+          "label",
+          "isDefault"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$"
+          },
+          "engine": {
+            "type": "string",
+            "enum": [
+              "cursor",
+              "codex",
+              "codebuddy",
+              "deepseek"
+            ]
+          },
+          "label": {
+            "type": "string"
+          },
+          "isDefault": {
+            "type": "boolean"
           }
         }
       }

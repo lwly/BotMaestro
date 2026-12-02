@@ -11,6 +11,7 @@ import { PermissionBroker } from "./runtime/permission-broker.js";
 import { TeamOrchestrator } from "./runtime/team-orchestrator.js";
 import { TurnManager } from "./runtime/turn-manager.js";
 import { AccountService } from "./services/account-service.js";
+import { AgentAccountsService } from "./services/agent-accounts-service.js";
 import { BotService } from "./services/bot-service.js";
 import { ProjectService } from "./services/project-service.js";
 import { SessionService } from "./services/session-service.js";
@@ -37,6 +38,8 @@ export class AppContext {
   readonly sessions: SessionService;
   readonly bots: BotService;
   readonly teams: TeamService;
+  /** 引擎多账号目录管理（M2-A）。 */
+  readonly agentAccounts: AgentAccountsService;
   readonly capabilities: CapabilityStore;
   /** 本次启动执行过的 v0.5→v0.6 迁移摘要；未迁移为 null（/health.lastMigration）。 */
   readonly lastMigration: MigrationSummary | null;
@@ -65,8 +68,8 @@ export class AppContext {
     bots: BotService,
     teams: TeamService,
     lastMigration: MigrationSummary | null,
-  ) {
-    this.registry = registry;
+    agentAccounts: AgentAccountsService,
+  ) {    this.registry = registry;
     this.transcripts = transcripts;
     this.hub = hub;
     this.driverHost = driverHost;
@@ -82,6 +85,7 @@ export class AppContext {
     this.sessions = sessions;
     this.bots = bots;
     this.teams = teams;
+    this.agentAccounts = agentAccounts;
     this.capabilities = new CapabilityStore(config.dataDir);
     this.lastMigration = lastMigration;
     this.relay = null;
@@ -140,6 +144,9 @@ export class AppContext {
     const sessions = new SessionService(registry, config.dataDir, transcripts);
     const bots = new BotService(registry, config.dataDir, transcripts);
     const teams = new TeamService(registry, config.dataDir, transcripts);
+    const agentAccounts = new AgentAccountsService(settings, (engine) =>
+      driverHost.getDriver(engine),
+    );
     const ctx = new AppContext(
       config,
       registry,
@@ -159,6 +166,7 @@ export class AppContext {
       bots,
       teams,
       lastMigration,
+      agentAccounts,
     );
     // 远程指挥：默认开启（BOTMAESTRO_RELAY_ENABLED=false 显式关闭），
     // 连接启动由 main.ts 负责

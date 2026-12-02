@@ -1,6 +1,16 @@
 import { z } from "zod";
+import { EngineIdSchema } from "./common.js";
 
 /** 持久化于 `~/.botmaestro/settings.json`（用户可编辑项；不含明文密钥）。 */
+export const EngineAccountMetaSchema = z.object({
+  /** 账号目录名；本机默认账号不落盘（隐含 id="default"，不注入任何变量、不可删）。 */
+  id: z.string().min(1).regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/),
+  engine: EngineIdSchema,
+  label: z.string().min(1),
+  isDefault: z.boolean().default(false),
+});
+export type EngineAccountMeta = z.infer<typeof EngineAccountMetaSchema>;
+
 export const UserSettingsSchema = z.object({
   globalCwd: z.string().optional(),
   theme: z.enum(["dark", "light", "system"]).default("dark"),
@@ -20,6 +30,8 @@ export const UserSettingsSchema = z.object({
     .string()
     .regex(/^wss?:\/\/.+/)
     .optional(),
+  /** 引擎多账号元数据（M2-A）；只记 id/engine/label/isDefault，不存任何凭据。 */
+  accounts: z.array(EngineAccountMetaSchema).optional(),
 });
 export type UserSettings = z.infer<typeof UserSettingsSchema>;
 

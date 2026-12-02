@@ -1,6 +1,7 @@
 import {
   UserSettingsPatchSchema,
   UserSettingsSchema,
+  type EngineAccountMeta,
   type EngineApiKeys,
   type EngineSecretsStatus,
   type UserSettings,
@@ -110,6 +111,22 @@ export class SettingsService {
     }
     await writeJsonAtomic(dataPath(this.config.dataDir, "settings.json"), next);
     return next.relayUrl ?? this.config.relayUrl;
+  }
+
+  /** 引擎多账号元数据（M2-A）：settings.json 只记 id/engine/label/isDefault，不存凭据。 */
+  async getAccounts(): Promise<EngineAccountMeta[]> {
+    const stored = UserSettingsSchema.parse(
+      await readJsonFile(dataPath(this.config.dataDir, "settings.json"), {}),
+    );
+    return stored.accounts ?? [];
+  }
+
+  async saveAccounts(accounts: EngineAccountMeta[]): Promise<void> {
+    const current = UserSettingsSchema.parse(
+      await readJsonFile(dataPath(this.config.dataDir, "settings.json"), {}),
+    );
+    const next = UserSettingsSchema.parse({ ...current, accounts });
+    await writeJsonAtomic(dataPath(this.config.dataDir, "settings.json"), next);
   }
 
   secretsStatus(): EngineSecretsStatus {

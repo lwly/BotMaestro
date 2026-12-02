@@ -20,6 +20,13 @@ export interface CodexCliOptions {
 export class CodexCliDriver implements EngineDriver {
   readonly engine = "codex" as const;
   readonly capabilities = { usageProbe: true, accounts: true, steer: false, interruptSettle: false } as const;
+  // 共享清单按 antumi 实测坑位声明：sqlite -wal/-shm 不软链（自有文件 auth.json/config.toml 不在清单内）
+  readonly accountDescriptor = {
+    envVar: "CODEX_HOME",
+    defaultDir: "~/.codex",
+    sharedLinks: ["sessions", "history"],
+    loginCommand: ["login"],
+  } as const;
 
   constructor(
     private readonly opts: CodexCliOptions = {},
@@ -61,6 +68,17 @@ export class CodexCliDriver implements EngineDriver {
   /** 读官方用量（capabilities.usageProbe 为真才被调用）；失败返回 null 容错。 */
   async usage() {
     return readCodexUsage();
+  }
+
+  /** 在账号 env（CODEX_HOME 注入）下执行 codex login。 */
+  async loginWith(accountEnv: Record<string, string>, host: ProcessHost) {
+    return host.spawn({
+      id: `codex:login:${Date.now()}`,
+      argv: [this.bin(), "login"],
+      cwd: process.cwd(),
+      env: { ...process.env, ...accountEnv } as Record<string, string>,
+      purpose: "login",
+    });
   }
 
   /** Codex CLI 暂无模型列表子命令（`codex models` 会启动 TUI）。 */

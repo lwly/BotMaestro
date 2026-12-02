@@ -7,6 +7,7 @@ import type {
   ProbeResult,
   RuntimeEvent,
 } from "@botmaestro/protocol";
+import type { ProcHandle, ProcessHost } from "./process-host.js";
 
 /**
  * 引擎能力声明（TECH v0.7 §0/§1.3）：凡是「这个引擎行不行」一律进声明，
@@ -21,6 +22,20 @@ export interface EngineCapabilities {
   steer: boolean;
   /** 打断后能否确认进程退出（S1） */
   interruptSettle: boolean;
+}
+
+/** 多账号目录描述（TECH v0.7 §4.1）。 */
+export interface EngineAccountDescriptor {
+  /** 启动非默认账号时注入的配置目录环境变量（如 CODEX_HOME） */
+  envVar: string;
+  /** 账号目录里软链到本机默认账号对应路径的相对路径清单（共享 sessions/history，
+   * 跨账号可续接同一 session）。已知坑（antumi 实测）：Codex 的 sqlite -wal/-shm
+   * 不参与软链；Claude 钥匙串按 CLAUDE_CONFIG_DIR 原文哈希命名，路径写法须逐字节一致。 */
+  readonly sharedLinks: readonly string[];
+  /** 本机默认账号配置目录（支持 ~ 前缀）；缺省按引擎约定。 */
+  defaultDir: string;
+  /** 账号 env 下执行的登录子命令（如 codex login 的 ["login"]）。 */
+  readonly loginCommand?: readonly string[];
 }
 
 export interface TurnContext {
@@ -55,6 +70,11 @@ export interface EngineDriver {
   readonly engine: EngineId;
   /** 四引擎 v0.7 全部显式声明，缺省视为全 false。 */
   readonly capabilities: EngineCapabilities;
+  /**
+   * 多账号支持描述（M2-A；capabilities.accounts 为真才有意义）：
+   * harness 通用执行软链与环境变量注入，不为引擎写 if-else。
+   */
+  readonly accountDescriptor?: EngineAccountDescriptor;
   probe(): Promise<ProbeResult>;
   /**
    * 返回该引擎可用的模型列表；未实现或引擎不支持时返回
@@ -63,6 +83,11 @@ export interface EngineDriver {
   listModels?(): Promise<ModelCatalog>;
   /** 读官方用量；capabilities.usageProbe 为真才被调用。解析失败返回 null（UI 显示「未知」而非报错）。 */
   usage?(): Promise<AgentUsage | null>;
+  /**
+   * 在账号 env 下执行登录子命令（M2-A）；仅 capabilities.accounts 为真才实现。
+   * driver 自行解析二进制与登录参数；env 由调用方给出账号目录注入。
+   */
+  loginWith?(accountEnv: Record<string, string>, host: ProcessHost): Promise<ProcHandle>;
   startTurn(
     ctx: TurnContext,
     sink: (ev: RuntimeEvent) => void,

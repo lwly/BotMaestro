@@ -53,6 +53,7 @@ import {
   SyncRunResponseSchema,
   SyncStatusSchema,
 } from "../src/account-sync.js";
+import { EngineAccountMetaSchema } from "../src/settings-store.js";
 import {
   ApprovalRulesSchema,
   UserSettingsPatchSchema,
@@ -100,6 +101,7 @@ const ZOD_TO_OPENAPI: Array<{ schema: ZodTypeAny; openApiName: string }> = [
   { schema: TranscriptRuntimeLineSchema, openApiName: "TranscriptRuntimeLine" },
   { schema: TranscriptMessageLineSchema, openApiName: "TranscriptMessageLine" },
   { schema: UserSettingsSchema, openApiName: "UserSettings" },
+  { schema: EngineAccountMetaSchema, openApiName: "EngineAccountMeta" },
   { schema: UserSettingsPatchSchema, openApiName: "UserSettingsPatch" },
   { schema: ApprovalRulesSchema, openApiName: "ApprovalRules" },
   { schema: ApiErrorBodySchema, openApiName: "ApiError" },
