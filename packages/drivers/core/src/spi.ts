@@ -8,21 +8,14 @@ import type {
   RuntimeEvent,
 } from "@botmaestro/protocol";
 import type { ProcHandle, ProcessHost } from "./process-host.js";
+import type { EngineCapabilities as ProtocolEngineCapabilities } from "@botmaestro/protocol";
 
 /**
  * 引擎能力声明（TECH v0.7 §0/§1.3）：凡是「这个引擎行不行」一律进声明，
  * UI 与编排层禁止出现 engine === 'xxx' 分支（drivers 内部除外）。
+ * 类型唯一来源是 protocol 的 EngineCapabilitiesSchema（经 ProbeResult 透出给 UI）。
  */
-export interface EngineCapabilities {
-  /** 能否读官方用量接口（usage() 才会被调用） */
-  usageProbe: boolean;
-  /** 能否多配置目录账号（M2） */
-  accounts: boolean;
-  /** 生成中真插话（S2）；不声明则走 L2 打断并发送 */
-  steer: boolean;
-  /** 打断后能否确认进程退出（S1） */
-  interruptSettle: boolean;
-}
+export type EngineCapabilities = ProtocolEngineCapabilities;
 
 /** 多账号目录描述（TECH v0.7 §4.1）。 */
 export interface EngineAccountDescriptor {

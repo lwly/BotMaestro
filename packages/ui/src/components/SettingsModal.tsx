@@ -22,6 +22,9 @@ import {
   TeamManageSection,
 } from "./ManagePanel.js";
 import { McpSettings, SkillSettings } from "./CapabilitySettings.js";
+import { AgentAccountsSection } from "./AgentAccountsSection.js";
+import { MobileDevicesSection } from "./MobileDevicesSection.js";
+import { UsageSection } from "./UsageSection.js";
 import { useDialogEscape } from "../hooks/useDialogEscape.js";
 import { QrCode } from "./QrCode.js";
 import {
@@ -49,6 +52,8 @@ type SettingsTab =
   | "account"
   | "sync"
   | "relay"
+  | "usage"
+  | "devices"
   | "bots"
   | "teams"
   | "skills"
@@ -59,11 +64,13 @@ const SETTINGS_TABS: Array<{ key: SettingsTab; label: string }> = [
   { key: "account", label: "账号" },
   { key: "sync", label: "同步" },
   { key: "relay", label: "远程指挥" },
+  { key: "usage", label: "用量" },
+  { key: "devices", label: "设备" },
   { key: "bots", label: "Bot 管理" },
   { key: "teams", label: "小队管理" },
   { key: "skills", label: "技能" },
   { key: "mcp", label: "MCP" },
-  { key: "engines", label: "引擎密钥" },
+  { key: "engines", label: "引擎" },
 ];
 
 const SYNC_PHASE_LABEL: Record<string, string> = {
@@ -712,6 +719,10 @@ export function SettingsModal({
         </section>
         )}
 
+        {activeTab === "usage" && <UsageSection engines={engines} />}
+
+        {activeTab === "devices" && <MobileDevicesSection />}
+
         {activeTab === "bots" && (
           <BotManageSection
             bots={bots}
@@ -812,6 +823,7 @@ export function SettingsModal({
             onRefreshEngines={onRefreshEngines}
           />
         )}
+        {activeTab === "engines" && <AgentAccountsSection engines={engines} />}
           </div>
         </div>
       </div>

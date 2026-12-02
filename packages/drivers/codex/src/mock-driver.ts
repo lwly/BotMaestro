@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { EngineDriver, TurnContext, TurnHandle } from "@botmaestro/driver-core";
 import type {
+  AgentUsage,
   ApprovalDecision,
   ModelCatalog,
   ProbeResult,
@@ -15,7 +16,14 @@ const __dir = dirname(fileURLToPath(import.meta.url));
 /** M0/M1：不 spawn CLI，按 fixture 回放 JSONL 并映射为 RuntimeEvent。 */
 export class CodexMockDriver implements EngineDriver {
   readonly engine = "codex" as const;
-  readonly capabilities = { usageProbe: false, accounts: false, steer: false, interruptSettle: false } as const;
+  /** 模拟真实 codex：能力声明与 CodexCliDriver 保持一致，方便 UI 在 mock 模式下联调。 */
+  readonly capabilities = { usageProbe: true, accounts: true, steer: false, interruptSettle: false } as const;
+  readonly accountDescriptor = {
+    envVar: "CODEX_HOME",
+    defaultDir: "~/.codex",
+    sharedLinks: ["sessions", "history"],
+    loginCommand: ["login"],
+  } as const;
   private readonly approvalGates = new Map<
     string,
     { resolve: (d: ApprovalDecision) => void }
@@ -37,6 +45,29 @@ export class CodexMockDriver implements EngineDriver {
       supported: true,
       models: ["gpt-5-codex", "gpt-5.1-codex", "gpt-5.1-codex-mini", "o4-mini"],
       detail: "CodexMockDriver 演示列表",
+    };
+  }
+
+  /** 演示用量：固定 42% / 12% 双窗口（UI 联调用）。 */
+  async usage(): Promise<AgentUsage> {
+    const now = Date.now();
+    return {
+      engine: "codex",
+      windows: [
+        {
+          kind: "five-hour",
+          usedPercent: 42,
+          windowStartsAt: now - 2 * 3600_000,
+          resetsAt: now + 3 * 3600_000,
+        },
+        {
+          kind: "weekly",
+          usedPercent: 12,
+          windowStartsAt: now - 2 * 86_400_000,
+          resetsAt: now + 5 * 86_400_000,
+        },
+      ],
+      fetchedAt: now,
     };
   }
 

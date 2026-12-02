@@ -77,7 +77,8 @@ export class DriverHost {
       for (const engine of ENGINE_ORDER) {
         const driver = this.drivers.get(engine);
         if (driver) {
-          results.push(await driver.probe());
+          // 并入能力声明，UI 据此显隐账号管理/用量等功能（禁止引擎名分支）
+          results.push({ ...(await driver.probe()), capabilities: driver.capabilities });
         } else {
           results.push({
             engine,

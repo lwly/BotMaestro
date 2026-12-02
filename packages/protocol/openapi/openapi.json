@@ -1966,6 +1966,9 @@
           },
           "detail": {
             "type": "string"
+          },
+          "capabilities": {
+            "$ref": "#/components/schemas/EngineCapabilities"
           }
         }
       },
@@ -3570,6 +3573,29 @@
             "type": "string"
           },
           "isDefault": {
+            "type": "boolean"
+          }
+        }
+      },
+      "EngineCapabilities": {
+        "type": "object",
+        "required": [
+          "usageProbe",
+          "accounts",
+          "steer",
+          "interruptSettle"
+        ],
+        "properties": {
+          "usageProbe": {
+            "type": "boolean"
+          },
+          "accounts": {
+            "type": "boolean"
+          },
+          "steer": {
+            "type": "boolean"
+          },
+          "interruptSettle": {
             "type": "boolean"
           }
         }

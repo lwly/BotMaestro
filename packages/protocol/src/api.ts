@@ -4,12 +4,23 @@ import { ApprovalDecisionSchema } from "./events.js";
 
 export { ApprovalDecisionSchema };
 
+/** 引擎能力声明（TECH v0.7 §0/§1.3）：UI/编排层只查声明，禁止引擎名分支。 */
+export const EngineCapabilitiesSchema = z.object({
+  usageProbe: z.boolean(),
+  accounts: z.boolean(),
+  steer: z.boolean(),
+  interruptSettle: z.boolean(),
+});
+export type EngineCapabilities = z.infer<typeof EngineCapabilitiesSchema>;
+
 export const ProbeResultSchema = z.object({
   engine: EngineIdSchema,
   installed: z.boolean(),
   version: z.string().nullable(),
   loggedIn: z.boolean().nullable(),
   detail: z.string().optional(),
+  /** DriverHost 探测时并入 driver.capabilities（UI 据此显隐账号管理/用量等功能）。 */
+  capabilities: EngineCapabilitiesSchema.optional(),
 });
 export type ProbeResult = z.infer<typeof ProbeResultSchema>;
 

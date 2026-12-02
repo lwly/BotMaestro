@@ -3081,3 +3081,24 @@ button.small {
   border: 1px dashed var(--border, #ccc);
   border-radius: 8px;
 }
+
+/* ── M2-5 用量卡片 ─────────────────────────────────────────────── */
+.usage-bar {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--bg-dim, rgba(128, 128, 128, 0.2));
+  overflow: hidden;
+  margin-top: 4px;
+}
+.usage-bar-fill {
+  height: 100%;
+  border-radius: 4px;
+  background: var(--ok, #3fb96f);
+  transition: width 0.3s ease;
+}
+.usage-bar.tight .usage-bar-fill {
+  background: var(--warn, #d9a13b);
+}
+.usage-bar.exhausted .usage-bar-fill {
+  background: var(--bad, #d95c4a);
+}

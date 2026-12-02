@@ -613,3 +613,92 @@ export async function createPairingCode(): Promise<PairingCodeInfo> {
   if (!res.ok) throw new Error(await readError(res, "生成配对码失败"));
   return res.json() as Promise<PairingCodeInfo>;
 }
+
+// ── M2-5：引擎账号管理 / 设备权限 / 用量 ─────────────────────────────
+
+import type { AgentUsage, EngineAccountMeta, MobileDevice, UsageSnapshotDto } from "@botmaestro/protocol";
+export type { AgentUsage, EngineAccountMeta, MobileDevice, UsageSnapshotDto };
+
+export type EngineAccountsInfo = {
+  defaultDir: string | null;
+  accounts: EngineAccountMeta[];
+};
+
+export async function fetchEngineAccounts(engineId: string): Promise<EngineAccountsInfo> {
+  const res = await apiFetch(`${API}/engines/${encodeURIComponent(engineId)}/accounts`);
+  if (!res.ok) throw new Error(await readError(res, "加载账号列表失败"));
+  return res.json() as Promise<EngineAccountsInfo>;
+}
+
+export async function createEngineAccount(
+  engineId: string,
+  label: string,
+  id?: string,
+): Promise<EngineAccountMeta> {
+  const res = await apiFetch(`${API}/engines/${encodeURIComponent(engineId)}/accounts`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ label, ...(id ? { id } : {}) }),
+  });
+  if (!res.ok) throw new Error(await readError(res, "创建账号失败"));
+  return res.json() as Promise<EngineAccountMeta>;
+}
+
+export async function removeEngineAccount(engineId: string, accountId: string): Promise<void> {
+  const res = await apiFetch(
+    `${API}/engines/${encodeURIComponent(engineId)}/accounts/${encodeURIComponent(accountId)}`,
+    { method: "DELETE" },
+  );
+  if (!res.ok) throw new Error(await readError(res, "删除账号失败"));
+}
+
+/** 在账号 env 下发起登录（不等待完成）；登录状态经引擎状态轮询。 */
+export async function loginEngineAccount(
+  engineId: string,
+  accountId: string,
+): Promise<{ started: boolean; pid: number }> {
+  const res = await apiFetch(
+    `${API}/engines/${encodeURIComponent(engineId)}/accounts/${encodeURIComponent(accountId)}/login`,
+    { method: "POST" },
+  );
+  if (!res.ok) throw new Error(await readError(res, "发起登录失败"));
+  return res.json() as Promise<{ started: boolean; pid: number }>;
+}
+
+export async function fetchMobileDevices(): Promise<MobileDevice[]> {
+  const res = await apiFetch(`${API}/mobile/devices`);
+  if (!res.ok) throw new Error(await readError(res, "加载设备列表失败"));
+  const body = (await res.json()) as { devices: MobileDevice[] };
+  return body.devices;
+}
+
+/** 升降档即电脑端确认（view 只读 / operate 可操作）。 */
+export async function setMobileDevicePerm(deviceId: string, perm: "view" | "operate"): Promise<MobileDevice> {
+  const res = await apiFetch(`${API}/mobile/devices/${encodeURIComponent(deviceId)}`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ perm }),
+  });
+  if (!res.ok) throw new Error(await readError(res, "修改设备权限失败"));
+  const body = (await res.json()) as { device: MobileDevice };
+  return body.device;
+}
+
+export async function unbindMobileDevice(deviceId: string): Promise<void> {
+  const res = await apiFetch(`${API}/mobile/devices/${encodeURIComponent(deviceId)}`, {
+    method: "DELETE",
+  });
+  if (!res.ok) throw new Error(await readError(res, "解绑设备失败"));
+}
+
+export async function fetchUsageSnapshot(): Promise<UsageSnapshotDto> {
+  const res = await apiFetch(`${API}/engines/usage`);
+  if (!res.ok) throw new Error(await readError(res, "加载用量失败"));
+  return res.json() as Promise<UsageSnapshotDto>;
+}
+
+export async function refreshUsage(): Promise<UsageSnapshotDto> {
+  const res = await apiFetch(`${API}/engines/usage/refresh`, { method: "POST" });
+  if (!res.ok) throw new Error(await readError(res, "刷新用量失败"));
+  return res.json() as Promise<UsageSnapshotDto>;
+}
