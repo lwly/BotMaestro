@@ -1801,34 +1801,69 @@ button.small {
   gap: 6px;
 }
 
-.composer-pick {
-  position: relative;
-}
-
-.composer-pick > summary {
-  list-style: none;
-}
-
-.composer-pick > summary::-webkit-details-marker {
-  display: none;
-}
-
-.composer-pick[open] > summary {
-  background: var(--bg-hover);
-  color: var(--text-secondary);
-}
-
-.composer-pick-menu {
+.composer-slash {
   position: absolute;
   z-index: 20;
-  bottom: calc(100% + 6px);
-  left: 0;
-  width: 280px;
-  padding: 8px;
+  left: 12px;
+  bottom: calc(100% + 8px);
+  width: min(420px, calc(100% - 24px));
+  max-height: 280px;
+  overflow: auto;
+  padding: 6px;
   border-radius: 10px;
   border: 1px solid var(--border);
   background: var(--bg-elevated);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+.composer-slash .form-hint {
+  padding: 6px 8px;
+}
+
+.composer-slash button {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  border-radius: 8px;
+  padding: 6px 8px;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.composer-slash button.active,
+.composer-slash button:hover {
+  background: var(--bg-hover);
+}
+
+.composer-slash-kind {
+  flex: none;
+  width: 2.4rem;
+  margin-top: 2px;
+  font-size: 0.68rem;
+  color: var(--text-muted);
+}
+
+.composer-slash-body {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.composer-slash-name,
+.composer-slash-hint {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.composer-slash-hint {
+  font-size: 0.72rem;
+  color: var(--text-muted);
 }
 
 .attach-chip {

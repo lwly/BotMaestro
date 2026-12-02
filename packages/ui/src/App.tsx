@@ -13,7 +13,10 @@ import {
 } from "./api.js";
 import { ApprovalCard } from "./components/ApprovalCard.js";
 import { BotModal } from "./components/BotModal.js";
-import { ComposerAttach } from "./components/ComposerAttach.js";
+import {
+  ComposerAttach,
+  type ComposerSlash,
+} from "./components/ComposerAttach.js";
 import { ConfirmDialog } from "./components/ConfirmDialog.js";
 import { DetailPanel } from "./components/DetailPanel.js";
 import { Markdown } from "./components/Markdown.js";
@@ -88,6 +91,7 @@ export function App() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const transcriptRef = useRef<HTMLElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
+  const slashRef = useRef<ComposerSlash | null>(null);
 
   // 主题生效：写到 <html data-theme>，样式层据此切换变量
   useEffect(() => {
@@ -967,8 +971,12 @@ export function App() {
             />
             <ComposerAttach
               key={activeSession?.id ?? "none"}
+              slashRef={slashRef}
+              inputRef={composerRef}
               disabled={!chat.connected || chat.busy || !activeSession}
               allowMcp={titleBot?.engine !== "deepseek"}
+              draft={chat.draft}
+              onDraft={chat.setDraft}
               skillIds={chat.skillIds}
               mcpServerIds={chat.mcpServerIds}
               onSkillIds={chat.setSkillIds}
@@ -1017,13 +1025,28 @@ export function App() {
               placeholder={
                 !activeSession
                   ? "先在左栏选择或新建一个会话…"
-                  : isTeamSession
-                    ? "发给小队队长…（可粘贴/拖入图片）"
-                    : "输入消息…（可粘贴/拖入图片）"
+                  : `${isTeamSession ? "发给小队队长" : "输入消息"}…（/ 引入${
+                      titleBot?.engine === "deepseek" ? "技能" : "技能或 MCP"
+                    }，可粘贴图片）`
               }
               value={chat.draft}
               disabled={!chat.connected || chat.busy || !activeSession}
-              onChange={(e) => chat.setDraft(e.target.value)}
+              onChange={(e) => {
+                chat.setDraft(e.target.value);
+                slashRef.current?.onCaret(
+                  e.target.selectionStart ?? e.target.value.length,
+                );
+              }}
+              onClick={(e) =>
+                slashRef.current?.onCaret(
+                  e.currentTarget.selectionStart ?? e.currentTarget.value.length,
+                )
+              }
+              onSelect={(e) =>
+                slashRef.current?.onCaret(
+                  e.currentTarget.selectionStart ?? e.currentTarget.value.length,
+                )
+              }
               onPaste={(e) => {
                 const files = [...e.clipboardData.files].filter((f) =>
                   f.type.startsWith("image/"),
@@ -1048,7 +1071,8 @@ export function App() {
                 }
               }}
               onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.shiftKey) {
+                if (slashRef.current?.onKeyDown(e)) return;
+                if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
                   e.preventDefault();
                   void chat.submit();
                 }

@@ -186,11 +186,46 @@ html[data-theme="light"] .badge-pill, html[data-theme="light"] .pill { color: #4
 .approval { border: 1px solid rgba(251, 191, 36, 0.45); background: rgba(251, 191, 36, 0.08); border-radius: 12px; padding: 12px; max-width: 520px; margin-bottom: 12px; }
 .approval code { display: block; margin: 8px 0; font-family: var(--mono); font-size: 12px; }
 .approval .row, .composer, .modal-actions, .seg { display: flex; gap: 8px; }
-.composer { padding: 10px 14px 14px; align-items: flex-end; }
+.composer { display: block; padding: 10px 14px 14px; }
+.composer-card { position: relative; border: 1px solid var(--border-strong); border-radius: 16px; background: var(--bg-input); padding: 4px 10px 8px; }
+.composer-resize { height: 10px; cursor: ns-resize; }
 .composer textarea {
-  flex: 1; min-height: 72px; resize: vertical; border-radius: 10px;
-  border: 1px solid var(--border); background: var(--bg-input); padding: 10px;
+  width: 100%; min-height: 44px; resize: none; border: 0; background: transparent; padding: 4px 2px;
 }
+.composer-toolbar { display: flex; align-items: center; gap: 4px; }
+.composer-toolbar button { border: 0; background: transparent; border-radius: 8px; padding: 4px 8px; font-size: 13px; }
+.tool-add, .send-btn { width: 28px; height: 28px; padding: 0; border-radius: 999px; background: var(--bg-hover); }
+.send-btn { background: var(--accent); color: #fff; }
+.send-btn:disabled, .composer-toolbar button:disabled { opacity: 0.4; }
+.tool-divider { width: 1px; height: 16px; background: var(--border-strong); }
+.tool-spacer { flex: 1; }
+.slash {
+  position: absolute; left: 10px; right: 10px; bottom: 100%; z-index: 3;
+  background: var(--bg-card); border: 1px solid var(--border); border-radius: 10px; padding: 4px;
+  box-shadow: 0 12px 40px rgba(0,0,0,0.35);
+}
+.slash button { display: flex; gap: 8px; width: 100%; text-align: left; background: none; border: 0; padding: 6px 8px; border-radius: 6px; }
+.slash em { font-style: normal; font-size: 11px; color: var(--text-dim); min-width: 28px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; padding-bottom: 4px; }
+.chip { font-size: 12px; background: var(--accent-soft); border-radius: 999px; padding: 2px 8px; }
+.chip button { border: 0; background: none; padding: 0 0 0 4px; }
+.thinking { color: var(--text-muted); font-size: 13px; display: flex; gap: 8px; align-items: center; margin: 8px 0; }
+.thinking-dots { display: inline-flex; gap: 3px; }
+.thinking-dots i { width: 5px; height: 5px; border-radius: 50%; background: var(--text-dim); display: block; }
+.steps { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+.steps span { font-size: 12px; border: 1px solid var(--border); border-radius: 999px; padding: 2px 8px; color: var(--text-muted); }
+.msg-meta { display: flex; gap: 8px; margin-top: 6px; font-size: 11px; color: var(--text-dim); }
+.msg-meta button { border: 0; background: none; color: var(--text-dim); font-size: 11px; padding: 0; }
+.check { display: flex; gap: 6px; align-items: center; font-size: 13px; margin: 4px 0; }
+.engine-list { list-style: none; margin: 6px 0 0; padding: 0; width: 100%; }
+.engine-list li { display: flex; justify-content: space-between; font-size: 12px; padding: 3px 0; color: var(--text-muted); }
+.sidebar.rail { width: 64px; align-items: center; }
+.rail-mark { position: relative; font-weight: 700; margin: 10px 0; }
+.rail-mark .dot { position: absolute; right: -8px; bottom: 0; }
+.rail-list { display: flex; flex-direction: column; gap: 6px; width: 100%; align-items: center; flex: 1; }
+.rail-btn { width: 36px; height: 36px; border-radius: 10px; border: 1px solid var(--border); background: transparent; position: relative; }
+.rail-btn em { position: absolute; top: -4px; right: -4px; font-style: normal; font-size: 10px; background: var(--accent); color: #fff; border-radius: 8px; padding: 0 4px; }
+.bubble { white-space: pre-wrap; }
 .detail { width: 256px; border-left: 1px solid var(--border); background: var(--bg-elevated); overflow: auto; padding: 8px 0 16px; }
 .detail-section { flex-direction: column; align-items: stretch; padding: 12px 14px; gap: 6px; border-bottom: 1px solid var(--border); }
 .detail-section h3 { margin: 0; font-size: 11px; color: var(--text-dim); font-weight: 600; letter-spacing: 0.04em; }

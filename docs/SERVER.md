@@ -50,7 +50,7 @@ Browser / Electron Renderer
 | 命令 | 行为 |
 |------|------|
 | `botmaestro serve` | 启动 Harness；可选 `--port` `--data-dir` `--host 127.0.0.1` |
-| `botmaestro doctor` | 不常驻；探测端口、数据目录、三引擎 `probe()` |
+| `botmaestro doctor` | 不常驻；探测端口、数据目录、四引擎 `probe()` |
 | Electron main | `spawn(node, [harness/dist/main.js, ...args])` → `waitForHealth()` |
 
 ### 2.2 启动顺序

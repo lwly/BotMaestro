@@ -3,7 +3,7 @@
 | 字段 | 内容 |
 |------|------|
 | 版本 | 当前实现 |
-| 日期 | 2026-12-01 |
+| 日期 | 2026-12-02 |
 | 状态 | 与 `apps/mobile-uniapp` 对齐 |
 | 客户端 | uni-app（Vue 3 + TypeScript + Pinia）。H5：`pnpm dev:mobile-uniapp` → `http://localhost:5174`。真机用 HBuilderX / 打包 |
 | 电脑端 | 本机 Harness + Relay Client（远程指挥默认开启） |

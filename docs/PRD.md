@@ -3,7 +3,7 @@
 | 字段 | 内容 |
 |------|------|
 | 版本 | 当前实现（取代 v0.5 频道模型；v0.6 增量已落地，并含其后的远程指挥与手机端） |
-| 日期 | 2026-12-01 |
+| 日期 | 2026-12-02 |
 | 状态 | 与仓库代码对齐。增量提案见 [reviews/PRD-v0.6-projects-sessions.md](./reviews/PRD-v0.6-projects-sessions.md)，以本文与代码为准 |
 | 平台 | Web（连本机 Harness）+ Electron（macOS、Windows）+ 手机 uni-app |
 | 语言 | 简体中文 UI |
@@ -121,7 +121,8 @@ system = bot.prompt + project.sharedPrompt + session.extraPrompt + Bot 勾选的
 - 引擎 pill：小队会话显示「队长 · {引擎}」。引擎未就绪时标「不可用」。
 - 右上：浅色/深色（默认深色，键 `botmaestro.theme`）、展开详情、清空会话、Harness「已连接 / 未连接」。
 - 空项目、未选会话、空会话各有中文空状态。空会话给出可点进输入框的建议句。
-- 生成中可停止。同一会话忙碌时拒绝再发。
+- 气泡：用户是「你」，助手是「助手」，小队成员是「成员 {memberBotId}」。助手正文用 Markdown。工具步骤在正文上方。气泡底部有时间，可复制全文。还没有增量时显示「思考中 · Ns」。
+- 输入区是一张卡片。上沿可拖高，双击恢复自动高度。输入 `/` 弹出技能和 MCP（dsh 只有技能），选中后变成这一轮的标签，和 Bot 上已勾选的合并。可点「＋ / 图片」，或粘贴、拖入 png / jpeg / webp / gif。工具栏还有「新会话」。生成中显示「停止」，发送是 ↑。Enter 发送，Shift+Enter 换行。同一会话忙碌时拒绝再发。
 - 断线有横幅，可重新加载。
 
 ### 4.3 详情面板
@@ -129,9 +130,9 @@ system = bot.prompt + project.sharedPrompt + session.extraPrompt + Bot 勾选的
 默认收起。展开后：
 
 - 项目：名称、工作目录、编辑、删除（二次确认，列出将被级联删除的会话数）
-- 会话：重命名、置顶、归档、删除；可折叠的会话设置（会话级工作目录、附加指令）
-- 对象：Bot 或小队资料，以及编辑 / 删除入口
-- 引擎探测状态
+- 会话：重命名、置顶、归档、删除；会话设置默认折叠（会话级工作目录、附加指令，留空则沿用项目）
+- 对象：Bot 或小队资料（引擎、模型、人设），以及编辑 / 删除入口
+- 引擎状态列表，可刷新。当前对象的引擎未安装时给出提示
 
 ### 4.4 设置（弹窗，左右分栏）
 
@@ -139,8 +140,8 @@ system = bot.prompt + project.sharedPrompt + session.extraPrompt + Bot 勾选的
 |-----|------|
 | 账号 | 邮箱密码注册 / 登录 / 退出（本机 mock） |
 | 同步 | 状态、策略、立即同步、暂停、删除云端数据。默认同步元数据，transcript 默认关 |
-| 远程指挥 | 云端地址、连接状态、配对二维码、6 位码、加密密钥。默认开启，`BOTMAESTRO_RELAY_ENABLED=false` 关闭 |
-| Bot 管理 | 列表与新建 / 编辑 / 删除。编辑时可勾选技能和 MCP |
+| 远程指挥 | 连接状态、云端地址（保存并重连）、生成配对码之后才出现二维码、6 位码和加密密钥。默认开启，`BOTMAESTRO_RELAY_ENABLED=false` 关闭 |
+| Bot 管理 | 列表与新建 / 编辑 / 删除。字段有名称、引擎、模型（能拉到目录就下拉，否则手填）、系统指令、技能、MCP。dsh 不显示 MCP 勾选 |
 | 小队管理 | 队长与成员 |
 | 技能 | 登记含 SKILL.md 的本机目录。Bot 勾选的，和输入框这一轮引入的，正文都写进提示词 |
 | MCP | 登记 stdio 或 http 服务器。Bot 勾选的和输入框这一轮引入的，只在 Cursor、Codex、CodeBuddy 这一轮调用里带上，不改它们的全局配置。dsh 不调用 |
@@ -208,6 +209,8 @@ system = bot.prompt + project.sharedPrompt + session.extraPrompt + Bot 勾选的
 | 发消息 / 流 | `POST /sessions/:id/messages`，`GET /sessions/:id/events` |
 | 历史 | `GET/DELETE /transcripts/:threadId`（threadId = sessionId） |
 | Bot / 小队 | `/bots`、`/teams`，另有 `.../impact` 供删除确认 |
+| 技能 | `GET/POST /skills`，`DELETE /skills/:id`（只删登记，不删目录） |
+| MCP | `GET/POST /mcp-servers`，`PATCH/DELETE /mcp-servers/:id`。环境变量值留在本机 |
 | 审批 / 中断 | `POST /approvals/:id`，`POST /turns/:turnId/interrupt` |
 | 设置 / 引擎 | `GET/PATCH /settings`，`GET /engines/status`，`GET /engines/:id/models` |
 | 远程指挥 | `GET /relay/status`，`PUT /relay/url`，`POST /relay/pairing-code` |

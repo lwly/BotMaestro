@@ -3,7 +3,7 @@
 | 字段 | 内容 |
 |------|------|
 | 版本 | 当前实现 |
-| 日期 | 2026-12-01 |
+| 日期 | 2026-12-02 |
 | 状态 | 对齐 [PRD.md](./PRD.md)。领域模型是 Project / Session，不是 Channel 阵容。下文里程碑段落里的「频道」只表示当时计划 |
 | 读者 | 研发、架构评审 |
 | 服务端详设 | [SERVER.md](./SERVER.md)（Harness 模块、路由、时序、分期；Sync 见 §6.4） |
@@ -18,14 +18,14 @@
 
 - 进程边界、模块职责与依赖方向
 - 统一 Runtime 事件协议与 REST/SSE 契约
-- 三引擎 CLI 适配策略与小队编排实现
+- 四引擎 CLI 适配策略与小队编排实现
 - 仓库布局、里程碑与质量门禁
 
 ### 1.2 MVP 范围（与 PRD G1–G7 对齐）
 
 | 目标 | 技术交付物 |
 |------|------------|
-| G1 多 Bot 并行 | Turn 池 + 按 `threadId` 隔离的 SSE 订阅与缓冲 |
+| G1 多会话并行 | Turn 池 + 按 `sessionId`（即 `threadId`）隔离的 SSE 订阅与缓冲 |
 | G2 多引擎 | `Driver` SPI + Codex / Cursor / CodeBuddy / dsh |
 | G3 审批 | `PermissionBroker`。`approval.required` 来自 mock driver；真实 CLI 走各自权限模式 |
 | G4 Web + 桌面 + 手机 | 同一 Vite UI；Harness 静态托管 + Electron 子进程；手机 uni-app 经 relay |
@@ -35,7 +35,7 @@
 
 ### 1.3 非目标（v1.0）
 
-与 PRD §1.4 一致：无云 VM、无 Linux 桌面、无 Webhook/定时任务、无多用户云同步。
+与 PRD §1.3 一致：无云 VM 执行、无 Linux 桌面、无应用市场 / 语音 / 定时任务 / Webhook。手机不创建或编辑 Bot、小队、项目定义。账号与同步是本机 mock，见 §19。
 
 ---
 
@@ -109,23 +109,25 @@
 
 ---
 
-## 4. Monorepo 结构（建议）
+## 4. Monorepo 结构
 
 ```
 bot/
 ├── docs/
-│   ├── PRD.md
-│   └── TECH.md
-├── prototype/                 # 高保真静态原型（UI 行为参考）
+├── prototype/                 # 按当前桌面端和手机端反向对齐的静态页
+├── apps/
+│   └── mobile-uniapp/         # 手机指挥端
 ├── packages/
-│   ├── protocol/              # RuntimeEvent、REST DTO、Zod schema、threadId 工具
+│   ├── protocol/              # RuntimeEvent、REST DTO、Zod schema
 │   ├── harness/               # HTTP、TurnManager、Orchestrator、Broker、Store
 │   ├── drivers/
-│   │   ├── core/              # Driver SPI、ChildProcess 基类
+│   │   ├── core/              # Driver SPI
 │   │   ├── codex/
 │   │   ├── cursor/
-│   │   └── codebuddy/
-│   ├── ui/                    # React 应用（从 prototype 迁移）
+│   │   ├── codebuddy/
+│   │   └── deepseek/          # 产品名 dsh，包名仍是 deepseek
+│   ├── relay-server/          # 手机与电脑之间的信封转发
+│   ├── ui/                    # React 应用，信息架构以这里为准
 │   ├── cli/                   # botmaestro 命令行
 │   └── desktop/               # Electron 主进程 + 打包
 ├── pnpm-workspace.yaml
@@ -151,8 +153,10 @@ bot/
 | Workspace 设置 | `settings.json` | 全局 cwd、引擎路径、主题等。不含 API Key |
 | Project | `projects.json` | id, name, sharedPrompt, cwd。无 botIds / teamIds |
 | Session | `sessions.json` | id, projectId, targetType, targetId, name, pinned, archived, cwd?, extraPrompt? |
-| Bot | `bots/<id>/meta.json` | name, engine, model, prompt, cwd |
+| Bot | `bots/<id>/meta.json` | name, engine, model, prompt, cwd, skillIds, mcpServerIds |
 | Team | `teams/<id>/meta.json` | name, captainBotId, memberBotIds[] |
+| Skill | `skills.json` | 本机目录登记。不复制 SKILL.md |
+| MCP | `mcp-servers.json` | stdio 或 http。环境变量值不进 relay |
 | Transcript | `threads/<sessionId>.ndjson` | append-only |
 
 若数据目录里仍有 `channels.json`，启动时迁移为 projects + sessions，不双写旧路由。
@@ -161,8 +165,8 @@ bot/
 
 | 对话对象 | `botId` | `cwd` | `system` 拼接 |
 |----------|---------|-------|----------------|
-| Bot 会话 | `session.targetId` | `session.cwd ?? project.cwd ?? bot.cwd` | `bot.prompt` + `project.sharedPrompt` + `session.extraPrompt` |
-| 小队用户消息 | `team.captainBotId` | `session.cwd ?? project.cwd ?? captain.cwd` | 编排说明 + captain + project + extra |
+| Bot 会话 | `session.targetId` | `session.cwd ?? project.cwd ?? bot.cwd` | `bot.prompt` + `project.sharedPrompt` + `session.extraPrompt` + Bot 勾选的技能 + 本条消息引入的技能 |
+| 小队用户消息 | `team.captainBotId` | `session.cwd ?? project.cwd ?? captain.cwd` | 编排说明 + captain + project + extra + 技能 |
 | 成员子 turn | `memberBotId` | 同上 | `assignmentBrief` + member + project |
 
 ### 5.4 并发与一致性
@@ -231,18 +235,9 @@ CLI tool 请求
 
 ### 7.1 SPI
 
-```typescript
-interface EngineDriver {
-  readonly engine: "cursor" | "codex" | "codebuddy";
-  probe(): Promise<ProbeResult>; // installed, version, loggedIn?
-  listModels?(botId: string): Promise<string[]>;
-  startTurn(ctx: TurnContext, sink: (ev: RuntimeEvent) => void): Promise<TurnHandle>;
-  interrupt(turnId: string): Promise<void>;
-  respondApproval(approvalId: string, decision: ApprovalDecision): Promise<void>;
-}
-```
+定义在 `packages/drivers/core/src/spi.ts`。`EngineDriver.engine` 是 `EngineId`（cursor、codex、codebuddy、deepseek）。每个驱动实现 `probe`、`startTurn`、`interrupt`、`respondApproval`，可选 `listModels`。
 
-`TurnContext` 含：`threadId`, `channelId`, `botId`, `teamId?`, `role?`, `system`, `userMessage`, `cwd`, `images[]`, `history`（从 transcript 截断，token 预算策略 v1：最近 N 条或字符上限）。
+`TurnContext` 带 `projectId`（不再叫 `channelId`）、`model`、`system`、`userMessage`、`cwd`、`images` / `imagePaths`、`history`、`mcpServers`、`mcpConfigDir`。技能正文由 Harness 拼进 `system`。dsh 驱动不读 `mcpServers`。
 
 ### 7.2 子进程与背压
 
@@ -251,7 +246,9 @@ interface EngineDriver {
 - stderr 仅日志；非零 exit → `turn.failed`。
 - `interrupt`：SIGTERM → 2s 后 SIGKILL；Orchestrator 级联取消成员 turn（见 §8.3）。
 
-### 7.3 三引擎适配策略（M1–M2）
+### 7.3 引擎适配
+
+当前四引擎的探测、参数和 MCP 注入以 [engines/README.md](./engines/README.md) 为准。下面是 M1–M2 锁定 Codex / Cursor / CodeBuddy 时的记录。
 
 | 引擎 | 探测 | 流协议（调研后固化） | MVP 降级 |
 |------|------|----------------------|----------|
@@ -324,7 +321,7 @@ v1 采用 **JSON 代码块**，便于 Zod 校验、失败可降级：
 
 ## 9. HTTP API（Harness）
 
-与 PRD §4.3.4 对齐，补充实现细节。
+与 PRD §8 对齐，补充实现细节。
 
 ### 9.1 资源类
 
@@ -337,6 +334,8 @@ v1 采用 **JSON 代码块**，便于 Zod 校验、失败可降级：
 | POST | `/sessions/:sessionId/messages` | Bot 与小队同一入口。202 `{ turnId, threadId }` |
 | GET | `/sessions/:sessionId/events` | SSE |
 | GET/POST/PATCH/DELETE | `/bots`, `/bots/:id` | 全局 Bot；`GET .../impact` |
+| GET/POST/DELETE | `/skills`, `/skills/:id` | 只登记目录，删除不删文件 |
+| GET/POST/PATCH/DELETE | `/mcp-servers`, `/mcp-servers/:id` | 环境变量值留在本机 |
 | GET/POST/PATCH/DELETE | `/teams`, `/teams/:id` | 全局 Team；`GET .../impact` |
 | POST | `/turns/:turnId/interrupt` | 停止 |
 | POST | `/approvals/:id` | `{ decision }`：桌面 `allow_once` / `allow_dir` / `deny`；手机 RPC 只有前两者里的 `allow_once` 与 `deny` |
@@ -363,7 +362,7 @@ HTTP 4xx/5xx + 中文 `message`；UI 统一 toast / 内联。
 
 ### 10.1 与原型关系
 
-- **信息架构**以 `packages/ui` 为准：项目树、会话、设置弹窗六个 Tab。`prototype/` 按这套界面反向对齐，供对照，不再驱动实现。
+- **信息架构**以 `packages/ui` 为准：项目树、会话、设置弹窗八个 Tab（账号、同步、远程指挥、Bot、小队、技能、MCP、引擎密钥）。`prototype/` 按这套界面和手机端反向对齐，供对照，不再驱动实现。
 - **状态**：Harness 为真相源。UI 用 `useWorkspace` / `useHarnessChat`，选中项是 `activeProjectId` 与 `activeSessionId`。
 - 详情面板与顶部上下文条默认收起。主题默认深色。
 
@@ -430,7 +429,7 @@ Renderer
 ## 13. 可观测性与运维
 
 - 日志：`~/.botmaestro/logs/harness-YYYY-MM-DD.log`（pino，级别可配）。
-- `botmaestro doctor`：探测三引擎、端口占用、数据目录可写。
+- `botmaestro doctor`：探测四引擎、端口占用、数据目录可写。
 - 崩溃：可选本地 dump（默认关，PRD 隐私）。
 
 ---
