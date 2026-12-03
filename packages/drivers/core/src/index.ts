@@ -11,3 +11,4 @@ export {
   type ProcExit,
   type ProcessHost,
 } from "./process-host.js";
+export { DaemonProcessHost, createProcessHost } from "./daemon-client.js";

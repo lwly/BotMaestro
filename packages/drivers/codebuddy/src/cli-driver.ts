@@ -115,7 +115,7 @@ export class CodeBuddyCliDriver implements EngineDriver {
   async probe(): Promise<ProbeResult> {
     const bin = this.bin();
     try {
-      const version = await runCapture(bin, ["-V"], { timeoutMs: 8_000 });
+      const version = await runCapture(bin, ["-V"], { timeoutMs: 8_000, host: this.host });
       const installed = version.length > 0;
       return {
         engine: "codebuddy",
@@ -141,7 +141,7 @@ export class CodeBuddyCliDriver implements EngineDriver {
   async listModels(): Promise<ModelCatalog> {
     const bin = this.bin();
     try {
-      const out = await runCapture(bin, ["--help"], { timeoutMs: 15_000 });
+      const out = await runCapture(bin, ["--help"], { timeoutMs: 15_000, host: this.host });
       const models = parseCodeBuddyModels(out);
       return {
         engine: "codebuddy",

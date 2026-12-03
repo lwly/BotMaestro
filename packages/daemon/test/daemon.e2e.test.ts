@@ -1,0 +1,141 @@
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { DaemonServer } from "../src/server.js";
+import { DaemonProcessHost } from "@botmaestro/driver-core";
+
+async function makeDaemon(): Promise<{ server: DaemonServer; host: DaemonProcessHost; socketPath: string }> {
+  const dir = await mkdtemp(join(tmpdir(), "bm-daemon-"));
+  const socketPath = join(dir, "daemon.sock");
+  const server = new DaemonServer(socketPath);
+  await server.listen();
+  const host = new DaemonProcessHost(socketPath);
+  return { server, host, socketPath };
+}
+
+const ECHO_ARGV = (text: string) => [process.execPath, "-e", `console.log(${JSON.stringify(text)})`];
+
+describe("daemon 骨架（TECH v0.7 §6）", () => {
+  it("spawn → stdout 流 → exit；list 含 owner", async () => {
+    const { server, host } = await makeDaemon();
+    try {
+      const proc = await host.spawn({
+        id: "probe:test1",
+        argv: ECHO_ARGV("hello-daemon"),
+        cwd: process.cwd(),
+        purpose: "probe",
+      });
+      expect(proc.pid).toBeGreaterThan(0);
+
+      const out = await readAll(proc.stdout);
+      expect(out).toBe("hello-daemon\n");
+      const exit = await proc.exit;
+      expect(exit.code).toBe(0);
+
+      // 已退出进程保留在清单里（alive:false，缓冲供回放）
+      const list = await host.list();
+      expect(list.find((p) => p.id === "probe:test1")?.alive).toBe(false);
+    } finally {
+      await host.disconnect();
+      await server.close();
+    }
+  });
+
+  it("环形缓冲：replay 拿到最近输出（含结构化 fd 区分）", async () => {
+    const { server, host } = await makeDaemon();
+    try {
+      const procId = "turn:ring1";
+      const proc = await host.spawn({
+        id: procId,
+        argv: [process.execPath, "-e", "console.log('line-1'); console.error('err-1'); console.log('line-2');"],
+        cwd: process.cwd(),
+        purpose: "turn",
+      });
+      await proc.exit;
+
+      const text = await host.replay(procId, 64 * 1024);
+      expect(text).toContain("line-1");
+      expect(text).toContain("err-1");
+      expect(text).toContain("line-2");
+
+      const structured = await host.replayChunks(procId);
+      expect(structured?.chunks.some((c) => c.fd === "stderr")).toBe(true);
+
+      // 不存在的进程返回 null
+      expect(await host.replay("nope", 1024)).toBeNull();
+    } finally {
+      await host.disconnect();
+      await server.close();
+    }
+  });
+
+  it("stdin：写入并关闭（pipe 模式）", async () => {
+    const { server, host } = await makeDaemon();
+    try {
+      const proc = await host.spawn({
+        id: "turn:stdin1",
+        argv: [
+          process.execPath,
+          "-e",
+          "let buf=''; process.stdin.on('data', (d) => (buf += d)); process.stdin.on('end', () => { console.log('got:' + buf.trim()); });",
+        ],
+        cwd: process.cwd(),
+        stdin: "pipe",
+        purpose: "turn",
+      });
+      proc.stdin?.write("任务文本");
+      proc.stdin?.end();
+      const out = await readAll(proc.stdout);
+      expect(out).toBe("got:任务文本\n");
+      await proc.exit;
+    } finally {
+      await host.disconnect();
+      await server.close();
+    }
+  });
+
+  it("kill：SIGKILL 终止进程并以 signal 记录退出", async () => {
+    const { server, host } = await makeDaemon();
+    try {
+      const proc = await host.spawn({
+        id: "turn:kill1",
+        argv: [process.execPath, "-e", "setInterval(() => {}, 1000);"],
+        cwd: process.cwd(),
+        purpose: "turn",
+      });
+      // 确认活着
+      const before = await host.list();
+      expect(before.find((p) => p.id === "turn:kill1")?.alive).toBe(true);
+      await proc.kill("SIGKILL");
+      const exit = await proc.exit;
+      expect(exit.signal).toBe("SIGKILL");
+      const after = await host.list();
+      expect(after.find((p) => p.id === "turn:kill1")?.alive).toBe(false);
+    } finally {
+      await host.disconnect();
+      await server.close();
+    }
+  });
+
+  it("createProcessHost：未设 env 回落进程内宿主；daemon 版接口行为与现状等价", async () => {
+    const { createProcessHost } = await import("@botmaestro/driver-core");
+    const saved = process.env.BOTMAESTRO_DAEMON_SOCKET;
+    delete process.env.BOTMAESTRO_DAEMON_SOCKET;
+    try {
+      const host = createProcessHost();
+      expect(host.constructor.name).not.toBe("DaemonProcessHost");
+    } finally {
+      if (saved !== undefined) process.env.BOTMAESTRO_DAEMON_SOCKET = saved;
+    }
+  });
+});
+
+function readAll(stream: NodeJS.ReadableStream): Promise<string> {
+  return new Promise((resolve, reject) => {
+    let out = "";
+    stream.on("data", (c: Buffer) => (out += c.toString()));
+    stream.on("end", () => resolve(out));
+    stream.on("error", reject);
+  });
+}

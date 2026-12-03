@@ -36,12 +36,12 @@ export class CodexCliDriver implements EngineDriver {
   async probe(): Promise<ProbeResult> {
     const bin = this.bin();
     try {
-      const version = await runCapture(bin, ["--version"]);
+      const version = await runCapture(bin, ["--version"], { host: this.host });
       const installed = version.length > 0;
       let loggedIn: boolean | null = null;
       if (installed) {
         try {
-          const doctor = await runCapture(bin, ["doctor"]);
+          const doctor = await runCapture(bin, ["doctor"], { host: this.host });
           loggedIn = parseCodexDoctorAuth(doctor);
         } catch {
           loggedIn = null;

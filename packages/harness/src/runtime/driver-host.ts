@@ -3,6 +3,7 @@ import { createCodexDriver } from "@botmaestro/driver-codex";
 import { createCursorDriver } from "@botmaestro/driver-cursor";
 import { createDeepSeekDriver } from "@botmaestro/driver-deepseek";
 import type { EngineDriver } from "@botmaestro/driver-core";
+import { createProcessHost } from "@botmaestro/driver-core";
 import type { AgentUsage, EngineId, ModelCatalog, ProbeResult } from "@botmaestro/protocol";
 
 const ENGINE_ORDER: EngineId[] = [
@@ -40,11 +41,13 @@ export class DriverHost {
   private accountTargetsProvider: AccountTargetsProvider | null = null;
 
   constructor(drivers?: Map<EngineId, EngineDriver>) {
+    // M3：BOTMAESTRO_DAEMON_SOCKET 设置时进程统一由 daemon 持有；缺省进程内宿主（行为不变）
+    const host = createProcessHost();
     this.drivers = drivers ?? new Map<EngineId, EngineDriver>([
-      ["cursor", createCursorDriver()],
-      ["codex", createCodexDriver()],
-      ["codebuddy", createCodeBuddyDriver()],
-      ["deepseek", createDeepSeekDriver()],
+      ["cursor", createCursorDriver(host)],
+      ["codex", createCodexDriver(host)],
+      ["codebuddy", createCodeBuddyDriver(host)],
+      ["deepseek", createDeepSeekDriver(host)],
     ]);
     this.probes = ENGINE_ORDER.map((engine) => ({
       engine,

@@ -41,7 +41,7 @@ export class DeepSeekCliDriver implements EngineDriver {
   async probe(): Promise<ProbeResult> {
     const bin = this.bin();
     try {
-      const version = parseDshVersion(await runCapture(bin, ["-V"], { timeoutMs: 8_000 }));
+      const version = parseDshVersion(await runCapture(bin, ["-V"], { timeoutMs: 8_000, host: this.host }));
       return {
         engine: "deepseek",
         installed: Boolean(version),

@@ -38,7 +38,7 @@ export class CursorCliDriver implements EngineDriver {
   async probe(): Promise<ProbeResult> {
     const bin = this.bin();
     try {
-      const version = await runCapture(bin, ["--version"], { timeoutMs: 8_000 });
+      const version = await runCapture(bin, ["--version"], { timeoutMs: 8_000, host: this.host });
       const installed = version.length > 0;
       return {
         engine: "cursor",
@@ -65,7 +65,7 @@ export class CursorCliDriver implements EngineDriver {
   async listModels(): Promise<ModelCatalog> {
     const bin = this.bin();
     try {
-      const out = await runCapture(bin, ["models"], { timeoutMs: 15_000 });
+      const out = await runCapture(bin, ["models"], { timeoutMs: 15_000, host: this.host });
       if (/authentication required|not logged in|please (run|use) .*(login|api-key)/i.test(out)) {
         return {
           engine: "cursor",

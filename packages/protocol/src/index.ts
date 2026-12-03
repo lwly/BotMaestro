@@ -12,3 +12,4 @@ export * from "./sealed-box.js";
 export * from "./quota/types.js";
 export * from "./quota/pace.js";
 export * from "./task/types.js";
+export * from "./daemon/types.js";
