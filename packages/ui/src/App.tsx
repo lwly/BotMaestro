@@ -24,6 +24,7 @@ import { MessageMeta } from "./components/MessageMeta.js";
 import { ProjectModal } from "./components/ProjectModal.js";
 import { SessionCreateModal } from "./components/SessionCreateModal.js";
 import { SettingsModal } from "./components/SettingsModal.js";
+import { TaskBoardModal } from "./components/TaskBoardModal.js";
 import { TeamModal } from "./components/TeamModal.js";
 import { ToolSteps } from "./components/ToolSteps.js";
 import { useHarnessChat } from "./hooks/useHarnessChat.js";
@@ -61,6 +62,7 @@ export function App() {
   const [confirmDelete, setConfirmDelete] = useState<DeleteConfirm>(null);
   const [deleting, setDeleting] = useState(false);
   const [settingsModal, setSettingsModal] = useState(false);
+  const [taskBoardOpen, setTaskBoardOpen] = useState(false);
   const [migrationDismissed, setMigrationDismissed] = useState(false);
   // 纯 UI 状态：树形节点展开/收起、每项目归档折叠、侧栏/详情面板折叠、三栏拖拽宽度
   const [expandedProjects, setExpandedProjects] = useState<
@@ -571,6 +573,14 @@ export function App() {
             </ul>
 
             <footer className="sidebar-footer">
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => setTaskBoardOpen(true)}
+                disabled={!harnessConnected}
+              >
+                📋 任务看板
+              </button>
               <button
                 type="button"
                 className="secondary"
@@ -1245,6 +1255,12 @@ export function App() {
         onCreateTeam={() => setTeamModal({ mode: "create" })}
         onEditTeam={(team) => setTeamModal({ mode: "edit", team })}
         onDeleteTeam={(team) => requestDeleteTeam(team)}
+      />
+
+      <TaskBoardModal
+        open={taskBoardOpen}
+        onClose={() => setTaskBoardOpen(false)}
+        projects={ws.projects}
       />
 
       <ProjectModal

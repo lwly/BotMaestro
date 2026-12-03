@@ -14,6 +14,8 @@ import { AccountService } from "./services/account-service.js";
 import { AgentAccountsService } from "./services/agent-accounts-service.js";
 import { reconcileDaemonProcs } from "./services/daemon-reconcile.js";
 import { StallWatch } from "./runtime/stall-watch.js";
+import { TaskService } from "./services/task-service.js";
+import { SchedulerService } from "./services/scheduler-service.js";
 import { BotService } from "./services/bot-service.js";
 import { ProjectService } from "./services/project-service.js";
 import { SessionService } from "./services/session-service.js";
@@ -44,6 +46,10 @@ export class AppContext {
   readonly agentAccounts: AgentAccountsService;
   /** turn.stalled 软提示（M3-2）。 */
   readonly stallWatch: StallWatch;
+  /** 任务看板（M3-5，Task 寄生 Session）。 */
+  readonly tasks: TaskService;
+  /** 定时调度（M3-6）。 */
+  readonly scheduler: SchedulerService;
   readonly capabilities: CapabilityStore;
   /** 本次启动执行过的 v0.5→v0.6 迁移摘要；未迁移为 null（/health.lastMigration）。 */
   readonly lastMigration: MigrationSummary | null;
@@ -74,6 +80,8 @@ export class AppContext {
     lastMigration: MigrationSummary | null,
     agentAccounts: AgentAccountsService,
     stallWatch: StallWatch,
+    tasks: TaskService,
+    scheduler: SchedulerService,
   ) {    this.registry = registry;
     this.transcripts = transcripts;
     this.hub = hub;
@@ -92,6 +100,8 @@ export class AppContext {
     this.teams = teams;
     this.agentAccounts = agentAccounts;
     this.stallWatch = stallWatch;
+    this.tasks = tasks;
+    this.scheduler = scheduler;
     this.capabilities = new CapabilityStore(config.dataDir);
     this.lastMigration = lastMigration;
     this.relay = null;
@@ -154,6 +164,10 @@ export class AppContext {
       driverHost.getDriver(engine),
     );
     const stallWatch = new StallWatch(hub);
+    const tasks = new TaskService(config.dataDir, sessions);
+    await tasks.load();
+    const scheduler = new SchedulerService(config.dataDir, chat, tasks);
+    await scheduler.load();
     // 按账号用量探测（M2-4）：default 账号在前，其余账号经账号目录 env 注入
     driverHost.setAccountTargets(async (engine) => {
       const targets: AccountUsageTarget[] = [{ accountId: undefined, env: {} }];
@@ -186,6 +200,8 @@ export class AppContext {
       lastMigration,
       agentAccounts,
       stallWatch,
+      tasks,
+      scheduler,
     );
     // M3-2：daemon 模式启动对账（无认领 owner 的孤儿进程 kill）；turn.stalled 软提示
     if (ctx.driverHost.daemonHost) {
@@ -203,6 +219,7 @@ export class AppContext {
         .catch((err) => console.warn("daemon 对账失败（daemon 未就绪时稍后随重连生效）", err));
     }
     stallWatch.start();
+    scheduler.start();
 
     // 远程指挥：默认开启（BOTMAESTRO_RELAY_ENABLED=false 显式关闭），
     // 连接启动由 main.ts 负责
@@ -214,6 +231,7 @@ export class AppContext {
 
   async shutdown(): Promise<void> {
     this.stallWatch.stop();
+    this.scheduler.stop();
     if (this.relay) {
       await this.relay.stop();
     }

@@ -702,3 +702,98 @@ export async function refreshUsage(): Promise<UsageSnapshotDto> {
   if (!res.ok) throw new Error(await readError(res, "刷新用量失败"));
   return res.json() as Promise<UsageSnapshotDto>;
 }
+
+// ── M3-5/6：任务看板 + 定时任务 ───────────────────────────────────────
+
+import type { ScheduleRecord, Task } from "@botmaestro/protocol";
+export type { ScheduleRecord, Task };
+
+export async function listTasks(projectId?: string): Promise<Task[]> {
+  const qs = projectId ? `?projectId=${encodeURIComponent(projectId)}` : "";
+  const res = await apiFetch(`${API}/tasks${qs}`);
+  if (!res.ok) throw new Error(await readError(res, "加载任务失败"));
+  const body = (await res.json()) as { tasks: Task[] };
+  return body.tasks;
+}
+
+export async function createTask(input: {
+  projectId: string;
+  title: string;
+  detail?: string;
+  targetId: string;
+}): Promise<Task> {
+  const res = await apiFetch(`${API}/tasks`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) throw new Error(await readError(res, "创建任务失败"));
+  const body = (await res.json()) as { task: Task };
+  return body.task;
+}
+
+export type TaskAction =
+  | { op: "moves"; to: string }
+  | { op: "start"; repoDir?: string }
+  | { op: "review"; verdict: "accept" | "revise" | "redo"; note?: string }
+  | { op: "discard"; reason: string };
+
+export async function taskAction(taskId: string, action: TaskAction): Promise<Task> {
+  const path =
+    action.op === "moves"
+      ? { url: `${API}/tasks/${taskId}/moves`, body: { to: action.to } }
+      : action.op === "start"
+        ? { url: `${API}/tasks/${taskId}/start`, body: action.repoDir ? { repoDir: action.repoDir } : {} }
+        : action.op === "review"
+          ? { url: `${API}/tasks/${taskId}/review`, body: { verdict: action.verdict, ...(action.note ? { note: action.note } : {}) } }
+          : { url: `${API}/tasks/${taskId}/discard`, body: { reason: action.reason } };
+  const res = await apiFetch(path.url, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(path.body),
+  });
+  if (!res.ok) throw new Error(await readError(res, "任务操作失败"));
+  const body = (await res.json()) as { task?: Task; redoOf?: Task };
+  return body.redoOf ?? body.task ?? ({} as Task);
+}
+
+export async function listSchedules(): Promise<ScheduleRecord[]> {
+  const res = await apiFetch(`${API}/schedules`);
+  if (!res.ok) throw new Error(await readError(res, "加载定时任务失败"));
+  const body = (await res.json()) as { schedules: ScheduleRecord[] };
+  return body.schedules;
+}
+
+export async function patchSchedule(id: string, enabled: boolean): Promise<void> {
+  const res = await apiFetch(`${API}/schedules/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ enabled }),
+  });
+  if (!res.ok) throw new Error(await readError(res, "修改定时任务失败"));
+}
+
+export async function deleteSchedule(id: string): Promise<void> {
+  const res = await apiFetch(`${API}/schedules/${encodeURIComponent(id)}`, { method: "DELETE" });
+  if (!res.ok) throw new Error(await readError(res, "删除定时任务失败"));
+}
+
+/** 新建定时任务（session-send 最小集）。 */
+export async function createSchedule(input: {
+  sessionId: string;
+  message: string;
+  trigger: { everyMinutes: number } | { at: string };
+}): Promise<ScheduleRecord> {
+  const res = await apiFetch(`${API}/schedules`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      target: { kind: "session-send", sessionId: input.sessionId, message: input.message },
+      trigger: input.trigger,
+      enabled: true,
+    }),
+  });
+  if (!res.ok) throw new Error(await readError(res, "创建定时任务失败"));
+  const body = (await res.json()) as { schedule: ScheduleRecord };
+  return body.schedule;
+}

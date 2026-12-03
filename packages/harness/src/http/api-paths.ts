@@ -7,6 +7,8 @@ export const API_PREFIXES = [
   "/mcp-servers",
   "/teams",
   "/engines",
+  "/tasks",
+  "/schedules",
   "/transcripts",
   "/approvals",
   "/turns",

@@ -277,3 +277,29 @@ export const OutboxEntrySchema = z.object({
   error: z.string().optional(),
 });
 export type OutboxEntry = z.infer<typeof OutboxEntrySchema>;
+
+// ── M3-C 定时任务（TECH §8：非目标 cron/Webhook/失败重试队列） ─────────
+
+export const ScheduleTriggerSchema = z.union([
+  /** 每 N 分钟 */
+  z.object({ everyMinutes: z.number().int().min(1).max(60 * 24 * 7) }),
+  /** 每日 HH:MM（本机时区） */
+  z.object({ at: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/) }),
+]);
+export type ScheduleTrigger = z.infer<typeof ScheduleTriggerSchema>;
+
+export const ScheduleRecordSchema = z.object({
+  id: z.string().min(1),
+  /** 定时目标（TECH §3：Task/会话启动配置同源；engine-resume v0.7 只定义不执行） */
+  target: z.union([
+    z.object({ kind: z.literal("task-start"), taskId: z.string().min(1) }),
+    z.object({ kind: z.literal("session-send"), sessionId: z.string().min(1), message: z.string().min(1) }),
+    z.object({ kind: z.literal("engine-resume"), engine: EngineIdSchema, account: z.string().optional() }),
+  ]),
+  trigger: ScheduleTriggerSchema,
+  enabled: z.boolean().default(true),
+  /** ISO；上次触发（成功才更新） */
+  lastRunAt: z.string().optional(),
+  nextRunAt: z.number().optional(),
+});
+export type ScheduleRecord = z.infer<typeof ScheduleRecordSchema>;

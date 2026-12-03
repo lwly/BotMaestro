@@ -1,0 +1,294 @@
+import { useEffect, useState } from "react";
+import type { Project, Task } from "@botmaestro/protocol";
+import {
+  createSchedule,
+  createTask,
+  deleteSchedule,
+  listSchedules,
+  listTasks,
+  patchSchedule,
+  taskAction,
+} from "../api.js";
+import { useDialogEscape } from "../hooks/useDialogEscape.js";
+
+type Props = { open: boolean; onClose: () => void; projects: Project[] };
+
+const COLUMNS: Array<{ key: Task["status"]; label: string }> = [
+  { key: "pending", label: "待办" },
+  { key: "planning", label: "规划中" },
+  { key: "running", label: "执行中" },
+  { key: "review", label: "待评审" },
+  { key: "done", label: "完成" },
+];
+
+const STATUS_LABEL: Record<Task["status"], string> = Object.fromEntries(
+  COLUMNS.map((c) => [c.key, c.label]),
+) as Record<Task["status"], string>;
+
+/**
+ * 任务看板（TECH v0.7 §3）：Task 寄生 Session——点开任务的对话就是会话列表里的一行。
+ * 状态流转/依赖校验在 harness（protocol 单点规则），UI 只发起动作。
+ * 页面下半部是定时任务（TECH §8）：创建时明确提示无人值守沿用会话当前权限模式。
+ */
+export function TaskBoardModal({ open, onClose, projects }: Props) {
+  const [tasks, setTasks] = useState<Task[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [projectId, setProjectId] = useState(projects[0]?.id ?? "");
+  const [title, setTitle] = useState("");
+  const [detail, setDetail] = useState("");
+  const [targetId, setTargetId] = useState("");
+  const [schedules, setSchedules] = useState<Awaited<ReturnType<typeof listSchedules>>>([]);
+  const [schedSessionId, setSchedSessionId] = useState("");
+  const [schedMessage, setSchedMessage] = useState("");
+  const [schedTrigger, setSchedTrigger] = useState("");
+  const [schedBusy, setSchedBusy] = useState(false);
+
+  const reload = (): void => {
+    void listTasks()
+      .then(setTasks)
+      .catch((err: unknown) => setError(err instanceof Error ? err.message : "加载任务失败"));
+    void listSchedules()
+      .then(setSchedules)
+      .catch(() => {});
+  };
+
+  useEffect(() => {
+    if (open) reload();
+  }, [open]);
+
+  useDialogEscape(open, onClose);
+  if (!open) return null;
+
+  const run = (taskId: string, action: Parameters<typeof taskAction>[1], okText: string): void => {
+    setError(null);
+    setMessage(null);
+    void taskAction(taskId, action)
+      .then((task) => {
+        setMessage(
+          task.status
+            ? `${okText}：${task.title} → ${STATUS_LABEL[task.status] ?? task.status}`
+            : okText,
+        );
+        reload();
+      })
+      .catch((err: unknown) => setError(err instanceof Error ? err.message : "任务操作失败"));
+  };
+
+  const submitCreate = (): void => {
+    if (!projectId || !title.trim() || !targetId.trim()) return;
+    setError(null);
+    void createTask({ projectId, title: title.trim(), detail: detail.trim() || undefined, targetId: targetId.trim() })
+      .then((task) => {
+        setMessage(`已创建任务「${task.title}」（宿主会话 ${task.sessionId}）`);
+        setTitle("");
+        setDetail("");
+        setTargetId("");
+        setCreating(false);
+        reload();
+      })
+      .catch((err: unknown) => setError(err instanceof Error ? err.message : "创建任务失败"));
+  };
+
+  const submitSchedule = (): void => {
+    if (!schedSessionId.trim() || !schedMessage.trim() || !schedTrigger.trim() || schedBusy) return;
+    const trigger = /^\d+$/.test(schedTrigger.trim())
+      ? { everyMinutes: Number(schedTrigger.trim()) }
+      : { at: schedTrigger.trim() };
+    const valid =
+      "everyMinutes" in trigger
+        ? typeof trigger.everyMinutes === "number" && trigger.everyMinutes >= 1
+        : /^([01]\d|2[0-3]):[0-5]\d$/.test(trigger.at ?? "");
+    if (!valid) {
+      setError("触发条件须为分钟数（如 30）或每日时刻 HH:MM");
+      return;
+    }
+    setSchedBusy(true);
+    setError(null);
+    void createSchedule({
+      sessionId: schedSessionId.trim(),
+      message: schedMessage.trim(),
+      trigger,
+    })
+      .then(() => {
+        setMessage("定时任务已创建");
+        setSchedMessage("");
+        reload();
+      })
+      .catch((err: unknown) => setError(err instanceof Error ? err.message : "创建定时任务失败"))
+      .finally(() => setSchedBusy(false));
+  };
+
+  const cardActions = (task: Task): Array<{ label: string; run: () => void; danger?: boolean }> => {
+    switch (task.status) {
+      case "pending":
+        return [
+          { label: "启动", run: () => run(task.id, { op: "start" }, "已启动") },
+          { label: "规划", run: () => run(task.id, { op: "moves", to: "planning" }, "已流转") },
+          { label: "放弃", run: () => run(task.id, { op: "discard", reason: "手动放弃" }, "已放弃"), danger: true },
+        ];
+      case "planning":
+        return [
+          { label: "启动", run: () => run(task.id, { op: "start" }, "已启动") },
+          { label: "放弃", run: () => run(task.id, { op: "discard", reason: "手动放弃" }, "已放弃"), danger: true },
+        ];
+      case "running":
+        return [{ label: "送评审", run: () => run(task.id, { op: "moves", to: "review" }, "已流转") }];
+      case "review":
+        return [
+          { label: "通过", run: () => run(task.id, { op: "review", verdict: "accept" }, "评审通过") },
+          { label: "接着改", run: () => run(task.id, { op: "review", verdict: "revise" }, "回到执行") },
+          { label: "重做", run: () => run(task.id, { op: "review", verdict: "redo" }, "已新建继承任务"), danger: true },
+        ];
+      default:
+        return [];
+    }
+  };
+
+  return (
+    <div className="modal" role="dialog" aria-modal="true">
+      <button type="button" className="modal-backdrop" aria-label="关闭" onClick={onClose} />
+      <div className="modal-panel settings-panel">
+        <header className="modal-header">
+          <h2>任务看板</h2>
+          <button type="button" className="icon-btn" onClick={onClose}>
+            ✕
+          </button>
+        </header>
+        <div className="settings-content" style={{ padding: 16 }}>
+          {message && <p className="form-ok">{message}</p>}
+          {error && <p className="form-error">{error}</p>}
+
+          <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
+            {COLUMNS.map((col) => (
+              <div key={col.key} style={{ minWidth: 180, flex: 1 }}>
+                <h4>
+                  {col.label}（{tasks.filter((t) => t.status === col.key).length}）
+                </h4>
+                {tasks
+                  .filter((t) => t.status === col.key)
+                  .map((task) => (
+                    <div key={task.id} className="pairing-box" style={{ marginBottom: 8, padding: 8 }}>
+                      <strong>{task.title}</strong>
+                      {task.detail && <p className="form-hint">{task.detail}</p>}
+                      {task.deps.length > 0 && (
+                        <p className="form-hint">依赖：{task.deps.map((d) => d.taskId).join("、")}</p>
+                      )}
+                      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6 }}>
+                        {cardActions(task).map((a) => (
+                          <button
+                            key={a.label}
+                            type="button"
+                            className={a.danger ? "secondary" : undefined}
+                            style={a.danger ? { color: "var(--bad, #d95c4a)" } : undefined}
+                            onClick={a.run}
+                          >
+                            {a.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+              </div>
+            ))}
+          </div>
+
+          <hr />
+          {creating ? (
+            <div className="form-grid">
+              <label className="field">
+                <span className="field-label">项目</span>
+                <select value={projectId} onChange={(e) => setProjectId(e.target.value)}>
+                  {projects.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="field">
+                <span className="field-label">标题</span>
+                <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="任务标题" />
+              </label>
+              <label className="field">
+                <span className="field-label">执行 Bot（id）</span>
+                <input value={targetId} onChange={(e) => setTargetId(e.target.value)} placeholder="bot-id" />
+              </label>
+              <label className="field">
+                <span className="field-label">详情（可选）</span>
+                <textarea value={detail} onChange={(e) => setDetail(e.target.value)} rows={2} />
+              </label>
+              <div className="modal-actions">
+                <button type="button" className="secondary" onClick={() => setCreating(false)}>
+                  取消
+                </button>
+                <button type="button" disabled={!projectId || !title.trim() || !targetId.trim()} onClick={submitCreate}>
+                  创建任务
+                </button>
+              </div>
+            </div>
+          ) : (
+            <button type="button" onClick={() => setCreating(true)}>
+              新建任务
+            </button>
+          )}
+
+          <hr />
+          <h3>定时任务</h3>
+          <p className="form-hint">
+            无人值守按会话当前权限模式执行，创建前请确认该会话的审批/目录权限设置。
+          </p>
+          <div className="form-grid">
+            {schedules.map((s) => (
+              <div key={s.id} className="pairing-box" style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                <code>{s.id}</code>
+                <span className="form-hint">
+                  {s.target.kind === "session-send"
+                    ? `发消息 → ${s.target.sessionId}`
+                    : s.target.kind === "task-start"
+                      ? `启动任务 ${s.target.taskId}`
+                      : `恢复引擎 ${s.target.engine}`}
+                  {"everyMinutes" in s.trigger ? ` · 每 ${s.trigger.everyMinutes} 分钟` : ` · 每日 ${s.trigger.at}`}
+                </span>
+                <span style={{ flex: 1 }} />
+                <span className={`status ${s.enabled ? "ok" : ""}`}>{s.enabled ? "启用" : "停用"}</span>
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={() => void patchSchedule(s.id, !s.enabled).then(reload).catch(() => {})}
+                >
+                  {s.enabled ? "停用" : "启用"}
+                </button>
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={() => void deleteSchedule(s.id).then(reload).catch(() => {})}
+                >
+                  删除
+                </button>
+              </div>
+            ))}
+            <label className="field">
+              <span className="field-label">会话 ID</span>
+              <input value={schedSessionId} onChange={(e) => setSchedSessionId(e.target.value)} placeholder="sess-..." />
+            </label>
+            <label className="field">
+              <span className="field-label">消息</span>
+              <input value={schedMessage} onChange={(e) => setSchedMessage(e.target.value)} placeholder="定时发送的内容" />
+            </label>
+            <label className="field">
+              <span className="field-label">触发（分钟数或 HH:MM）</span>
+              <input value={schedTrigger} onChange={(e) => setSchedTrigger(e.target.value)} placeholder="30 或 09:00" />
+            </label>
+            <div className="modal-actions">
+              <button type="button" disabled={schedBusy} onClick={submitSchedule}>
+                {schedBusy ? "创建中…" : "创建定时任务"}
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
