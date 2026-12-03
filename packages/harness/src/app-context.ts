@@ -126,7 +126,7 @@ export class AppContext {
       hub,
       config.dataDir,
     );
-    const chat = new ChatService(registry, transcripts, turns, orchestrator, config.dataDir, driverHost);
+    const chat = new ChatService(registry, transcripts, turns, orchestrator, config.dataDir, driverHost, hub);
     const settings = new SettingsService(config, approvalRules);
     const sharedUsersDir =
       config.syncMode === "mock"

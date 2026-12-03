@@ -1,4 +1,4 @@
-import type { RuntimeEvent } from "@botmaestro/protocol";
+import { STEER_SETTLE_GRACE_MS, STEER_UNSETTLED_ANSWER_MS, type RuntimeEvent } from "@botmaestro/protocol";
 import type { TurnContext } from "@botmaestro/driver-core";
 import type { BotMeta } from "@botmaestro/protocol";
 import { AppError } from "../http/middleware/error-handler.js";
@@ -14,6 +14,10 @@ interface ActiveTurn {
 
 export class TurnManager {
   private readonly activeByThread = new Map<string, ActiveTurn>();
+  /** L1 steering unsettled 窗口（TECH §7）：turnId → 窗口截止时间。 */
+  private readonly steerWindows = new Map<string, number>();
+  /** 已排定的延迟释放（去重）。 */
+  private readonly pendingReleases = new Set<string>();
 
   constructor(
     private readonly driverHost: DriverHost,
@@ -57,6 +61,14 @@ export class TurnManager {
         (ev.type === "turn.completed" || ev.type === "turn.failed") &&
         ev.turnId === tid
       ) {
+        // L1 unsettled 窗口（TECH §7）：插话写出后 ≤30s 未答复、或答复回合结束
+        // ≤3s 内均视为仍在工作——窗口内的结束事件延迟宽限后才释放会话槽位。
+        const windowUntil = this.steerWindows.get(tid);
+        if (windowUntil !== undefined && Date.now() < windowUntil) {
+          this.scheduleDelayedRelease(ctx.threadId, tid);
+          return;
+        }
+        this.steerWindows.delete(tid);
         this.activeByThread.delete(ctx.threadId);
       }
     };
@@ -106,6 +118,25 @@ export class TurnManager {
   getActive(threadId: string): { turnId: string } | null {
     const rec = this.activeByThread.get(threadId);
     return rec ? { turnId: rec.turnId } : null;
+  }
+
+  /**
+   * L1 插话已写出（TECH §7）：进入 unsettled 窗口（≤30s 未答复视为仍在工作）。
+   * 窗口内的回合结束事件延迟宽限后才释放会话槽位。
+   */
+  markSteered(turnId: string): void {
+    this.steerWindows.set(turnId, Date.now() + STEER_UNSETTLED_ANSWER_MS);
+  }
+
+  private scheduleDelayedRelease(threadId: string, turnId: string): void {
+    if (this.pendingReleases.has(turnId)) return;
+    this.pendingReleases.add(turnId);
+    const timer = setTimeout(() => {
+      this.pendingReleases.delete(turnId);
+      this.steerWindows.delete(turnId);
+      this.activeByThread.delete(threadId);
+    }, STEER_SETTLE_GRACE_MS);
+    timer.unref();
   }
 
   /**

@@ -38,6 +38,7 @@ function makeChat(opts: {
     interruptTurn: vi.fn(opts.interrupt ?? (async () => ({ threadId: "sess-1" }))),
     waitTurnEnd: vi.fn(opts.waitTurnEnd ?? (async () => true)),
     startBotTurn: vi.fn(async () => ({ turnId: "t-new", threadId: "sess-1" })),
+    markSteered: vi.fn(),
   } as never;
   const orchestrator = { runTeamTurn: vi.fn(async () => ({ turnId: "t", threadId: "x" })), abortThread: vi.fn() } as never;
   const drivers = { getDriver: vi.fn(() => opts.driver ?? null) } as never as DriverHost;

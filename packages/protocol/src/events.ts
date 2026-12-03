@@ -177,3 +177,8 @@ export function parseRuntimeEventLine(line: string): RuntimeEvent {
   const json = JSON.parse(line) as unknown;
   return RuntimeEventSchema.parse(json);
 }
+// ── steering L1 unsettled 窗口（TECH §7；阈值按引擎实测调整） ──────────
+/** 插话写出后 ≤30s 未答复：视为引擎仍在工作，回合结束判定延后。 */
+export const STEER_UNSETTLED_ANSWER_MS = 30_000;
+/** 插话后的答复回合结束 ≤3s 内：仍视为在工作（release 宽限）。 */
+export const STEER_SETTLE_GRACE_MS = 3_000;

@@ -72,6 +72,14 @@ export class CodexCliDriver implements EngineDriver {
     return readCodexUsage(home);
   }
 
+  /**
+   * L1 真插话（TECH §7 Codex 优先，turn/steer 带 expectedTurnId）：v0.7 codex CLI
+   * 非交互模式无已知插话接口，按红线返回 refused（不降级），引擎协议实测后接通。
+   */
+  async steer(_turnId: string, _text: string): Promise<"ok" | "refused"> {
+    return "refused";
+  }
+
   /** 在账号 env（CODEX_HOME 注入）下执行 codex login。 */
   async loginWith(accountEnv: Record<string, string>, host: ProcessHost) {
     return host.spawn({

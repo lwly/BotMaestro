@@ -9,6 +9,7 @@ import { withTranscriptHistory } from "../domain/transcript-history.js";
 import type { Registry } from "../domain/registry.js";
 import { saveUploads } from "../persistence/uploads.js";
 import type { TranscriptStore } from "../persistence/transcript-store.js";
+import type { EventHub } from "../events/event-hub.js";
 import type { TeamOrchestrator } from "../runtime/team-orchestrator.js";
 import type { DriverHost } from "../runtime/driver-host.js";
 import type { TurnManager } from "../runtime/turn-manager.js";
@@ -32,6 +33,7 @@ export class ChatService {
     private readonly orchestrator: TeamOrchestrator,
     private readonly dataDir: string,
     private readonly drivers?: DriverHost,
+    private readonly hub?: EventHub,
   ) {
     this.outbox = new OutboxStore(dataDir);
   }
@@ -124,9 +126,21 @@ export class ChatService {
     if (driver?.capabilities.steer && driver.steer) {
       const result = await driver.steer(active.turnId, text);
       if (result === "refused") {
-        // 引擎拒绝（如回合已换）：不降级重试（TECH §7 红线）
+        // 引擎拒绝（如回合已换）：记 steer-refused，不降级重试（TECH §7 红线）
+        const ref = randomUUID();
+        await this.hub
+          ?.publish(sessionId, {
+            v: 1,
+            type: "system.note",
+            threadId: sessionId,
+            turnId: active.turnId,
+            text: `steer-refused:${ref} 引擎拒绝插话（回合可能已切换），本次未降级重发`,
+          })
+          .catch(() => {});
         return { mode: "steer-refused", turnId: active.turnId };
       }
+      // 写出成功：进入 unsettled 窗口（≤30s 未答复 / 结束 ≤3s 宽限）
+      this.turns.markSteered(active.turnId);
       return { mode: "steered", turnId: active.turnId };
     }
 

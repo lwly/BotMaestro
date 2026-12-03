@@ -17,7 +17,7 @@ const __dir = dirname(fileURLToPath(import.meta.url));
 export class CodexMockDriver implements EngineDriver {
   readonly engine = "codex" as const;
   /** 模拟真实 codex：能力声明与 CodexCliDriver 保持一致，方便 UI 在 mock 模式下联调。 */
-  readonly capabilities = { usageProbe: true, accounts: true, steer: false, interruptSettle: false } as const;
+  readonly capabilities = { usageProbe: true, accounts: true, steer: true, interruptSettle: false } as const;
   readonly accountDescriptor = {
     envVar: "CODEX_HOME",
     defaultDir: "~/.codex",
@@ -46,6 +46,13 @@ export class CodexMockDriver implements EngineDriver {
       models: ["gpt-5-codex", "gpt-5.1-codex", "gpt-5.1-codex-mini", "o4-mini"],
       detail: "CodexMockDriver 演示列表",
     };
+  }
+
+  /** L1 真插话演示（capabilities.steer 对齐真 CLI 声明）。 */
+  async steer(turnId: string, _text: string): Promise<"ok" | "refused"> {
+    // mock 回合即回即答，视为接受插话；真 CLI 的 turn/steer 待实测（TECH §7）
+    void turnId;
+    return "ok";
   }
 
   /** 演示用量：固定 42% / 12% 双窗口（UI 联调用）。 */
