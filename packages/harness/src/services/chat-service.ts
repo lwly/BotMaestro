@@ -1,4 +1,8 @@
+import { randomUUID } from "node:crypto";
+import { z } from "zod";
 import { SendMessageRequestSchema } from "@botmaestro/protocol";
+import type { OutboxEntry } from "@botmaestro/protocol";
+import { OutboxStore } from "../persistence/outbox-store.js";
 import { attachMcpConfigDir, buildBotSessionTurnContext } from "../domain/turn-context.js";
 import { CapabilityStore } from "../persistence/capability-store.js";
 import { withTranscriptHistory } from "../domain/transcript-history.js";
@@ -7,25 +11,87 @@ import { saveUploads } from "../persistence/uploads.js";
 import type { TranscriptStore } from "../persistence/transcript-store.js";
 import type { TeamOrchestrator } from "../runtime/team-orchestrator.js";
 import type { TurnManager } from "../runtime/turn-manager.js";
+import { AppError } from "../http/middleware/error-handler.js";
+
+export type SendMessageResult = {
+  turnId: string;
+  threadId: string;
+  status: "started";
+  /** 三段式发送引用（outbox 状态机/重试用） */
+  ref: string;
+};
 
 export class ChatService {
+  private readonly outbox: OutboxStore;
+
   constructor(
     private readonly registry: Registry,
     private readonly transcripts: TranscriptStore,
     private readonly turns: TurnManager,
     private readonly orchestrator: TeamOrchestrator,
     private readonly dataDir: string,
-  ) {}
+  ) {
+    this.outbox = new OutboxStore(dataDir);
+  }
 
   /**
    * 统一消息入口（Bot 与小队）：按 session.targetType 分派。
    * threadId ≡ sessionId；Bot 与小队两会话天然互不串线。
+   *
+   * 发送可靠性三段式（TECH §6.1）：落盘 out（含 ref）→ 送达 → receipt 追加；
+   * 明确 session-not-found 记 undelivered（允许同 ref 重试）；
+   * 其它失败记 pending（断连不自动重发）。
    */
   async sendMessage(
     sessionId: string,
     body: unknown,
-  ): Promise<{ turnId: string; threadId: string; status: "started" }> {
+    ref: string = randomUUID(),
+  ): Promise<SendMessageResult> {
     const payload = SendMessageRequestSchema.parse(body);
+    const track = async (status: OutboxEntry["status"], error?: string): Promise<void> => {
+      await this.outbox
+        .append({ ref, sessionId, text: payload.text, status, ts: new Date().toISOString(), ...(error ? { error } : {}) })
+        .catch(() => {});
+    };
+    await track("out");
+    try {
+      const result = await this.dispatch(sessionId, payload);
+      await track("receipt");
+      return { ...result, ref };
+    } catch (err) {
+      if (err instanceof AppError && err.code === "NOT_FOUND") {
+        // 明确 session-not-found：记 undelivered，允许同 ref 重试
+        await track("undelivered", err.message);
+      } else {
+        // 断连/超时/限流等：保留 pending，不自动重发
+        await track("pending", err instanceof Error ? err.message : String(err));
+      }
+      throw err;
+    }
+  }
+
+  /** 同 ref 重试 undelivered 消息；仅 undelivered 允许。 */
+  async retryUndelivered(sessionId: string, ref: string): Promise<SendMessageResult> {
+    const entries = await this.outbox.latestByRef(sessionId);
+    const entry = entries.find((e) => e.ref === ref);
+    if (!entry) {
+      throw new AppError("NOT_FOUND", `未找到 ref ${ref} 的发送记录`, 404);
+    }
+    if (entry.status !== "undelivered") {
+      throw new AppError("VALIDATION", `仅明确未送达（undelivered）的消息可重试，当前状态：${entry.status}`, 400);
+    }
+    return this.sendMessage(sessionId, { text: entry.text }, ref);
+  }
+
+  async listUndelivered(sessionId: string): Promise<OutboxEntry[]> {
+    const latest = await this.outbox.latestByRef(sessionId);
+    return latest.filter((e) => e.status === "undelivered");
+  }
+
+  private async dispatch(
+    sessionId: string,
+    payload: z.infer<typeof SendMessageRequestSchema>,
+  ): Promise<{ turnId: string; threadId: string; status: "started" }> {
     const session = this.registry.requireSession(sessionId);
 
     const extra = {
@@ -34,7 +100,8 @@ export class ChatService {
     };
 
     if (session.targetType === "team") {
-      return this.orchestrator.runTeamTurn(session, payload.text, payload.images, extra);
+      const teamResult = await this.orchestrator.runTeamTurn(session, payload.text, payload.images, extra);
+      return { ...teamResult, status: "started" as const };
     }
 
     const bot = this.registry.requireBot(session.targetId);

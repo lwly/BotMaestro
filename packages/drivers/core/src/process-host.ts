@@ -13,6 +13,11 @@ export type ProcSpec = {
   /** 永远不经 shell */
   argv: string[];
   cwd: string;
+  /**
+   * 归属会话（M3-2 对账依据）：daemon 模式下 owner 无会话认领的进程会被 kill
+   * 防孤儿。turn 类 spawn 传 ctx.threadId；probe/usage/login 类缺省由宿主兜底。
+   */
+  owner?: string;
   /** 账号/服务商注入走这里（M2） */
   env?: Record<string, string>;
   /** 子进程 stdin 形态；默认 "ignore"（与历史 runCapture/turn 行为一致），需要写 stdin 的引擎传 "pipe"。 */

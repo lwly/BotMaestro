@@ -139,3 +139,67 @@ function readAll(stream: NodeJS.ReadableStream): Promise<string> {
     stream.on("error", reject);
   });
 }
+
+describe("M3-2 重连对账（TECH §6.1）", () => {
+  it("断连→重连：缺口经 replay 补回原流（先 replay 再续流）", async () => {
+    const { server, host } = await makeDaemon();
+    try {
+      const proc = await host.spawn({
+        id: "turn:reconnect1",
+        argv: [
+          process.execPath,
+          "-e",
+          [
+            "console.log('before-1');",
+            "setTimeout(() => console.log('after-1'), 300);",
+            "setTimeout(() => console.log('after-2'), 600);",
+            "setTimeout(() => process.exit(0), 900);",
+          ].join(""),
+        ],
+        cwd: process.cwd(),
+        purpose: "turn",
+      });
+
+      // 收到第一段输出后模拟断连
+      await waitlines(proc.stdout, "before-1");
+      host.disconnect();
+
+      // 断连期间进程继续输出 after-1；重连后应补回
+      const collected: string[] = [];
+      const got = new Promise<void>((resolve) => {
+        proc.stdout.on("data", (c: Buffer) => {
+          collected.push(c.toString());
+          if (collected.join("").includes("after-2")) resolve();
+        });
+      });
+      await new Promise((r) => setTimeout(r, 200));
+      void host.list(); // 触发重连
+      const exit = await proc.exit;
+      expect(exit.code).toBe(0);
+      await Promise.race([got, new Promise((r) => setTimeout(r, 3000))]);
+      const all = collected.join("");
+      expect(all).toContain("after-1");
+      expect(all).toContain("after-2");
+      // 无重复：after-1 只出现一次
+      expect(all.split("after-1").length - 1).toBe(1);
+    } finally {
+      await host.disconnect();
+      await server.close();
+    }
+  });
+});
+
+function waitlines(stream: NodeJS.ReadableStream, needle: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    let out = "";
+    const onData = (c: Buffer): void => {
+      out += c.toString();
+      if (out.includes(needle)) {
+        stream.off("data", onData);
+        resolve();
+      }
+    };
+    stream.on("data", onData);
+    stream.on("error", reject);
+  });
+}

@@ -252,3 +252,28 @@ export const MobileDeviceSchema = z.object({
   pairedAt: z.string(),
 });
 export type MobileDevice = z.infer<typeof MobileDeviceSchema>;
+
+// ── M3-B 发送可靠性（TECH §6.1 三段式：out → daemon stdin → receipt） ──
+
+export const OutboxStatusSchema = z.enum([
+  /** 已落盘待送达 */
+  "out",
+  /** daemon 已写 stdin，收到回执 */
+  "receipt",
+  /** 明确 session-not-found；允许同 ref 重试 */
+  "undelivered",
+  /** 其它失败（断连/超时等）；保留待人工处理，不自动重发 */
+  "pending",
+]);
+export type OutboxStatus = z.infer<typeof OutboxStatusSchema>;
+
+export const OutboxEntrySchema = z.object({
+  ref: z.string().min(1),
+  sessionId: z.string().min(1),
+  text: z.string(),
+  status: OutboxStatusSchema,
+  /** ISO 时间（最近一次状态变更） */
+  ts: z.string(),
+  error: z.string().optional(),
+});
+export type OutboxEntry = z.infer<typeof OutboxEntrySchema>;

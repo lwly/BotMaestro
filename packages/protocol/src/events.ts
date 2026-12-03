@@ -138,6 +138,17 @@ export const SystemNoteEventSchema = z.object({
 });
 export type SystemNoteEvent = z.infer<typeof SystemNoteEventSchema>;
 
+/** 软提示（TECH §6.1）：回合连续 5 分钟无可见进展时发一次，不自动停止。 */
+export const STALL_IDLE_MS = 300_000;
+
+export const TurnStalledEventSchema = z.object({
+  ...baseEvent,
+  type: z.literal("turn.stalled"),
+  /** 已无进展的毫秒数（≥ STALL_IDLE_MS） */
+  idleMs: z.number().int().nonnegative(),
+});
+export type TurnStalledEvent = z.infer<typeof TurnStalledEventSchema>;
+
 export const RuntimeEventSchema = z.discriminatedUnion("type", [
   TurnStartedEventSchema,
   MessageDeltaEventSchema,
@@ -152,6 +163,7 @@ export const RuntimeEventSchema = z.discriminatedUnion("type", [
   TeamMemberCompletedEventSchema,
   TeamOrchestrationCompletedEventSchema,
   SystemNoteEventSchema,
+  TurnStalledEventSchema,
 ]);
 export type RuntimeEvent = z.infer<typeof RuntimeEventSchema>;
 

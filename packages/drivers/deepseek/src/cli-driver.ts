@@ -78,6 +78,7 @@ export class DeepSeekCliDriver implements EngineDriver {
     let cancelled = false;
     const proc = await this.host.spawn({
       id: `deepseek:turn:${turnId}`,
+      owner: ctx.threadId,
       argv: [this.bin(), "headless", "--json", "-", ...(this.opts.extraArgs ?? [])],
       cwd: ctx.cwd,
       env: process.env as Record<string, string>,

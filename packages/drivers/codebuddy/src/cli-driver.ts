@@ -187,6 +187,7 @@ export class CodeBuddyCliDriver implements EngineDriver {
       const mcpArgs = await prepareCodeBuddyMcpArgs(ctx);
       proc = await this.host.spawn({
         id: `codebuddy:turn:${turnId}`,
+        owner: ctx.threadId,
         argv: [
           bin,
           "-p",

@@ -121,6 +121,7 @@ export class CursorCliDriver implements EngineDriver {
       const mcpArgs = await prepareCursorMcpArgs(ctx);
       proc = await this.host.spawn({
         id: `cursor:turn:${turnId}`,
+        owner: ctx.threadId,
         argv: [
           bin,
           "-p",

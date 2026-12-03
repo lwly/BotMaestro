@@ -3,7 +3,7 @@ import { createCodexDriver } from "@botmaestro/driver-codex";
 import { createCursorDriver } from "@botmaestro/driver-cursor";
 import { createDeepSeekDriver } from "@botmaestro/driver-deepseek";
 import type { EngineDriver } from "@botmaestro/driver-core";
-import { createProcessHost } from "@botmaestro/driver-core";
+import { createProcessHost, DaemonProcessHost } from "@botmaestro/driver-core";
 import type { AgentUsage, EngineId, ModelCatalog, ProbeResult } from "@botmaestro/protocol";
 
 const ENGINE_ORDER: EngineId[] = [
@@ -37,12 +37,15 @@ export class DriverHost {
   private usageCache: UsageSnapshot | null = null;
   private usageLoading: Promise<UsageSnapshot> | null = null;
   private readonly usageListeners = new Set<UsageListener>();
+  /** daemon 宿主（daemon 模式）；对账/孤儿清理用，进程内模式为 null。 */
+  readonly daemonHost: DaemonProcessHost | null;
   /** 账号探测目标提供方（M2，AppContext 注入）；未注入时只探测默认账号。 */
   private accountTargetsProvider: AccountTargetsProvider | null = null;
 
   constructor(drivers?: Map<EngineId, EngineDriver>) {
     // M3：BOTMAESTRO_DAEMON_SOCKET 设置时进程统一由 daemon 持有；缺省进程内宿主（行为不变）
     const host = createProcessHost();
+    this.daemonHost = host instanceof DaemonProcessHost ? host : null;
     this.drivers = drivers ?? new Map<EngineId, EngineDriver>([
       ["cursor", createCursorDriver(host)],
       ["codex", createCodexDriver(host)],

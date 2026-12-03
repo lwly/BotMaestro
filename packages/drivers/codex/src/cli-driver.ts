@@ -102,6 +102,7 @@ export class CodexCliDriver implements EngineDriver {
     const imageArgs = (ctx.imagePaths ?? []).flatMap((p) => ["-i", p]);
     const proc = await this.host.spawn({
       id: `codex:turn:${turnId}`,
+      owner: ctx.threadId,
       argv: [
         this.bin(),
         "exec",

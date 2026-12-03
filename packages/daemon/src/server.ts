@@ -142,7 +142,11 @@ export class DaemonServer {
         const chunks = proc.ring.replay(sinceSeq ?? 0);
         return {
           procId,
-          chunks: chunks.map((c) => ({ fd: c.fd, data: Buffer.from(c.data, "utf8").toString("base64") })),
+          chunks: chunks.map((c) => ({
+            fd: c.fd,
+            data: Buffer.from(c.data, "utf8").toString("base64"),
+            seq: c.seq,
+          })),
           lastSeq: proc.ring.lastSeq,
         };
       }

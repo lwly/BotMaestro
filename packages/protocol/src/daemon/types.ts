@@ -47,6 +47,8 @@ export const DaemonReplayResultSchema = z.object({
       fd: z.enum(["stdout", "stderr"]),
       /** base64 编码 */
       data: z.string(),
+      /** 原 seq；客户端按 lastSeq 去重后按序回放 */
+      seq: z.number(),
     }),
   ),
   /** 已缓冲的最新 seq；后续 stream 帧从该序号之后开始（回放+续流去重） */

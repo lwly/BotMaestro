@@ -1730,6 +1730,44 @@
           }
         }
       }
+    },
+    "/sessions/{sessionId}/undelivered": {
+      "get": {
+        "tags": [
+          "Sessions"
+        ],
+        "operationId": "listUndelivered",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndeliveredList"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/sessions/{sessionId}/undelivered/{ref}/retry": {
+      "post": {
+        "tags": [
+          "Sessions"
+        ],
+        "operationId": "retryUndelivered",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2679,7 +2717,8 @@
               "team.member.started",
               "team.member.completed",
               "team.orchestration.completed",
-              "system.note"
+              "system.note",
+              "turn.stalled"
             ]
           }
         },
@@ -3597,6 +3636,60 @@
           },
           "interruptSettle": {
             "type": "boolean"
+          }
+        }
+      },
+      "OutboxEntry": {
+        "type": "object",
+        "required": [
+          "ref",
+          "sessionId",
+          "text",
+          "status",
+          "ts"
+        ],
+        "properties": {
+          "ref": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "out",
+              "receipt",
+              "undelivered",
+              "pending"
+            ]
+          },
+          "ts": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          }
+        }
+      },
+      "UndeliveredList": {
+        "type": "object",
+        "required": [
+          "sessionId",
+          "entries"
+        ],
+        "properties": {
+          "sessionId": {
+            "type": "string"
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OutboxEntry"
+            }
           }
         }
       }

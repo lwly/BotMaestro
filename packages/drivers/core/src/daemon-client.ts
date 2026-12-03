@@ -45,6 +45,8 @@ export class DaemonProcessHost implements ProcessHost {
   private readonly pending = new Map<string, Pending>();
   private readonly streams = new Map<string, { stdout: PushableStream; stderr: PushableStream }>();
   private readonly exits = new Map<string, (exit: ProcExit) => void>();
+  /** 每进程已收到的最大 seq（stream 帧去重 + 重连 replay 起点） */
+  private readonly lastSeqByProc = new Map<string, number>();
   private buffer = "";
   private connecting: Promise<void> | null = null;
 
@@ -101,19 +103,19 @@ export class DaemonProcessHost implements ProcessHost {
           this.onFrame(line);
         }
       });
+      socket.on("connect", () => {
+        // M3-2 重连对账（client 侧）：对每个仍注册的进程，replay 缺口后续流；
+        // 若进程在断连期间退出（清单里不在/alive=false），合成退出事件。
+        void this.resubscribeAfterReconnect().catch(() => {});
+      });
       socket.on("close", () => {
         this.socket = null;
-        // 断连时清空未决请求与流（M3-2 在此接对账）
+        // 断连：清未决请求；流注册保留（重连后 replay+续流，TECH §6.1）
         for (const [, pending] of this.pending) {
           clearTimeout(pending.timer);
           pending.reject(new Error("daemon 连接已断开"));
         }
         this.pending.clear();
-        for (const [, s] of this.streams) {
-          s.stdout.endStream();
-          s.stderr.endStream();
-        }
-        this.streams.clear();
       });
     });
     // 标记已处理避免 unhandledRejection；调用方 await 仍能拿到拒绝
@@ -143,6 +145,9 @@ export class DaemonProcessHost implements ProcessHost {
       return;
     }
     if (frame.kind === "stream") {
+      const seen = this.lastSeqByProc.get(frame.procId) ?? 0;
+      if (frame.seq <= seen) return; // 重连后 replay 与续流可能重叠，按 seq 去重
+      this.lastSeqByProc.set(frame.procId, frame.seq);
       const streams = this.streams.get(frame.procId);
       streams?.[frame.fd].pushChunk(frame.data);
       return;
@@ -152,6 +157,7 @@ export class DaemonProcessHost implements ProcessHost {
       streams?.stdout.endStream();
       streams?.stderr.endStream();
       this.streams.delete(frame.procId);
+      this.lastSeqByProc.delete(frame.procId);
       const resolveExit = this.exits.get(frame.procId);
       if (resolveExit) {
         this.exits.delete(frame.procId);
@@ -164,7 +170,6 @@ export class DaemonProcessHost implements ProcessHost {
   }
 
   async spawn(spec: ProcSpec): Promise<ProcHandle> {
-    const owner = `session:${spec.id}`;
     const result = await this.request<{ procId: string; pid: number }>("spawn", {
       id: spec.id,
       argv: spec.argv,
@@ -172,12 +177,13 @@ export class DaemonProcessHost implements ProcessHost {
       ...(spec.env ? { env: spec.env } : {}),
       ...(spec.stdin ? { stdin: spec.stdin } : {}),
       purpose: spec.purpose,
-      owner,
+      owner: spec.owner ?? `session:${spec.id}`,
     });
 
     const stdout = new PushableStream();
     const stderr = new PushableStream();
     this.streams.set(result.procId, { stdout, stderr });
+    this.lastSeqByProc.set(result.procId, 0);
 
     let exitResolve!: (exit: ProcExit) => void;
     let exitReject!: (err: Error) => void;
@@ -233,7 +239,10 @@ export class DaemonProcessHost implements ProcessHost {
   async replayChunks(
     procId: string,
     sinceSeq = 0,
-  ): Promise<{ chunks: Array<{ fd: "stdout" | "stderr"; data: string }>; lastSeq: number } | null> {
+  ): Promise<{
+    chunks: Array<{ fd: "stdout" | "stderr"; data: string; seq: number }>;
+    lastSeq: number;
+  } | null> {
     try {
       return await this.request("replay", { procId, sinceSeq });
     } catch (err) {
@@ -247,6 +256,55 @@ export class DaemonProcessHost implements ProcessHost {
     const result = await this.replayChunks(id);
     if (!result) return null;
     return result.chunks.map((c) => Buffer.from(c.data, "base64").toString("utf8")).join("");
+  }
+
+  /**
+   * 重连后续流（TECH §6.1「先 replay 再续流」）：
+   * 对每个仍注册的进程从本地已收 seq 之后拉缺口，再靠 daemon 广播续上；
+   * 进程若在断连期间退出，合成 exit（signal=daemon-restart）让等待方结束。
+   */
+  private async resubscribeAfterReconnect(): Promise<void> {
+    for (const procId of [...this.streams.keys()]) {
+      try {
+        const list = await this.request<Array<{ id: string; alive: boolean }>>("list", {});
+        const info = list.find((p) => p.id === procId);
+        if (!info || !info.alive) {
+          const resolveExit = this.exits.get(procId);
+          if (resolveExit) {
+            this.exits.delete(procId);
+            resolveExit({ code: null, signal: "daemon-restart" });
+          }
+          const streams = this.streams.get(procId);
+          streams?.stdout.endStream();
+          streams?.stderr.endStream();
+          this.streams.delete(procId);
+          this.lastSeqByProc.delete(procId);
+          continue;
+        }
+        const gap = await this.replayChunks(procId, this.lastSeqByProc.get(procId) ?? 0);
+        if (!gap) continue;
+        for (const chunk of gap.chunks) {
+          // 按 seq 去重：续流帧可能已把本地 seq 推高
+          const seen = this.lastSeqByProc.get(procId) ?? 0;
+          if (chunk.seq <= seen) continue;
+          this.lastSeqByProc.set(procId, chunk.seq);
+          const streams = this.streams.get(procId);
+          streams?.[chunk.fd].pushChunk(chunk.data);
+        }
+      } catch {
+        /* 单进程恢复失败不影响其它 */
+      }
+    }
+  }
+
+  /** 按 procId 直接请求 daemon kill（对账防孤儿用；接口方法只能杀 ProcHandle）。 */
+  async killById(procId: string): Promise<boolean> {
+    try {
+      const result = await this.request<{ ok: boolean }>("kill", { procId, sig: "SIGKILL" });
+      return result.ok === true;
+    } catch {
+      return false;
+    }
   }
 
   async disconnect(): Promise<void> {

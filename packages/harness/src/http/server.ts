@@ -17,6 +17,7 @@ import { createHealthRoutes } from "./routes/health.js";
 import { createSettingsRoutes } from "./routes/settings.js";
 import { createMobileDeviceRoutes } from "./routes/mobile-devices.js";
 import { createAgentAccountRoutes } from "./routes/agent-accounts.js";
+import { createUndeliveredRoutes } from "./routes/undelivered.js";
 import { createSyncRoutes } from "./routes/sync.js";
 import { createTurnRoutes } from "./routes/turns.js";
 
@@ -57,6 +58,7 @@ export function createApp(ctx: AppContext): Hono {
   app.route("/", createSettingsRoutes(ctx));
   app.route("/", createMobileDeviceRoutes(ctx));
   app.route("/", createAgentAccountRoutes(ctx));
+  app.route("/", createUndeliveredRoutes(ctx));
   app.route("/", createAccountRoutes(ctx));
   app.route("/", createSyncRoutes(ctx));
 

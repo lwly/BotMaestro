@@ -12,6 +12,8 @@ import { TeamOrchestrator } from "./runtime/team-orchestrator.js";
 import { TurnManager } from "./runtime/turn-manager.js";
 import { AccountService } from "./services/account-service.js";
 import { AgentAccountsService } from "./services/agent-accounts-service.js";
+import { reconcileDaemonProcs } from "./services/daemon-reconcile.js";
+import { StallWatch } from "./runtime/stall-watch.js";
 import { BotService } from "./services/bot-service.js";
 import { ProjectService } from "./services/project-service.js";
 import { SessionService } from "./services/session-service.js";
@@ -40,6 +42,8 @@ export class AppContext {
   readonly teams: TeamService;
   /** 引擎多账号目录管理（M2-A）。 */
   readonly agentAccounts: AgentAccountsService;
+  /** turn.stalled 软提示（M3-2）。 */
+  readonly stallWatch: StallWatch;
   readonly capabilities: CapabilityStore;
   /** 本次启动执行过的 v0.5→v0.6 迁移摘要；未迁移为 null（/health.lastMigration）。 */
   readonly lastMigration: MigrationSummary | null;
@@ -69,6 +73,7 @@ export class AppContext {
     teams: TeamService,
     lastMigration: MigrationSummary | null,
     agentAccounts: AgentAccountsService,
+    stallWatch: StallWatch,
   ) {    this.registry = registry;
     this.transcripts = transcripts;
     this.hub = hub;
@@ -86,6 +91,7 @@ export class AppContext {
     this.bots = bots;
     this.teams = teams;
     this.agentAccounts = agentAccounts;
+    this.stallWatch = stallWatch;
     this.capabilities = new CapabilityStore(config.dataDir);
     this.lastMigration = lastMigration;
     this.relay = null;
@@ -147,6 +153,7 @@ export class AppContext {
     const agentAccounts = new AgentAccountsService(settings, (engine) =>
       driverHost.getDriver(engine),
     );
+    const stallWatch = new StallWatch(hub);
     // 按账号用量探测（M2-4）：default 账号在前，其余账号经账号目录 env 注入
     driverHost.setAccountTargets(async (engine) => {
       const targets: AccountUsageTarget[] = [{ accountId: undefined, env: {} }];
@@ -178,7 +185,25 @@ export class AppContext {
       teams,
       lastMigration,
       agentAccounts,
+      stallWatch,
     );
+    // M3-2：daemon 模式启动对账（无认领 owner 的孤儿进程 kill）；turn.stalled 软提示
+    if (ctx.driverHost.daemonHost) {
+      void reconcileDaemonProcs(ctx.driverHost.daemonHost, registry)
+        .then(({ killed, kept }) => {
+          if (killed.length > 0) {
+            console.warn(
+              `daemon 对账：已清理 ${killed.length} 个无认领孤儿进程（${killed.join(", ")}）`,
+            );
+          }
+          if (kept.length > 0) {
+            console.info(`daemon 对账：保留 ${kept.length} 个有主进程并续流`);
+          }
+        })
+        .catch((err) => console.warn("daemon 对账失败（daemon 未就绪时稍后随重连生效）", err));
+    }
+    stallWatch.start();
+
     // 远程指挥：默认开启（BOTMAESTRO_RELAY_ENABLED=false 显式关闭），
     // 连接启动由 main.ts 负责
     if (config.relayEnabled) {
@@ -188,6 +213,7 @@ export class AppContext {
   }
 
   async shutdown(): Promise<void> {
+    this.stallWatch.stop();
     if (this.relay) {
       await this.relay.stop();
     }
