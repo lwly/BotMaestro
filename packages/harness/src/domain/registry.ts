@@ -189,8 +189,9 @@ export class Registry {
   }
 
   /**
-   * PATCH 会话：cwd/extraPrompt 显式 null 为「清除该字段」，
+   * PATCH 会话：cwd/extraPrompt/targetId/taskHostOf 显式 null 为「清除该字段」，
    * undefined 保持原值不动（对齐 patchBot 的 nullish 语义）。
+   * M5-1：targetId 更换时校验新对话对象存在（一会话一对象）。
    */
   async patchSession(
     dataDir: string,
@@ -198,6 +199,10 @@ export class Registry {
     patch: SessionPatch,
   ): Promise<SessionMeta> {
     const session = this.requireSession(sessionId);
+    // M5-1：targetId 不允许清除（null 无业务语义，防止产生无对话对象的坏会话）
+    if (patch.targetId === null) {
+      throw new AppError("VALIDATION", "targetId 不允许清除，只可更换为其它 Bot/小队", 400);
+    }
     const next: SessionMeta = { ...session };
     for (const [key, value] of Object.entries(patch)) {
       if (value === undefined) continue;
@@ -208,6 +213,9 @@ export class Registry {
       }
     }
     next.id = sessionId;
+    if (next.targetId) {
+      this.requireTarget(next.targetType, next.targetId);
+    }
     const idx = this.sessions.findIndex((s) => s.id === sessionId);
     this.sessions[idx] = next;
     await this.persistSessions(dataDir);

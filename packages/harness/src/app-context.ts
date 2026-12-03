@@ -169,6 +169,10 @@ export class AppContext {
     const stallWatch = new StallWatch(hub);
     const tasks = new TaskService(config.dataDir, sessions);
     await tasks.load();
+    // M5-1：会话宿主身份校验（删除/换 target 拦截）+ 回合生命周期钩子（task-turn）
+    // 注入 ChatService（构造顺序 ChatService 先于 TaskService，此处后置注入）。
+    sessions.setTaskHostGuard((sessionId, action) => tasks.guardTaskHost(sessionId, action));
+    chat.setTaskService(tasks);
     const scheduler = new SchedulerService(config.dataDir, chat, tasks);
     await scheduler.load();
     // 按账号用量探测（M2-4）：default 账号在前，其余账号经账号目录 env 注入
@@ -268,6 +272,8 @@ export class AppContext {
     }
     // M4-1 R5：清掉审批超时 timer（落盘行保留给下次启动恢复）
     this.broker.dispose();
+    // M5-1：释放 task-turn 钩子的 hub 监听
+    this.chat.dispose();
     await this.turns.cancelAll();
     this.hub.closeAll();
     await this.transcripts.drain();

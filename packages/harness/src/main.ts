@@ -17,6 +17,7 @@ import {
   MigrationError,
   type MigrationSummary,
 } from "./persistence/migrate-v06.js";
+import { migrateV08IfNeeded } from "./persistence/migrate-v08.js";
 
 const SHUTDOWN_MS = 10_000;
 
@@ -115,6 +116,23 @@ async function main(): Promise<void> {
   if (lastMigration) {
     console.info(
       `数据迁移完成：${lastMigration.projectCount} 个项目、${lastMigration.sessionCount} 个会话（备份见 <dataDir>/backup-v0.5/）`,
+    );
+  }
+
+  // M5-1：v0.7 → v0.8 会话宿主标记（taskHostOf）回填迁移；失败同进只读恢复模式
+  let migrationV08: Awaited<ReturnType<typeof migrateV08IfNeeded>> = null;
+  try {
+    migrationV08 = await migrateV08IfNeeded(config.dataDir);
+  } catch (err) {
+    if (err instanceof MigrationError) {
+      startRecoveryServer(config, err);
+      return;
+    }
+    throw err;
+  }
+  if (migrationV08) {
+    console.info(
+      `v0.8 数据迁移完成：回填 ${migrationV08.backfilledSessions} 个会话的任务宿主标记（备份见 <dataDir>/backup-v0.7/）`,
     );
   }
 

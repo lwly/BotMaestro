@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
-import type { Project, Task } from "@botmaestro/protocol";
+import type { Project, Task, TaskSetupState } from "@botmaestro/protocol";
 import {
+  computeTaskChange,
   createSchedule,
   createTask,
   deleteSchedule,
@@ -24,6 +25,13 @@ const COLUMNS: Array<{ key: Task["status"]; label: string }> = [
 const STATUS_LABEL: Record<Task["status"], string> = Object.fromEntries(
   COLUMNS.map((c) => [c.key, c.label]),
 ) as Record<Task["status"], string>;
+
+/** M5-1 两阶段标记展示文案。 */
+const SETUP_STATE_LABEL: Record<TaskSetupState, string> = {
+  none: "未准备",
+  prepared: "已准备待预检",
+  checked: "已预检",
+};
 
 /**
  * 任务看板（TECH v0.7 §3）：Task 寄生 Session——点开任务的对话就是会话列表里的一行。
@@ -124,17 +132,38 @@ export function TaskBoardModal({ open, onClose, projects }: Props) {
     switch (task.status) {
       case "pending":
         return [
+          // M5-1 两阶段：启动 = setup+check 一步；准备/预检 = 分步执行
           { label: "启动", run: () => run(task.id, { op: "start" }, "已启动") },
+          { label: "准备", run: () => run(task.id, { op: "setup" }, "已准备环境") },
+          ...(task.setupState === "prepared"
+            ? [{ label: "预检启动", run: () => run(task.id, { op: "check" }, "预检通过，已启动") }]
+            : []),
           { label: "规划", run: () => run(task.id, { op: "moves", to: "planning" }, "已流转") },
           { label: "放弃", run: () => run(task.id, { op: "discard", reason: "手动放弃" }, "已放弃"), danger: true },
         ];
       case "planning":
         return [
           { label: "启动", run: () => run(task.id, { op: "start" }, "已启动") },
+          { label: "准备", run: () => run(task.id, { op: "setup" }, "已准备环境") },
+          ...(task.setupState === "prepared"
+            ? [{ label: "预检启动", run: () => run(task.id, { op: "check" }, "预检通过，已启动") }]
+            : []),
           { label: "放弃", run: () => run(task.id, { op: "discard", reason: "手动放弃" }, "已放弃"), danger: true },
         ];
       case "running":
-        return [{ label: "送评审", run: () => run(task.id, { op: "moves", to: "review" }, "已流转") }];
+        return [
+          { label: "送评审", run: () => run(task.id, { op: "moves", to: "review" }, "已流转") },
+          // M5-1：相对基线的改动统计（commits/diffStat 缓存到 task.change）
+          {
+            label: "统计改动",
+            run: () => {
+              setError(null);
+              void computeTaskChange(task.id)
+                .then(() => reload())
+                .catch((err: unknown) => setError(err instanceof Error ? err.message : "计算改动失败"));
+            },
+          },
+        ];
       case "review":
         return [
           { label: "通过", run: () => run(task.id, { op: "review", verdict: "accept" }, "评审通过") },
@@ -144,6 +173,19 @@ export function TaskBoardModal({ open, onClose, projects }: Props) {
       default:
         return [];
     }
+  };
+
+  /** M5-1：改动统计摘要（缓存于 task.change）。 */
+  const changeSummary = (task: Task): string | null => {
+    if (!task.change) return null;
+    const { commits, dirtyFiles, diffStat } = task.change;
+    const additions = diffStat.reduce((sum, f) => sum + f.additions, 0);
+    const deletions = diffStat.reduce((sum, f) => sum + f.deletions, 0);
+    const parts = [`${commits} 提交`, `${dirtyFiles} 未提交文件`];
+    if (diffStat.length > 0) {
+      parts.push(`+${additions} −${deletions}（${diffStat.length} 文件）`);
+    }
+    return parts.join(" · ");
   };
 
   return (
@@ -175,6 +217,10 @@ export function TaskBoardModal({ open, onClose, projects }: Props) {
                       {task.deps.length > 0 && (
                         <p className="form-hint">依赖：{task.deps.map((d) => d.taskId).join("、")}</p>
                       )}
+                      {task.setupState && task.setupState !== "none" && (
+                        <p className="form-hint">准备状态：{SETUP_STATE_LABEL[task.setupState]}</p>
+                      )}
+                      {changeSummary(task) && <p className="form-hint">改动：{changeSummary(task)}</p>}
                       <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6 }}>
                         {cardActions(task).map((a) => (
                           <button

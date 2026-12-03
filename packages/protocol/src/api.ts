@@ -104,6 +104,8 @@ export const SessionMetaSchema = z.object({
   cwd: z.string().optional(),
   /** 会话级附加指令；追加在 system 提示末尾。 */
   extraPrompt: z.string().optional(),
+  /** 任务宿主标记（M5-1 双向绑定）：该会话承载的任务 id（TaskService 维护，1:1 寄生）。 */
+  taskHostOf: z.string().optional(),
 });
 export type SessionMeta = z.infer<typeof SessionMetaSchema>;
 

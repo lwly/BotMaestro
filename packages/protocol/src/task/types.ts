@@ -9,6 +9,14 @@ import type { EngineId } from "../common.js";
 
 export type TaskStatus = "pending" | "planning" | "running" | "review" | "done" | "discarded";
 
+/**
+ * 两阶段执行标记（M5-1，task-move-rules@v0.8 增量）：
+ *   none     = 未准备（缺省，兼容 v0.7 旧数据）
+ *   prepared = setup 完成（worktree 就绪），等待 check 预检
+ *   checked  = check 预检通过，已进入 running
+ */
+export type TaskSetupState = "none" | "prepared" | "checked";
+
 export type Task = {
   id: string;
   /** 宿主会话，1:1 */
@@ -17,11 +25,15 @@ export type Task = {
   title: string;
   detail?: string;
   status: TaskStatus;
+  /** 两阶段执行标记（M5-1）：阶段语义承载于此，不引入新 TaskStatus。 */
+  setupState?: TaskSetupState;
   /** 执行期才有 */
   workspace?: TaskWorkspace;
   plannedAt?: number;
   startedAt?: number;
   review?: TaskReview;
+  /** 最近一次 computeChange 的缓存（看板展示 diffStat；check 进入 running 时计算）。 */
+  change?: TaskChange;
   /** 依赖任务的改动从其分支继承 */
   deps: TaskDependency[];
   /** 重做时喂给新任务 */
@@ -38,6 +50,8 @@ export type TaskWorkspace = {
   branch: string;
   /** 起点，TaskChange 以此为界 */
   baseSha: string;
+  /** 主仓库根目录（M5-1 setup 记录：accept 合并/清理与 revise 重建的定位点） */
+  mainRepoDir?: string;
   repos: Array<{ projectId: string; dir: string; branch: string; readOnly?: boolean }>;
 };
 
@@ -46,6 +60,14 @@ export type TaskChange = {
   dirtyFiles: number;
   diffStat: Array<{ path: string; additions: number; deletions: number }>;
 };
+
+/** TaskChange 计算入口（M5-1）：harness git 采集所需的最小输入（worktree 目录 + 基线）。 */
+export type TaskChangeInput = Pick<Task, "workspace">;
+
+/** 空统计（inplace / 缺基线 / 采集失败前的合法缺省）。 */
+export function emptyTaskChange(): TaskChange {
+  return { commits: 0, dirtyFiles: 0, diffStat: [] };
+}
 
 export type TaskReview = {
   /** 接着改→running（worktree 删了重建）；重做→新建继承任务 */
@@ -70,6 +92,10 @@ export type ScheduledTarget =
 
 // ── 状态流转单点规则（TECH v0.7 §3.3）────────────────────────────────
 // UI 与 harness 都调用这里，禁止各自重写。初版规则沿用 antumi 语义。
+//
+// 版本记录（task-move-rules@v0.8，M5-1 评审结论）：流转表维持 v0.7 不变——
+// setup/check 两阶段不引入新 TaskStatus，阶段语义由 Task.setupState 承载；
+// 唯一增量是下方 checkSetup / checkCheckReady 两个入口校验（UI 与 harness 同步引用）。
 
 const ALLOWED_MOVES: Record<TaskStatus, readonly TaskStatus[]> = {
   pending: ["planning", "running", "discarded"],
@@ -128,6 +154,22 @@ export function checkStart(task: Pick<Task, "status" | "deps">, depsStatus: (tas
     throw new TaskMoveError(task.status, "running", "仅 pending/planning 可启动");
   }
   checkDepsDone(task.deps, depsStatus, "running");
+}
+
+// ── 两阶段入口校验（M5-1，task-move-rules@v0.8）──────────────────────
+
+/** setup 入口：仅 pending/planning 可准备环境（建 worktree / 写宿主会话 cwd）。 */
+export function checkSetup(task: Pick<Task, "status">): void {
+  if (task.status !== "pending" && task.status !== "planning") {
+    throw new TaskMoveError(task.status, "running", "仅 pending/planning 可 setup（两阶段第一步）");
+  }
+}
+
+/** check 入口：仅 setupState=prepared 可预检进入 running（checked 由 harness 服务层维护）。 */
+export function checkCheckReady(task: Pick<Task, "status" | "setupState">): void {
+  if (task.setupState !== "prepared") {
+    throw new TaskMoveError(task.status, "running", "任务未完成 setup（setupState 须为 prepared）");
+  }
 }
 
 /**

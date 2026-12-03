@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+  checkCheckReady,
   checkDepsDone,
   checkMove,
+  checkSetup,
   checkStart,
   deriveRedoTask,
+  emptyTaskChange,
   TaskMoveError,
   type Task,
   type TaskDependency,
@@ -57,6 +60,39 @@ describe("checkStart", () => {
   it("依赖未全部 done 不可启动", () => {
     expect(() => checkStart(task("pending", [{ taskId: "t1" }]), () => "running")).toThrow(/依赖未全部 done/);
     expect(() => checkStart(task("pending", [{ taskId: "t1" }]), () => "done")).not.toThrow();
+  });
+});
+
+describe("两阶段入口（M5-1，task-move-rules@v0.8）", () => {
+  const withSetupState = (
+    status: TaskStatus,
+    setupState?: Task["setupState"],
+  ): Pick<Task, "status" | "setupState" | "deps"> => ({ status, setupState, deps: [] });
+
+  it("checkSetup：仅 pending/planning 可 setup", () => {
+    expect(() => checkSetup(withSetupState("pending"))).not.toThrow();
+    expect(() => checkSetup(withSetupState("planning"))).not.toThrow();
+    expect(() => checkSetup(withSetupState("running"))).toThrow(TaskMoveError);
+    expect(() => checkSetup(withSetupState("review"))).toThrow(TaskMoveError);
+    expect(() => checkSetup(withSetupState("done"))).toThrow(TaskMoveError);
+  });
+
+  it("checkCheckReady：仅 prepared 可预检进入 running", () => {
+    expect(() => checkCheckReady(withSetupState("pending", "prepared"))).not.toThrow();
+    expect(() => checkCheckReady(withSetupState("planning", "prepared"))).not.toThrow();
+    // 未 setup / 已 checked / 缺省（旧数据）均拒绝
+    expect(() => checkCheckReady(withSetupState("pending"))).toThrow(/setupState 须为 prepared/);
+    expect(() => checkCheckReady(withSetupState("pending", "none"))).toThrow(TaskMoveError);
+    expect(() => checkCheckReady(withSetupState("pending", "checked"))).toThrow(TaskMoveError);
+  });
+
+  it("两阶段不改流转表：pending/planning→running 仍合法（兼容一步式 start）", () => {
+    expect(() => checkMove(task("pending"), "pending", "running")).not.toThrow();
+    expect(() => checkMove(task("planning"), "planning", "running")).not.toThrow();
+  });
+
+  it("emptyTaskChange 返回零统计", () => {
+    expect(emptyTaskChange()).toEqual({ commits: 0, dirtyFiles: 0, diffStat: [] });
   });
 });
 

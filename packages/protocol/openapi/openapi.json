@@ -2419,6 +2419,10 @@
           "extraPrompt": {
             "type": "string",
             "description": "会话级附加指令，追加在 system 末尾"
+          },
+          "taskHostOf": {
+            "type": "string",
+            "description": "任务宿主标记（M5-1 双向绑定）：该会话承载的任务 id"
           }
         }
       },
@@ -2454,12 +2458,15 @@
           },
           "extraPrompt": {
             "type": "string"
+          },
+          "taskHostOf": {
+            "type": "string"
           }
         }
       },
       "SessionPatch": {
         "type": "object",
-        "description": "重命名 / 置顶 / 归档 / 会话级 cwd 与附加指令（cwd、extraPrompt 显式 null 为清除）",
+        "description": "重命名 / 置顶 / 归档 / 会话级 cwd 与附加指令（cwd、extraPrompt 显式 null 为清除）；targetId 换对话对象、taskHostOf 维护宿主标记",
         "properties": {
           "name": {
             "type": "string",
@@ -2482,6 +2489,20 @@
               "string",
               "null"
             ]
+          },
+          "targetId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1
+          },
+          "taskHostOf": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1
           }
         }
       },

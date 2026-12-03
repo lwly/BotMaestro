@@ -39,6 +39,8 @@ export type SessionCreate = z.infer<typeof SessionCreateSchema>;
 /**
  * 会话 PATCH：cwd/extraPrompt 允许显式传 null，语义为「清除该字段」；
  * 缺省（undefined）则保持原值不动（对齐 BotPatchSchema 约定）。
+ * M5-1：targetId 允许更换对话对象（registry 校验对象存在）；
+ * taskHostOf 允许维护宿主标记（显式 null 为清除）。
  */
 export const SessionPatchSchema = z.object({
   name: z.string().min(1).optional(),
@@ -46,6 +48,8 @@ export const SessionPatchSchema = z.object({
   archived: z.boolean().optional(),
   cwd: z.string().nullish(),
   extraPrompt: z.string().nullish(),
+  targetId: z.string().min(1).nullish(),
+  taskHostOf: z.string().min(1).nullish(),
 });
 export type SessionPatch = z.infer<typeof SessionPatchSchema>;
 

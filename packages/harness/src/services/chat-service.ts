@@ -13,6 +13,7 @@ import type { EventHub } from "../events/event-hub.js";
 import type { TeamOrchestrator } from "../runtime/team-orchestrator.js";
 import type { DriverHost } from "../runtime/driver-host.js";
 import type { TurnManager } from "../runtime/turn-manager.js";
+import type { TaskService } from "./task-service.js";
 import { AppError } from "../http/middleware/error-handler.js";
 
 export type SendMessageResult =
@@ -28,6 +29,10 @@ export type SendMessageResult =
 
 export class ChatService {
   private readonly outbox: OutboxStore;
+  /** M5-1：任务服务（AppContext 后置注入，见 setTaskService）。 */
+  private tasks?: TaskService;
+  /** M5-1 task-turn 钩子的 hub 监听取消函数。 */
+  private lifecycleUnsub?: () => void;
 
   constructor(
     private readonly registry: Registry,
@@ -39,6 +44,30 @@ export class ChatService {
     private readonly hub?: EventHub,
   ) {
     this.outbox = new OutboxStore(dataDir);
+  }
+
+  /**
+   * M5-1 注入 TaskService（AppContext 构造顺序：ChatService 先于 TaskService）。
+   * 注入即挂 task-turn 钩子：宿主会话回合完成后，running 任务自动 move→review。
+   * turn.failed 不自动流转——保留 running 现场，便于排查后重试。
+   */
+  setTaskService(tasks: TaskService): void {
+    this.tasks = tasks;
+    if (!this.hub || this.lifecycleUnsub) return;
+    this.lifecycleUnsub = this.hub.tap((ev) => {
+      if (ev.type !== "turn.completed") return;
+      const task = tasks.findBySession(ev.threadId);
+      if (!task || task.status !== "running") return;
+      void tasks
+        .move(task.id, "review", "回合完成自动送评审（M5-1 task-turn 钩子）")
+        .catch((err) => console.warn("任务自动送评审失败", err));
+    });
+  }
+
+  /** 释放 task-turn 钩子监听（AppContext.shutdown 调用）。 */
+  dispose(): void {
+    this.lifecycleUnsub?.();
+    this.lifecycleUnsub = undefined;
   }
 
   /**
@@ -185,8 +214,20 @@ export class ChatService {
 
     const bot = this.registry.requireBot(session.targetId);
     const caps = await new CapabilityStore(this.dataDir).snapshot();
+    // M5-1 任务驱动执行：派发前按 taskHostOf 反查任务，宿主会话的回合 cwd
+    // 优先注入任务 worktree（turn-context 内再回落 session.cwd → project → bot）。
+    const hostTask = session.taskHostOf ? this.tasks?.find(session.taskHostOf) : undefined;
+    let taskWorkspaceDir: string | undefined;
+    if (
+      hostTask &&
+      hostTask.status !== "done" &&
+      hostTask.status !== "discarded" &&
+      hostTask.workspace?.kind === "worktree"
+    ) {
+      taskWorkspaceDir = hostTask.workspace.dir;
+    }
     const ctx = attachMcpConfigDir(
-      buildBotSessionTurnContext(this.registry, session, payload.text, caps, extra),
+      buildBotSessionTurnContext(this.registry, session, payload.text, caps, extra, taskWorkspaceDir),
       this.dataDir,
     );
     if (payload.images?.length) {

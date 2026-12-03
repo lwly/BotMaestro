@@ -735,6 +735,9 @@ export async function createTask(input: {
 export type TaskAction =
   | { op: "moves"; to: string }
   | { op: "start"; repoDir?: string }
+  /** M5-1 两阶段：setup 建环境（状态不变）、check 预检通过才 running。 */
+  | { op: "setup"; repoDir?: string }
+  | { op: "check" }
   | { op: "review"; verdict: "accept" | "revise" | "redo"; note?: string }
   | { op: "discard"; reason: string };
 
@@ -744,9 +747,13 @@ export async function taskAction(taskId: string, action: TaskAction): Promise<Ta
       ? { url: `${API}/tasks/${taskId}/moves`, body: { to: action.to } }
       : action.op === "start"
         ? { url: `${API}/tasks/${taskId}/start`, body: action.repoDir ? { repoDir: action.repoDir } : {} }
-        : action.op === "review"
-          ? { url: `${API}/tasks/${taskId}/review`, body: { verdict: action.verdict, ...(action.note ? { note: action.note } : {}) } }
-          : { url: `${API}/tasks/${taskId}/discard`, body: { reason: action.reason } };
+        : action.op === "setup"
+          ? { url: `${API}/tasks/${taskId}/setup`, body: action.repoDir ? { repoDir: action.repoDir } : {} }
+          : action.op === "check"
+            ? { url: `${API}/tasks/${taskId}/check`, body: {} }
+            : action.op === "review"
+              ? { url: `${API}/tasks/${taskId}/review`, body: { verdict: action.verdict, ...(action.note ? { note: action.note } : {}) } }
+              : { url: `${API}/tasks/${taskId}/discard`, body: { reason: action.reason } };
   const res = await apiFetch(path.url, {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -755,6 +762,14 @@ export async function taskAction(taskId: string, action: TaskAction): Promise<Ta
   if (!res.ok) throw new Error(await readError(res, "任务操作失败"));
   const body = (await res.json()) as { task?: Task; redoOf?: Task };
   return body.redoOf ?? body.task ?? ({} as Task);
+}
+
+/** M5-1：计算并返回任务改动统计（相对 baseSha；结果缓存到 task.change）。 */
+export async function computeTaskChange(taskId: string): Promise<Task> {
+  const res = await apiFetch(`${API}/tasks/${encodeURIComponent(taskId)}/change`);
+  if (!res.ok) throw new Error(await readError(res, "计算任务改动失败"));
+  const body = (await res.json()) as { task?: Task };
+  return body.task ?? ({} as Task);
 }
 
 export async function listSchedules(): Promise<ScheduleRecord[]> {

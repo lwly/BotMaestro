@@ -10,7 +10,9 @@ const TEAM_CAPTAIN_HINT = `你是小队队长。需要分派成员时，在回�
 
 /**
  * 按 session 构造 Turn 上下文（TECH §1.6）：
- *   cwd     = session.cwd ?? project.cwd ?? bot.cwd ?? process.cwd()
+ *   cwd     = taskWorkspaceDir ?? session.cwd ?? project.cwd ?? bot.cwd ?? process.cwd()
+ *             （M5-1 任务驱动执行：宿主会话关联任务且 workspace 存在时，cwd 优先取
+ *              任务 worktree；setup 已同步写入 session.cwd 作持久化兜底）
  *   system  = bot.prompt + project.sharedPrompt + session.extraPrompt
  *   threadId = sessionId
  */
@@ -26,6 +28,8 @@ export function buildBotSessionTurnContext(
   userMessage: string,
   caps?: CapabilitySnapshot,
   extra?: MessageCapabilities,
+  /** M5-1：宿主会话任务的 workspace.dir（由 ChatService 按 taskHostOf 查出后注入）。 */
+  taskWorkspaceDir?: string,
 ): TurnContext {
   const project = registry.getProject(session.projectId);
   if (!project) {
@@ -35,7 +39,7 @@ export function buildBotSessionTurnContext(
   if (!bot) {
     throw new AppError("NOT_FOUND", `Bot ${session.targetId} 不存在`, 404);
   }
-  const cwd = session.cwd ?? project.cwd ?? bot.cwd ?? process.cwd();
+  const cwd = taskWorkspaceDir ?? session.cwd ?? project.cwd ?? bot.cwd ?? process.cwd();
   const baseSystem = [
     bot.prompt,
     project.sharedPrompt,

@@ -45,6 +45,25 @@ export function createTaskRoutes(ctx: AppContext): Hono {
     return c.json({ task });
   });
 
+  // M5-1 两阶段：setup（建 worktree/写宿主会话 cwd，状态不变）→ check（预检→running）
+  app.post("/tasks/:taskId/setup", async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as { repoDir?: string };
+    const task = await ctx.tasks.setup(c.req.param("taskId"), body.repoDir ? { repoDir: body.repoDir } : {});
+    return c.json({ task });
+  });
+
+  app.post("/tasks/:taskId/check", async (c) => {
+    const task = await ctx.tasks.check(c.req.param("taskId"));
+    return c.json({ task });
+  });
+
+  // M5-1：TaskChange 计算（相对 baseSha 的 commits/dirtyFiles/diffStat，结果缓存到任务）
+  app.get("/tasks/:taskId/change", async (c) => {
+    ctx.tasks.get(c.req.param("taskId")); // 统一 404 语义
+    const change = await ctx.tasks.computeChange(c.req.param("taskId"));
+    return c.json({ change, task: ctx.tasks.get(c.req.param("taskId")) });
+  });
+
   app.post("/tasks/:taskId/review", async (c) => {
     const body = (await c.req.json().catch(() => null)) as { verdict?: string; note?: string } | null;
     if (body?.verdict !== "accept" && body?.verdict !== "revise" && body?.verdict !== "redo") {
