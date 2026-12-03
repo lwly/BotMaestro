@@ -1768,6 +1768,44 @@
           }
         }
       }
+    },
+    "/sessions/{sessionId}/steer": {
+      "post": {
+        "tags": [
+          "Sessions"
+        ],
+        "operationId": "steerSession",
+        "description": "steering 三级退化（TECH §7）：L1 真插话（引擎声明 steer）/ L2 打断并发送（≤20s）/ 超时降级普通中断+提示。",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "text"
+                ],
+                "properties": {
+                  "text": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {

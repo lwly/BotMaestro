@@ -20,6 +20,7 @@ const HARNESS_ROUTES = [
   { method: "post", path: "/sessions/:sessionId/messages" },
   { method: "get", path: "/sessions/:sessionId/undelivered" },
   { method: "post", path: "/sessions/:sessionId/undelivered/:ref/retry" },
+  { method: "post", path: "/sessions/:sessionId/steer" },
   { method: "get", path: "/sessions/:sessionId/events" },
   { method: "get", path: "/bots" },
   { method: "post", path: "/bots" },

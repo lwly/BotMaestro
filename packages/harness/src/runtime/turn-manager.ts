@@ -102,6 +102,37 @@ export class TurnManager {
     throw new AppError("NOT_FOUND", `Turn ${turnId} 不存在或已结束`, 404);
   }
 
+  /** 活跃回合查询（steering L2 前置校验）。 */
+  getActive(threadId: string): { turnId: string } | null {
+    const rec = this.activeByThread.get(threadId);
+    return rec ? { turnId: rec.turnId } : null;
+  }
+
+  /**
+   * 等待回合结束事件（steering L2：打断后等回合结束再发送，上限 20s）。
+   * v0.7 全部引擎 interruptSettle=false，「回合结束」即等价于进程收尾；
+   * interruptSettle=true 的引擎需在此扩展等待 ProcHandle 退出（TODO M4）。
+   */
+  waitTurnEnd(turnId: string, timeoutMs: number): Promise<boolean> {
+    return new Promise((resolve) => {
+      const unsub = this.hub.tap((ev: RuntimeEvent) => {
+        if (
+          (ev.type === "turn.completed" || ev.type === "turn.failed") &&
+          ev.turnId === turnId
+        ) {
+          cleanup(true);
+        }
+      });
+      const timer = setTimeout(() => cleanup(false), timeoutMs);
+      timer.unref();
+      function cleanup(result: boolean): void {
+        clearTimeout(timer);
+        unsub();
+        resolve(result);
+      }
+    });
+  }
+
   async cancelAll(): Promise<void> {
     const jobs = [...this.activeByThread.values()].map(async (rec) => {
       try {

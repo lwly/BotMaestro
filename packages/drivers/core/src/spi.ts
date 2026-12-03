@@ -84,6 +84,12 @@ export interface EngineDriver {
    * driver 自行解析二进制与登录参数；env 由调用方给出账号目录注入。
    */
   loginWith?(accountEnv: Record<string, string>, host: ProcessHost): Promise<ProcHandle>;
+  /**
+   * L1 真插话（TECH §7；capabilities.steer 为真才实现）：严格消息——确认回合
+   * 在跑才写出，不排队不新开回合。返回 "refused" 时调用方记 steer-refused:<ref>
+   * 并**不降级重试**。未实现的引擎走 L2 打断并发送。
+   */
+  steer?(turnId: string, text: string): Promise<"ok" | "refused">;
   startTurn(
     ctx: TurnContext,
     sink: (ev: RuntimeEvent) => void,

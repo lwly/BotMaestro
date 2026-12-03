@@ -10,6 +10,7 @@ import type { Registry } from "../domain/registry.js";
 import { saveUploads } from "../persistence/uploads.js";
 import type { TranscriptStore } from "../persistence/transcript-store.js";
 import type { TeamOrchestrator } from "../runtime/team-orchestrator.js";
+import type { DriverHost } from "../runtime/driver-host.js";
 import type { TurnManager } from "../runtime/turn-manager.js";
 import { AppError } from "../http/middleware/error-handler.js";
 
@@ -30,6 +31,7 @@ export class ChatService {
     private readonly turns: TurnManager,
     private readonly orchestrator: TeamOrchestrator,
     private readonly dataDir: string,
+    private readonly drivers?: DriverHost,
   ) {
     this.outbox = new OutboxStore(dataDir);
   }
@@ -86,6 +88,63 @@ export class ChatService {
   async listUndelivered(sessionId: string): Promise<OutboxEntry[]> {
     const latest = await this.outbox.latestByRef(sessionId);
     return latest.filter((e) => e.status === "undelivered");
+  }
+
+  /**
+   * 插话入口（TECH §7 三级退化）：
+   * L1 真插话——capabilities.steer 且 driver 实现 steer()；引擎拒绝记
+   * steer-refused 并不降级重试。
+   * L2 打断并发送——interrupt 后等回合结束（上限 20s）再常规发送；超时降级为
+   * 普通中断 + 提示（文本不自动发出）。
+   * L3 普通中断——现状 interruptTurn 不变。
+   */
+  async steer(
+    sessionId: string,
+    body: { text?: unknown },
+  ): Promise<
+    | { mode: "steered"; turnId: string }
+    | { mode: "steer-refused"; turnId: string }
+    | { mode: "interrupted-and-sent"; turnId: string; newTurnId: string }
+    | { mode: "interrupted-timeout"; turnId: string; note: string }
+  > {
+    if (typeof body.text !== "string" || !body.text.trim()) {
+      throw new AppError("VALIDATION", "text 不能为空", 400);
+    }
+    const text = body.text;
+    const session = this.registry.requireSession(sessionId);
+    const active = this.turns.getActive(sessionId);
+    if (!active) {
+      throw new AppError("NOT_FOUND", "当前没有进行中的回合，直接发送即可", 404);
+    }
+
+    // L1：引擎真插话
+    const engine =
+      session.targetType === "team" ? undefined : this.registry.requireBot(session.targetId).engine;
+    const driver = engine ? this.drivers?.getDriver(engine) : undefined;
+    if (driver?.capabilities.steer && driver.steer) {
+      const result = await driver.steer(active.turnId, text);
+      if (result === "refused") {
+        // 引擎拒绝（如回合已换）：不降级重试（TECH §7 红线）
+        return { mode: "steer-refused", turnId: active.turnId };
+      }
+      return { mode: "steered", turnId: active.turnId };
+    }
+
+    // L2：打断并发送（所有引擎）
+    await this.turns.interruptTurn(active.turnId);
+    if (session.targetType === "team") {
+      this.orchestrator.abortThread(sessionId);
+    }
+    const settled = await this.turns.waitTurnEnd(active.turnId, 20_000);
+    if (!settled) {
+      return {
+        mode: "interrupted-timeout",
+        turnId: active.turnId,
+        note: "已发出中断但回合未在 20s 内结束，文本未自动发送；请稍后直接重发",
+      };
+    }
+    const sent = await this.sendMessage(sessionId, { text });
+    return { mode: "interrupted-and-sent", turnId: active.turnId, newTurnId: sent.turnId };
   }
 
   private async dispatch(
