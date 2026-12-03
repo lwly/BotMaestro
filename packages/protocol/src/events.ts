@@ -6,6 +6,12 @@ const baseEvent = {
   threadId: z.string().min(1),
   turnId: z.string().min(1),
   ts: z.string().datetime().optional(),
+  /**
+   * 幂等键（M4-2）：客户端据此对重放/补发流做语义级去重，只处理一次。
+   * 由 EventHub.publish 按 dedupKeyOf 规则生成并落盘；缺失时为 undefined，
+   * 客户端对无 dedupKey 的事件保持原有行为。
+   */
+  dedupKey: z.string().min(1).optional(),
 };
 
 export const TurnStartedEventSchema = z.object({
@@ -89,6 +95,7 @@ export const EngineUnavailableEventSchema = z.object({
   reason: z.string(),
   threadId: z.string().optional(),
   turnId: z.string().optional(),
+  dedupKey: z.string().min(1).optional(),
 });
 export type EngineUnavailableEvent = z.infer<typeof EngineUnavailableEventSchema>;
 
@@ -125,6 +132,7 @@ export const TeamOrchestrationCompletedEventSchema = z.object({
   threadId: z.string().min(1),
   turnId: z.string().min(1),
   teamId: z.string().min(1),
+  dedupKey: z.string().min(1).optional(),
 });
 export type TeamOrchestrationCompletedEvent = z.infer<
   typeof TeamOrchestrationCompletedEventSchema
@@ -152,6 +160,7 @@ export const TurnQueuedEventSchema = z.object({
   turnId: z.string().min(1).optional(),
   /** 排队深度（1 = 队首，当前轮次结束后最先启动）。 */
   position: z.number().int().positive(),
+  dedupKey: z.string().min(1).optional(),
 });
 export type TurnQueuedEvent = z.infer<typeof TurnQueuedEventSchema>;
 
@@ -208,6 +217,30 @@ export type SseRuntimeEvent = z.infer<typeof SseRuntimeEventSchema>;
 export function parseRuntimeEventLine(line: string): RuntimeEvent {
   const json = JSON.parse(line) as unknown;
   return RuntimeEventSchema.parse(json);
+}
+
+// ── M4-2 事件幂等键 ─────────────────────────────────────────────────────
+
+/**
+ * 事件幂等键（M4-2）：稳定组合 `threadId:turnId:type:seq`。
+ *
+ * 规则：
+ * - seq 为事件在 thread 内的单调序号（即 SSE sseId 的数值）；
+ * - threadId / turnId / type 任一缺失、或 seq 非正整数时返回 undefined
+ *   （调用方不强造键，客户端对无键事件保持原有行为）；
+ * - 同一语义事件无论经实时推送、SSE 重放还是 relay 补发到达，键值一致。
+ */
+export function dedupKeyOf(
+  threadId: string,
+  turnId: string,
+  type: string,
+  seq: number | string,
+): string | undefined {
+  if (!threadId || !turnId || !type) return undefined;
+  const n =
+    typeof seq === "number" ? seq : Number.parseInt(seq, 10);
+  if (!Number.isSafeInteger(n) || n <= 0) return undefined;
+  return `${threadId}:${turnId}:${type}:${n}`;
 }
 // ── steering L1 unsettled 窗口（TECH §7；阈值按引擎实测调整） ──────────
 /** 插话写出后 ≤30s 未答复：视为引擎仍在工作，回合结束判定延后。 */

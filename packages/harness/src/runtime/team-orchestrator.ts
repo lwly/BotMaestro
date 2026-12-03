@@ -1,6 +1,6 @@
 import { parseAssignmentsFromCaptainText } from "@botmaestro/protocol";
-import type { SessionMeta, TeamMeta } from "@botmaestro/protocol";
-import type { TranscriptStore } from "../persistence/transcript-store.js";
+import type { RuntimeEvent, SessionMeta, TeamMeta } from "@botmaestro/protocol";
+import type { TranscriptLine, TranscriptStore } from "../persistence/transcript-store.js";
 import {
   attachMcpConfigDir,
   buildCaptainSummaryTurnContext,
@@ -274,10 +274,8 @@ export class TeamOrchestrator {
     threadId: string,
     turnId: string,
   ): Promise<{ seen: boolean; failed: boolean; messageZh?: string }> {
-    const lines = await this.transcripts.readAll(threadId);
-    for (const line of lines) {
-      if (line.kind !== "runtime") continue;
-      const ev = line.event;
+    const events = await this.readTurnEventsSafe(threadId, turnId);
+    for (const { event: ev } of events) {
       if (ev.turnId !== turnId) continue;
       if (ev.type === "turn.failed") {
         return { seen: true, failed: true, messageZh: ev.messageZh };
@@ -294,15 +292,36 @@ export class TeamOrchestrator {
   }
 
   private async readTurnText(threadId: string, turnId: string): Promise<string> {
-    const lines = await this.transcripts.readAll(threadId);
+    const events = await this.readTurnEventsSafe(threadId, turnId);
     let text = "";
-    for (const line of lines) {
-      if (line.kind !== "runtime") continue;
-      const ev = line.event;
+    for (const { event: ev } of events) {
       if (ev.type === "message.delta" && ev.turnId === turnId) {
         text += ev.delta;
       }
     }
     return text;
+  }
+
+  /**
+   * M4-2：优先走 readTurnEvents 的 turn 行号索引（只解析命中行），
+   * 读不到（索引未收录/异常）再降级 readAll 全量兜底，保证正确性。
+   */
+  private async readTurnEventsSafe(
+    threadId: string,
+    turnId: string,
+  ): Promise<{ sseId: string; event: RuntimeEvent }[]> {
+    try {
+      const events = await this.transcripts.readTurnEvents(threadId, turnId);
+      if (events.length > 0) return events;
+    } catch (err) {
+      console.warn("readTurnEvents 索引查询失败，降级 readAll", err);
+    }
+    const lines = await this.transcripts.readAll(threadId);
+    return lines
+      .filter(
+        (line): line is Extract<TranscriptLine, { kind: "runtime" }> =>
+          line.kind === "runtime" && line.event.turnId === turnId,
+      )
+      .map((line) => ({ sseId: line.sseId, event: line.event }));
   }
 }
