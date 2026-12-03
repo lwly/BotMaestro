@@ -401,8 +401,18 @@ export class TaskService {
   }
 
   /**
-   * worktree 就绪（幂等）：已登记且目录存在直接复用；目录缺失按登记分支重建
-   * （revise 语义，保留已完成工作）；首次创建则从主仓库 HEAD 建分支并继承依赖分支。
+   * worktree 就绪（幂等）：已登记且目录存在直接复用；目录缺失或登记失效时
+   * 清理现场后按登记分支重建（revise 语义，保留已完成工作）；首次创建则从
+   * 主仓库 HEAD 建分支并继承依赖分支。
+   *
+   * 现场清理（M5-1 修复：残留登记簿死锁）：
+   *   - git 侧登记残留：目录被外部 rm -rf 但 .git/worktrees/<id> 登记仍在，
+   *     直接 worktree add 报 "missing but already registered worktree" → 先 prune；
+   *   - 目录残留但登记失效：删除残留目录（该路径为本任务专属 worktree 路径，
+   *     且已排除「正常登记」情形才走到这里），避免 add 到非空/非登记目录；
+   *   - prune 顺序敏感：必须在目录不存在之后执行——目录存在（哪怕空目录）
+   *     时 prune 不会清理对应登记。prune 只清「目录缺失」的登记，不误伤其他
+   *     正常 worktree。
    */
   private async ensureWorktree(task: Task, repoDir: string): Promise<TaskWorkspace> {
     const shortId = task.id.replace(/^task-/, "").slice(0, 8);
@@ -410,9 +420,18 @@ export class TaskService {
     const branch = existing?.branch ?? `task/${shortId}`;
     const dir = existing?.dir ?? join(repoDir, "..", "worktrees", shortId);
 
-    if (existing && (await pathExists(existing.dir))) {
+    // 复用条件收紧为「目录存在且仍被 git 登记」：目录在但登记失效时不能复用，
+    // 否则 check 预检（登记校验）与 setup 互为死循环（check 提示重新 setup，
+    // setup 又原样复用未登记目录）。
+    if (existing && (await pathExists(existing.dir)) && (await this.isRegisteredWorktree(existing.dir))) {
       return existing;
     }
+
+    // 清理现场（顺序敏感：先清目录，再 prune 清残留登记）
+    if (await pathExists(dir)) {
+      await rmIfExists(dir);
+    }
+    await this.git(["worktree", "prune"], repoDir).catch(() => {});
 
     await mkdir(dir, { recursive: true });
     const branchExists = await this.git(["rev-parse", "--verify", `refs/heads/${branch}`], repoDir)
@@ -470,16 +489,27 @@ export class TaskService {
     }
   }
 
+  /**
+   * 目录是否仍是主仓库登记的 worktree（M5-1）。git 命令失败（目录不是仓库 /
+   * 登记已损坏）一律视为未登记，供 ensureWorktree 复用判定与 check 预检共用。
+   */
+  private async isRegisteredWorktree(dir: string): Promise<boolean> {
+    const normalized = await realpathOrNull(dir);
+    try {
+      const list = await this.git(["worktree", "list", "--porcelain"], dir);
+      const listed = list
+        .split("\n")
+        .filter((line) => line.startsWith("worktree "))
+        .map((line) => line.slice("worktree ".length).trim());
+      return listed.some((p) => p === dir || (normalized !== null && p === normalized));
+    } catch {
+      return false;
+    }
+  }
+
   /** 预检子项：目录必须仍是主仓库登记的 worktree（防目录被挪用为普通仓库）。 */
   private async assertRegisteredWorktree(dir: string): Promise<void> {
-    const normalized = await realpathOrNull(dir);
-    const list = await this.git(["worktree", "list", "--porcelain"], dir);
-    const listed = list
-      .split("\n")
-      .filter((line) => line.startsWith("worktree "))
-      .map((line) => line.slice("worktree ".length).trim());
-    const ok = listed.some((p) => p === dir || (normalized !== null && p === normalized));
-    if (!ok) {
+    if (!(await this.isRegisteredWorktree(dir))) {
       throw new AppError("CONFLICT", `目录 ${dir} 不是登记中的 worktree，请重新 setup`, 409);
     }
   }
