@@ -15,13 +15,16 @@ import type { DriverHost } from "../runtime/driver-host.js";
 import type { TurnManager } from "../runtime/turn-manager.js";
 import { AppError } from "../http/middleware/error-handler.js";
 
-export type SendMessageResult = {
-  turnId: string;
-  threadId: string;
-  status: "started";
-  /** 三段式发送引用（outbox 状态机/重试用） */
-  ref: string;
-};
+export type SendMessageResult =
+  | { turnId: string; threadId: string; status: "started"; ref: string }
+  | {
+      turnId: string;
+      threadId: string;
+      status: "queued";
+      /** 排队深度（1 = 队首，当前轮次结束后最先启动）。 */
+      queuePosition: number;
+      ref: string;
+    };
 
 export class ChatService {
   private readonly outbox: OutboxStore;
@@ -164,7 +167,10 @@ export class ChatService {
   private async dispatch(
     sessionId: string,
     payload: z.infer<typeof SendMessageRequestSchema>,
-  ): Promise<{ turnId: string; threadId: string; status: "started" }> {
+  ): Promise<
+    | { turnId: string; threadId: string; status: "started" }
+    | { turnId: string; threadId: string; status: "queued"; queuePosition: number }
+  > {
     const session = this.registry.requireSession(sessionId);
 
     const extra = {
@@ -197,8 +203,17 @@ export class ChatService {
       ...(payload.images?.length ? { images: payload.images } : {}),
     });
 
-    const { turnId, threadId } = await this.turns.startBotTurn(withHistory, bot);
-    return { turnId, threadId, status: "started" };
+    // M4-1 R7：用户消息入口开启排队——同会话生成中受理入队而非 409 拒绝
+    const result = await this.turns.startBotTurn(withHistory, bot, { queue: true });
+    if (result.status === "queued") {
+      return {
+        turnId: result.turnId,
+        threadId: result.threadId,
+        status: "queued",
+        queuePosition: result.queuePosition,
+      };
+    }
+    return { turnId: result.turnId, threadId: result.threadId, status: "started" };
   }
 
   /**

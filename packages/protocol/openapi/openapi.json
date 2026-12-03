@@ -2960,7 +2960,15 @@
           },
           "status": {
             "type": "string",
-            "const": "started"
+            "enum": [
+              "started",
+              "queued"
+            ]
+          },
+          "queuePosition": {
+            "type": "number",
+            "minimum": 1,
+            "multipleOf": 1
           }
         }
       },

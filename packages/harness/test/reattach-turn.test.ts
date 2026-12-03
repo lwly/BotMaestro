@@ -1,0 +1,217 @@
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import type { RuntimeEvent } from "@botmaestro/protocol";
+import type { BotMeta } from "@botmaestro/protocol";
+import type { EngineDriver, TurnContext, TurnHandle } from "@botmaestro/driver-core";
+import type { DaemonProcInfo } from "@botmaestro/protocol";
+import { EventHub } from "../src/events/event-hub.js";
+import { TranscriptStore } from "../src/persistence/transcript-store.js";
+import { TurnManager } from "../src/runtime/turn-manager.js";
+import { findOpenTurnId, reattachKeptTurns } from "../src/services/daemon-reconcile.js";
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((r) => setTimeout(r, ms));
+}
+
+const ctx = (threadId: string): TurnContext =>
+  ({ threadId, projectId: "p", botId: "b", system: "", userMessage: "", cwd: "/tmp" }) as TurnContext;
+const bot = { engine: "codex", id: "b" } as BotMeta;
+
+/** 可控 driver：startTurn 返回永不自行结束的回合（turnId 递增唯一）；interrupt 发 turn.failed。 */
+function hangingDriver(interrupted: string[]): EngineDriver {
+  let seq = 0;
+  return {
+    engine: "codex",
+    capabilities: {},
+    async startTurn(ctxParam: TurnContext, sink: (ev: RuntimeEvent) => void): Promise<TurnHandle> {
+      const turnId = `t-${++seq}`;
+      sink({ v: 1, type: "turn.started", threadId: ctxParam.threadId, turnId, botId: "b" });
+      return {
+        turnId,
+        interrupt: async () => {
+          interrupted.push(turnId);
+          sink({
+            v: 1,
+            type: "turn.failed",
+            threadId: ctxParam.threadId,
+            turnId,
+            code: "INTERRUPTED",
+            messageZh: "用户已停止生成",
+          });
+        },
+      };
+    },
+    interrupt: async (turnId: string) => {
+      interrupted.push(turnId);
+    },
+    respondApproval: async () => {},
+  } as unknown as EngineDriver;
+}
+
+describe("TurnManager.reattach（M4-1 R6）", () => {
+  it("回挂后 getActive/interruptTurn 可用；turn.completed 到达释放槽位", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "bm-reattach-"));
+    const store = new TranscriptStore(dir);
+    const hub = new EventHub(store);
+    const interrupted: string[] = [];
+    const driver = hangingDriver(interrupted);
+    const turns = new TurnManager(
+      { getDriver: () => driver } as never,
+      hub,
+      { track() {} } as never,
+      8,
+    );
+
+    expect(turns.reattach("s1", "t1", driver)).toBe(true);
+    expect(turns.getActive("s1")).toEqual({ turnId: "t1" });
+
+    // 已占用槽位拒绝重复回挂
+    expect(turns.reattach("s1", "t2", driver)).toBe(false);
+    expect(turns.getActive("s1")).toEqual({ turnId: "t1" });
+
+    // interruptTurn 经回挂的 driver.interrupt 生效并释放槽位
+    const res = await turns.interruptTurn("t1");
+    expect(res).toEqual({ threadId: "s1" });
+    expect(interrupted).toEqual(["t1"]);
+    expect(turns.getActive("s1")).toBeNull();
+
+    // 再次回挂：终结事件经 hub 监听释放槽位（turn.reattached 已落盘）
+    expect(turns.reattach("s1", "t1", driver)).toBe(true);
+    await hub.publish("s1", { v: 1, type: "turn.completed", threadId: "s1", turnId: "t1" });
+    await sleep(20);
+    expect(turns.getActive("s1")).toBeNull();
+
+    const lines = await store.readAll("s1");
+    expect(
+      lines.some(
+        (l) => l.kind === "runtime" && l.event?.type === "turn.reattached" && l.event?.turnId === "t1",
+      ),
+    ).toBe(true);
+  });
+
+  it("回挂槽位上 markSteered 宽限窗口语义保持", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "bm-reattach-steer-"));
+    const store = new TranscriptStore(dir);
+    const hub = new EventHub(store);
+    const driver = hangingDriver([]);
+    const turns = new TurnManager(
+      { getDriver: () => driver } as never,
+      hub,
+      { track() {} } as never,
+      8,
+    );
+    expect(turns.reattach("s1", "t1", driver)).toBe(true);
+    turns.markSteered("t1");
+    await hub.publish("s1", { v: 1, type: "turn.completed", threadId: "s1", turnId: "t1" });
+    await sleep(20);
+    // 窗口内结束：延迟 3s 宽限释放，此刻槽位仍在
+    expect(turns.getActive("s1")).toEqual({ turnId: "t1" });
+  });
+});
+
+describe("排队队列（M4-1 R7，TurnManager 层）", () => {
+  it("busy 时入队，队首轮次结束后自动出队；超限抛 TOO_MANY_TURNS", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "bm-queue-"));
+    const store = new TranscriptStore(dir);
+    const hub = new EventHub(store);
+    const interrupted: string[] = [];
+    const driver = hangingDriver(interrupted);
+    // maxGlobalActiveTurns=2：活跃上限 2，同时是 per-session 队列上限
+    const turns = new TurnManager(
+      { getDriver: () => driver } as never,
+      hub,
+      { track() {} } as never,
+      2,
+    );
+
+    const first = await turns.startBotTurn(ctx("s1"), bot);
+    expect(first.status).toBe("started");
+
+    const queued1 = await turns.startBotTurn(ctx("s1"), bot, { queue: true });
+    expect(queued1.status).toBe("queued");
+    expect(queued1.queuePosition).toBe(1);
+    const queued2 = await turns.startBotTurn(ctx("s1"), bot, { queue: true });
+    expect(queued2.status).toBe("queued");
+    expect(queued2.queuePosition).toBe(2);
+
+    await expect(turns.startBotTurn(ctx("s1"), bot, { queue: true })).rejects.toMatchObject({
+      code: "TOO_MANY_TURNS",
+      status: 429,
+    });
+
+    // 打断队首：释放槽位并自动出队启动 queued1（turnId 递增：t-1, t-2, t-3）
+    await turns.interruptTurn(first.turnId);
+    await sleep(30);
+    expect(turns.getActive("s1")?.turnId).toBe("t-2");
+
+    // queued 轮次结束后继续出队
+    await turns.interruptTurn("t-2");
+    await sleep(30);
+    expect(turns.getActive("s1")?.turnId).toBe("t-3");
+
+    await turns.interruptTurn("t-3");
+    await sleep(30);
+    expect(turns.getActive("s1")).toBeNull();
+  });
+});
+
+describe("reattachKeptTurns（M4-1 R6，daemon 对账回挂）", () => {
+  it("keep 的存活 turn 进程按 transcript 未终结 turn 回挂", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "bm-kept-"));
+    const store = new TranscriptStore(dir);
+    // sess-a：t-open 未终结；sess-b：回合已终结（无可认领）
+    await store.append("sess-a", {
+      kind: "runtime",
+      sseId: "1",
+      event: { v: 1, type: "turn.started", threadId: "sess-a", turnId: "t-open", botId: "eng" },
+    });
+    await store.append("sess-b", {
+      kind: "runtime",
+      sseId: "1",
+      event: { v: 1, type: "turn.started", threadId: "sess-b", turnId: "t-done", botId: "eng" },
+    });
+    await store.append("sess-b", {
+      kind: "runtime",
+      sseId: "2",
+      event: { v: 1, type: "turn.completed", threadId: "sess-b", turnId: "t-done" },
+    });
+    expect(await findOpenTurnId(store, "sess-a")).toBe("t-open");
+    expect(await findOpenTurnId(store, "sess-b")).toBeNull();
+
+    const reattachCalls: Array<{ threadId: string; turnId: string }> = [];
+    const registry = {
+      getSession: (id: string) =>
+        id === "sess-a" || id === "sess-b"
+          ? { id, targetType: "bot", targetId: "eng" }
+          : undefined,
+      getBot: () => ({ id: "eng", engine: "codex" }),
+    } as never;
+    const driver = hangingDriver([]);
+    const reattached = await reattachKeptTurns(
+      {
+        turns: {
+          reattach: (threadId: string, turnId: string) => {
+            reattachCalls.push({ threadId, turnId });
+            return true;
+          },
+        },
+        transcripts: store,
+        registry,
+        getDriver: () => driver,
+      },
+      [
+        { id: "turn:1", pid: 1, purpose: "turn", owner: "sess-a", alive: true },
+        { id: "turn:2", pid: 2, purpose: "probe", owner: "sess-a", alive: true },
+        { id: "turn:3", pid: 3, purpose: "turn", owner: "sess-b", alive: true },
+        { id: "turn:4", pid: 4, purpose: "turn", owner: "sess-gone", alive: true },
+        { id: "turn:5", pid: 5, purpose: "turn", owner: "sess-a", alive: false },
+        { id: "turn:6", pid: 6, purpose: "turn", owner: "session:turn:6", alive: true },
+      ] as DaemonProcInfo[],
+    );
+
+    expect(reattached).toEqual(["sess-a"]);
+    expect(reattachCalls).toEqual([{ threadId: "sess-a", turnId: "t-open" }]);
+  });
+});

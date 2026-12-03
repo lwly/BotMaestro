@@ -64,7 +64,10 @@ export type SendMessageRequest = z.infer<typeof SendMessageRequestSchema>;
 export const SendMessageResponseSchema = z.object({
   turnId: z.string(),
   threadId: z.string(),
-  status: z.literal("started"),
+  /** queued（M4-1 R7）：同会话上一轮次生成中，本消息已入队受理而非 409 拒绝。 */
+  status: z.enum(["started", "queued"]),
+  /** 仅 status=queued 时返回：排队深度（1 = 队首，当前轮次结束后最先启动）。 */
+  queuePosition: z.number().int().positive().optional(),
 });
 export type SendMessageResponse = z.infer<typeof SendMessageResponseSchema>;
 

@@ -141,6 +141,35 @@ export type SystemNoteEvent = z.infer<typeof SystemNoteEventSchema>;
 /** 软提示（TECH §6.1）：回合连续 5 分钟无可见进展时发一次，不自动停止。 */
 export const STALL_IDLE_MS = 300_000;
 
+// ── M4-1 运行时状态恢复（R5/R6/R7） ────────────────────────────────────
+
+/** 排队受理（R7）：同会话并发发送不再 409 拒绝，入队等待当前轮次结束自动启动。 */
+export const TurnQueuedEventSchema = z.object({
+  v: z.literal(1),
+  type: z.literal("turn.queued"),
+  threadId: z.string().min(1),
+  /** 受理时尚未生成 turnId，可缺省；出队启动后由 turn.started 接续。 */
+  turnId: z.string().min(1).optional(),
+  /** 排队深度（1 = 队首，当前轮次结束后最先启动）。 */
+  position: z.number().int().positive(),
+});
+export type TurnQueuedEvent = z.infer<typeof TurnQueuedEventSchema>;
+
+/** 运行轮次重启认领（R6）：harness 重启后按存活进程回挂 TurnManager 槽位时发布。 */
+export const TurnReattachedEventSchema = z.object({
+  ...baseEvent,
+  type: z.literal("turn.reattached"),
+});
+export type TurnReattachedEvent = z.infer<typeof TurnReattachedEventSchema>;
+
+/** 审批 pending 恢复（R5）：broker.load() 从落盘恢复未决审批时发布。 */
+export const ApprovalRecoveredEventSchema = z.object({
+  ...baseEvent,
+  type: z.literal("approval.recovered"),
+  approvalId: z.string().min(1),
+});
+export type ApprovalRecoveredEvent = z.infer<typeof ApprovalRecoveredEventSchema>;
+
 export const TurnStalledEventSchema = z.object({
   ...baseEvent,
   type: z.literal("turn.stalled"),
@@ -164,6 +193,9 @@ export const RuntimeEventSchema = z.discriminatedUnion("type", [
   TeamOrchestrationCompletedEventSchema,
   SystemNoteEventSchema,
   TurnStalledEventSchema,
+  TurnQueuedEventSchema,
+  TurnReattachedEventSchema,
+  ApprovalRecoveredEventSchema,
 ]);
 export type RuntimeEvent = z.infer<typeof RuntimeEventSchema>;
 

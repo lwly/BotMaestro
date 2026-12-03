@@ -5,6 +5,7 @@ import { Registry } from "./domain/registry.js";
 import { EventHub } from "./events/event-hub.js";
 import { ApprovalRulesStore } from "./persistence/approval-rules-store.js";
 import { CapabilityStore } from "./persistence/capability-store.js";
+import { PendingApprovalsStore } from "./persistence/pending-approvals-store.js";
 import { TranscriptStore } from "./persistence/transcript-store.js";
 import { DriverHost, type AccountUsageTarget } from "./runtime/driver-host.js";
 import { PermissionBroker } from "./runtime/permission-broker.js";
@@ -12,7 +13,7 @@ import { TeamOrchestrator } from "./runtime/team-orchestrator.js";
 import { TurnManager } from "./runtime/turn-manager.js";
 import { AccountService } from "./services/account-service.js";
 import { AgentAccountsService } from "./services/agent-accounts-service.js";
-import { reconcileDaemonProcs } from "./services/daemon-reconcile.js";
+import { reconcileDaemonProcs, reattachKeptTurns } from "./services/daemon-reconcile.js";
 import { StallWatch } from "./runtime/stall-watch.js";
 import { TaskService } from "./services/task-service.js";
 import { SchedulerService } from "./services/scheduler-service.js";
@@ -117,11 +118,13 @@ export class AppContext {
     const driverHost = new DriverHost();
     const approvalRules = new ApprovalRulesStore(config.dataDir);
     await approvalRules.load();
+    const pendingApprovals = new PendingApprovalsStore(config.dataDir);
     const broker = new PermissionBroker(
       hub,
       config.dataDir,
       approvalRules,
       config.approvalTimeoutMs,
+      pendingApprovals,
     );
     const turns = new TurnManager(
       driverHost,
@@ -179,6 +182,14 @@ export class AppContext {
       }
       return targets;
     });
+    // M4-1 R5：重启恢复 pending 审批（读回落盘行、重建 Map、按剩余时间重设超时 timer）。
+    // 顺序口径（GAP §M4-1）：broker.load → daemon 对账 → reattach。
+    await broker.load((threadId) => {
+      const session = registry.getSession(threadId);
+      if (!session || session.targetType !== "bot") return undefined;
+      const bot = registry.getBot(session.targetId);
+      return bot ? driverHost.getDriver(bot.engine) : undefined;
+    });
     const ctx = new AppContext(
       config,
       registry,
@@ -206,7 +217,7 @@ export class AppContext {
     // M3-2：daemon 模式启动对账（无认领 owner 的孤儿进程 kill）；turn.stalled 软提示
     if (ctx.driverHost.daemonHost) {
       void reconcileDaemonProcs(ctx.driverHost.daemonHost, registry)
-        .then(({ killed, kept }) => {
+        .then(async ({ killed, kept, keptProcs }) => {
           if (killed.length > 0) {
             console.warn(
               `daemon 对账：已清理 ${killed.length} 个无认领孤儿进程（${killed.join(", ")}）`,
@@ -214,6 +225,26 @@ export class AppContext {
           }
           if (kept.length > 0) {
             console.info(`daemon 对账：保留 ${kept.length} 个有主进程并续流`);
+          }
+          // M4-1 R6：保留的存活 turn 进程回挂 TurnManager（重建槽位接续终结监听）
+          if (keptProcs.length > 0) {
+            const reattached = await reattachKeptTurns(
+              {
+                turns: ctx.turns,
+                transcripts: ctx.transcripts,
+                registry,
+                getDriver: (engine) => driverHost.getDriver(engine),
+              },
+              keptProcs,
+            ).catch((err) => {
+              console.warn("存活回合回挂失败", err);
+              return [] as string[];
+            });
+            if (reattached.length > 0) {
+              console.info(
+                `daemon 对账：已回挂 ${reattached.length} 个存活回合（${reattached.join(", ")}）`,
+              );
+            }
           }
         })
         .catch((err) => console.warn("daemon 对账失败（daemon 未就绪时稍后随重连生效）", err));
@@ -235,6 +266,8 @@ export class AppContext {
     if (this.relay) {
       await this.relay.stop();
     }
+    // M4-1 R5：清掉审批超时 timer（落盘行保留给下次启动恢复）
+    this.broker.dispose();
     await this.turns.cancelAll();
     this.hub.closeAll();
     await this.transcripts.drain();

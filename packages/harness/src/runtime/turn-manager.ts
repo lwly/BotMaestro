@@ -1,5 +1,5 @@
 import { STEER_SETTLE_GRACE_MS, STEER_UNSETTLED_ANSWER_MS, type RuntimeEvent } from "@botmaestro/protocol";
-import type { TurnContext } from "@botmaestro/driver-core";
+import type { TurnContext, EngineDriver } from "@botmaestro/driver-core";
 import type { BotMeta } from "@botmaestro/protocol";
 import { AppError } from "../http/middleware/error-handler.js";
 import type { EventHub } from "../events/event-hub.js";
@@ -12,12 +12,28 @@ interface ActiveTurn {
   interrupt: () => Promise<void>;
 }
 
+/** 排队等待的回合（M4-1 R7）：受理时暂存上下文，队首轮次结束后自动启动。 */
+interface QueuedTurn {
+  ctx: TurnContext;
+  bot: BotMeta;
+}
+
+export type StartBotTurnResult =
+  | { turnId: string; threadId: string; status: "started" }
+  | { turnId: string; threadId: string; status: "queued"; queuePosition: number };
+
 export class TurnManager {
   private readonly activeByThread = new Map<string, ActiveTurn>();
   /** L1 steering unsettled 窗口（TECH §7）：turnId → 窗口截止时间。 */
   private readonly steerWindows = new Map<string, number>();
   /** 已排定的延迟释放（去重）。 */
   private readonly pendingReleases = new Set<string>();
+  /** per-session 排队队列（M4-1 R7，第一版内存队列，不持久化）。 */
+  private readonly queueByThread = new Map<string, QueuedTurn[]>();
+  /** 排队出队泵的去重守卫。 */
+  private readonly pumpingThreads = new Set<string>();
+  /** reattach（M4-1 R6）注册的 hub 终结事件监听取消函数。 */
+  private readonly reattachListeners = new Map<string, () => void>();
 
   constructor(
     private readonly driverHost: DriverHost,
@@ -26,17 +42,30 @@ export class TurnManager {
     private readonly maxGlobalActiveTurns: number,
   ) {}
 
+  /**
+   * 启动 Bot 回合。opts.queue 为真（用户消息入口）时，同会话上一轮次仍在
+   * 生成不再抛 THREAD_BUSY，而是入队受理（turn.queued 事件 + queued 返回值），
+   * 当前轮次结束后自动出队启动队首。队列上限沿用 TOO_MANY_TURNS 阈值语义：
+   * 超限抛 429。
+   */
   async startBotTurn(
     ctx: TurnContext,
     bot: BotMeta,
-  ): Promise<{ turnId: string; threadId: string }> {
+    opts: { queue?: boolean } = {},
+  ): Promise<StartBotTurnResult> {
     if (this.activeByThread.has(ctx.threadId)) {
-      throw new AppError("THREAD_BUSY", "当前会话正在生成中，请稍后再试", 409);
+      if (!opts.queue) {
+        throw new AppError("THREAD_BUSY", "当前会话正在生成中，请稍后再试", 409);
+      }
+      return this.enqueue(ctx, bot);
     }
     if (this.activeByThread.size >= this.maxGlobalActiveTurns) {
       throw new AppError("TOO_MANY_TURNS", "并发生成过多，请稍后再试", 429);
     }
+    return this.launch(ctx, bot);
+  }
 
+  private async launch(ctx: TurnContext, bot: BotMeta): Promise<StartBotTurnResult> {
     const driver = this.driverHost.getDriver(bot.engine);
     if (!driver) {
       throw new AppError(
@@ -61,15 +90,18 @@ export class TurnManager {
         (ev.type === "turn.completed" || ev.type === "turn.failed") &&
         ev.turnId === tid
       ) {
+        // 槽位身份守卫：interrupt 后旧回合的终结事件可能晚于排队出队到达，
+        // 只允许当初启动该回合的闭包释放自己的槽位，防止误删新槽位。
+        if (this.activeByThread.get(ctx.threadId) !== slot) return;
         // L1 unsettled 窗口（TECH §7）：插话写出后 ≤30s 未答复、或答复回合结束
         // ≤3s 内均视为仍在工作——窗口内的结束事件延迟宽限后才释放会话槽位。
         const windowUntil = this.steerWindows.get(tid);
         if (windowUntil !== undefined && Date.now() < windowUntil) {
-          this.scheduleDelayedRelease(ctx.threadId, tid);
+          this.scheduleDelayedRelease(ctx.threadId, tid, slot);
           return;
         }
         this.steerWindows.delete(tid);
-        this.activeByThread.delete(ctx.threadId);
+        this.releaseSlot(ctx.threadId);
       }
     };
 
@@ -96,10 +128,85 @@ export class TurnManager {
       if (!boundTurnId) {
         boundTurnId = handle.turnId;
       }
-      return { turnId: handle.turnId, threadId: ctx.threadId };
+      return { turnId: handle.turnId, threadId: ctx.threadId, status: "started" };
     } catch (err) {
-      this.activeByThread.delete(ctx.threadId);
+      this.releaseSlot(ctx.threadId);
       throw err;
+    }
+  }
+
+  /**
+   * 入队受理（M4-1 R7）。队列上限沿用 TOO_MANY_TURNS 阈值语义：超限抛 429。
+   * 第一版为内存队列（GAP §4-5 既定口径），harness 崩溃丢队列不自动重发。
+   */
+  private async enqueue(
+    ctx: TurnContext,
+    bot: BotMeta,
+  ): Promise<StartBotTurnResult> {
+    const queue = this.queueByThread.get(ctx.threadId) ?? [];
+    if (queue.length >= this.maxGlobalActiveTurns) {
+      throw new AppError("TOO_MANY_TURNS", "排队轮次过多，请稍后再试", 429);
+    }
+    queue.push({ ctx, bot });
+    this.queueByThread.set(ctx.threadId, queue);
+
+    await this.hub
+      .publish(ctx.threadId, {
+        v: 1,
+        type: "turn.queued",
+        threadId: ctx.threadId,
+        position: queue.length,
+      })
+      .catch(() => {});
+
+    return {
+      turnId: "",
+      threadId: ctx.threadId,
+      status: "queued",
+      queuePosition: queue.length,
+    };
+  }
+
+  /**
+   * 槽位释放统一出口：清理 reattach 监听、删除活跃槽位、泵出队首。
+   * releaseIfTerminal / 延迟宽限 / interruptTurn / 启动失败共用。
+   */
+  private releaseSlot(threadId: string): void {
+    const unsub = this.reattachListeners.get(threadId);
+    if (unsub) {
+      unsub();
+      this.reattachListeners.delete(threadId);
+    }
+    this.activeByThread.delete(threadId);
+    this.pumpQueue(threadId);
+  }
+
+  /** 队首自动出队（M4-1 R7）：逐条尝试启动，单条启动失败跳过继续。 */
+  private pumpQueue(threadId: string): void {
+    void this.pumpQueueInner(threadId);
+  }
+
+  private async pumpQueueInner(threadId: string): Promise<void> {
+    if (this.pumpingThreads.has(threadId)) return;
+    this.pumpingThreads.add(threadId);
+    try {
+      const queue = this.queueByThread.get(threadId);
+      if (!queue || queue.length === 0) return;
+      while (queue.length > 0 && !this.activeByThread.has(threadId)) {
+        const next = queue.shift()!;
+        try {
+          await this.launch(next.ctx, next.bot);
+          return;
+        } catch (err) {
+          console.error("排队轮次启动失败", err);
+          // 单条启动失败（引擎不可用等）：跳过，继续尝试下一条
+        }
+      }
+      if (queue.length === 0) {
+        this.queueByThread.delete(threadId);
+      }
+    } finally {
+      this.pumpingThreads.delete(threadId);
     }
   }
 
@@ -107,7 +214,7 @@ export class TurnManager {
     for (const rec of this.activeByThread.values()) {
       if (rec.turnId === turnId) {
         await rec.interrupt();
-        this.activeByThread.delete(rec.threadId);
+        this.releaseSlot(rec.threadId);
         return { threadId: rec.threadId };
       }
     }
@@ -121,6 +228,53 @@ export class TurnManager {
   }
 
   /**
+   * 重启认领（M4-1 R6）：为 daemon 对账保留的存活进程重建 ActiveTurn 槽位，
+   * interrupt 走 driver.interrupt(turnId)；终结事件（turn.completed/failed）
+   * 经 hub 监听接续 releaseIfTerminal 路径。已占用槽位返回 false。
+   */
+  reattach(threadId: string, turnId: string, driver: EngineDriver): boolean {
+    if (this.activeByThread.has(threadId)) return false;
+
+    const slot: ActiveTurn = {
+      turnId,
+      threadId,
+      interrupt: () => driver.interrupt(turnId),
+    };
+    this.activeByThread.set(threadId, slot);
+
+    const unsub = this.hub.tap((ev) => {
+      if (ev.threadId !== threadId) return;
+      if (
+        (ev.type === "turn.completed" || ev.type === "turn.failed") &&
+        ev.turnId === turnId
+      ) {
+        // 与 launch 的 releaseIfTerminal 同一宽限语义（L1 unsettled 窗口）
+        const windowUntil = this.steerWindows.get(turnId);
+        if (windowUntil !== undefined && Date.now() < windowUntil) {
+          unsub();
+          this.scheduleDelayedRelease(threadId, turnId, slot);
+          return;
+        }
+        this.steerWindows.delete(turnId);
+        unsub();
+        this.releaseSlot(threadId);
+      }
+    });
+    this.reattachListeners.set(threadId, unsub);
+
+    void this.hub
+      .publish(threadId, {
+        v: 1,
+        type: "turn.reattached",
+        threadId,
+        turnId,
+      })
+      .catch(() => {});
+
+    return true;
+  }
+
+  /**
    * L1 插话已写出（TECH §7）：进入 unsettled 窗口（≤30s 未答复视为仍在工作）。
    * 窗口内的回合结束事件延迟宽限后才释放会话槽位。
    */
@@ -128,13 +282,20 @@ export class TurnManager {
     this.steerWindows.set(turnId, Date.now() + STEER_UNSETTLED_ANSWER_MS);
   }
 
-  private scheduleDelayedRelease(threadId: string, turnId: string): void {
+  private scheduleDelayedRelease(
+    threadId: string,
+    turnId: string,
+    slot: ActiveTurn,
+  ): void {
     if (this.pendingReleases.has(turnId)) return;
     this.pendingReleases.add(turnId);
     const timer = setTimeout(() => {
       this.pendingReleases.delete(turnId);
       this.steerWindows.delete(turnId);
-      this.activeByThread.delete(threadId);
+      // 槽位身份守卫：宽限期间若槽位已被替换（interrupt + 出队），不误删新槽位
+      if (this.activeByThread.get(threadId) === slot) {
+        this.releaseSlot(threadId);
+      }
     }, STEER_SETTLE_GRACE_MS);
     timer.unref();
   }
@@ -170,6 +331,12 @@ export class TurnManager {
         await rec.interrupt();
       } catch {
         /* 进程退出中 */
+      }
+      // 优雅关闭：仅清理槽位与监听，不出队启动排队轮次
+      const unsub = this.reattachListeners.get(rec.threadId);
+      if (unsub) {
+        unsub();
+        this.reattachListeners.delete(rec.threadId);
       }
       this.activeByThread.delete(rec.threadId);
     });
