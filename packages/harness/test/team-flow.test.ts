@@ -26,6 +26,37 @@ async function createTeamSession(app: Awaited<ReturnType<typeof bootApp>>) {
   return ((await sess.json()) as { id: string }).id;
 }
 
+type HistLine = {
+  kind: string;
+  role?: string;
+  text?: string;
+  event?: { type?: string; memberBotId?: string; turnId?: string; role?: string };
+};
+
+/**
+ * 事件驱动等待（替代固定 sleep）：轮询 transcript 直到断言通过或超时。
+ * 编排链路（队长→成员→汇总）是异步流水线，固定 sleep 在并行负载下时序敏感。
+ */
+async function waitForTranscript(
+  app: Awaited<ReturnType<typeof bootApp>>,
+  threadId: string,
+  predicate: (lines: HistLine[]) => boolean,
+  timeoutMs = 5_000,
+): Promise<HistLine[]> {
+  const deadline = Date.now() + timeoutMs;
+  let lines: HistLine[] = [];
+  while (Date.now() < deadline) {
+    const hist = await app.request(`/transcripts/${threadId}`);
+    expect(hist.status).toBe(200);
+    lines = ((await hist.json()) as { lines: HistLine[] }).lines;
+    if (predicate(lines)) return lines;
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  throw new Error(
+    `等待 transcript 断言超时（${timeoutMs}ms），最后快照 ${JSON.stringify(lines).slice(0, 2000)}`,
+  );
+}
+
 describe("team orchestrator (mock)", () => {
   it("captain + one member + orchestration.completed", async () => {
     const app = await bootApp();
@@ -39,12 +70,11 @@ describe("team orchestrator (mock)", () => {
     const { threadId } = (await post.json()) as { threadId: string };
     expect(threadId).toBe(sessionId);
 
-    await new Promise((r) => setTimeout(r, 800));
-
-    const hist = await app.request(`/transcripts/${threadId}`);
-    const { lines } = (await hist.json()) as {
-      lines: { kind: string; event?: { type?: string; memberBotId?: string } }[];
-    };
+    const lines = await waitForTranscript(
+      app,
+      threadId,
+      (ls) => ls.some((l) => l.kind === "runtime" && l.event?.type === "team.orchestration.completed"),
+    );
     expect(
       lines.some((l) => l.kind === "runtime" && l.event?.type === "team.member.assigned"),
     ).toBe(true);
@@ -73,17 +103,13 @@ describe("team orchestrator (mock)", () => {
     });
     expect(post.status).toBe(202);
     const { threadId } = (await post.json()) as { threadId: string };
-    await new Promise((r) => setTimeout(r, 900));
-
-    const hist = await app.request(`/transcripts/${threadId}`);
-    const { lines } = (await hist.json()) as {
-      lines: {
-        kind: string;
-        role?: string;
-        text?: string;
-        event?: { type?: string; memberBotId?: string };
-      }[];
-    };
+    const lines = await waitForTranscript(
+      app,
+      threadId,
+      (ls) =>
+        ls.some((l) => l.kind === "message" && l.role === "system" && l.text?.includes("失败")) &&
+        ls.some((l) => l.kind === "runtime" && l.event?.type === "team.orchestration.completed"),
+    );
     expect(
       lines.some((l) => l.kind === "message" && l.role === "system" && l.text?.includes("失败")),
     ).toBe(true);
@@ -102,12 +128,17 @@ describe("team orchestrator (mock)", () => {
     });
     expect(post.status).toBe(202);
     const { threadId } = (await post.json()) as { threadId: string };
-    await new Promise((r) => setTimeout(r, 1200));
-
-    const hist = await app.request(`/transcripts/${threadId}`);
-    const { lines } = (await hist.json()) as {
-      lines: { kind: string; event?: { type?: string; turnId?: string; role?: string } }[];
-    };
+    const lines = await waitForTranscript(
+      app,
+      threadId,
+      (ls) =>
+        ls.filter(
+          (l) =>
+            l.kind === "runtime" &&
+            l.event?.type === "turn.started" &&
+            l.event?.role === "captain",
+        ).length >= 2,
+    );
     const captainTurns = lines.filter(
       (l) =>
         l.kind === "runtime" &&

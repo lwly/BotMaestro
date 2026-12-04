@@ -240,6 +240,14 @@ export class TeamOrchestrator {
       turnId,
       text,
     });
+    // 同时落盘一条系统消息行：system.note 只进 runtime 事件流（SSE 实时），
+    // 不写 message 行会让历史回放/下轮队长上下文看不到成员失败原因
+    await this.transcripts.append(threadId, {
+      kind: "message",
+      role: "system",
+      text,
+      ts: new Date().toISOString(),
+    });
   }
 
   private async waitForTurnEnd(
