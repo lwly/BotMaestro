@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import type {
   BotMeta,
   Project,
@@ -11,6 +12,12 @@ import {
   fetchProjectSessions,
   fetchTargetImpact,
 } from "./api.js";
+import { APPROVAL_MS, useHarnessChat } from "./hooks/useHarnessChat.js";
+import {
+  escapeStackDepth,
+  useDialogEscape as useDialogEscapeInApp,
+} from "./hooks/useDialogEscape.js";
+import { useWorkspace } from "./hooks/useWorkspace.js";
 import { ApprovalCard } from "./components/ApprovalCard.js";
 import { BotModal } from "./components/BotModal.js";
 import {
@@ -26,9 +33,8 @@ import { SessionCreateModal } from "./components/SessionCreateModal.js";
 import { SettingsModal } from "./components/SettingsModal.js";
 import { TaskBoardModal } from "./components/TaskBoardModal.js";
 import { TeamModal } from "./components/TeamModal.js";
+import { Toast, type ToastAction, type ToastState } from "./components/Toast.js";
 import { ToolSteps } from "./components/ToolSteps.js";
-import { useHarnessChat } from "./hooks/useHarnessChat.js";
-import { useWorkspace } from "./hooks/useWorkspace.js";
 import {
   engineStatusLabel,
   findEngineProbe,
@@ -41,6 +47,35 @@ type DeleteConfirm =
   | { kind: "project"; project: Project; sessionCount: number }
   | { kind: "session"; session: SessionMeta }
   | null;
+
+/** 主题偏好三态（V7 P0-2）：auto 跟随系统，light/dark 为手动锁定。 */
+type ThemePref = "auto" | "light" | "dark";
+
+/** 会话菜单视口 clamp 用估宽（min-width 148 + padding/边框余量）。 */
+const SESSION_MENU_WIDTH = 168;
+
+/** 项目彩点（V7 proj-dot）：按项目 id 散列到 5 个身份色。 */
+function projectColorIndex(id: string): number {
+  let hash = 0;
+  for (let i = 0; i < id.length; i += 1) {
+    hash = (hash * 31 + id.charCodeAt(i)) >>> 0;
+  }
+  return hash % 5;
+}
+
+/** 消息流日期分隔（V7 .day-sep）：今天 / 昨天 / YYYY-MM-DD；无时间戳返回 null。 */
+function dayLabel(iso: string | undefined): string | null {
+  if (!iso) return null;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  const key = (date: Date) =>
+    `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+  const now = new Date();
+  const day = key(d);
+  if (day === key(now)) return "今天";
+  if (day === key(new Date(now.getTime() - 86_400_000))) return "昨天";
+  return day;
+}
 
 export function App() {
   const ws = useWorkspace();
@@ -69,37 +104,100 @@ export function App() {
     Record<string, boolean>
   >({});
   const [archivedOpen, setArchivedOpen] = useState<Record<string, boolean>>({});
-  // 会话「⋯」二级菜单：记录打开的会话与菜单锚点（fixed 定位，避免被侧栏裁剪）
+  // 会话「⋯」二级菜单：记录打开的会话与菜单锚点（fixed 定位，按触发钮 rect 锚定 + 视口 clamp）
   const [sessionMenu, setSessionMenu] = useState<{
     sessionId: string;
     top: number;
     right: number;
   } | null>(null);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  // 右侧详情面板默认收起（可用顶栏 ◧/◨ 展开）
-  const [detailCollapsed, setDetailCollapsed] = useState(true);
+  // 右栏默认策略（V7 P0-6）：localStorage 记忆优先；无记录时宽 ≥1280 默认展开，否则收起
+  const [detailCollapsed, setDetailCollapsed] = useState(() => {
+    const saved = window.localStorage.getItem("botmaestro.detail");
+    if (saved === "0") return true;
+    if (saved === "1") return false;
+    return !window.matchMedia("(min-width: 1280px)").matches;
+  });
+  // 菜单重命名直达目标会话（V7 P1-4 renameTargetId 模式）
+  const [renameTarget, setRenameTarget] = useState<SessionMeta | null>(null);
+  const [renameValue, setRenameValue] = useState("");
+  const [renameBusy, setRenameBusy] = useState(false);
   // 顶部上下文条（项目/对象/会话/目录 + 共享提示词）默认收起；localStorage 记忆用户选择
   const [ctxCollapsed, setCtxCollapsed] = useState(
     () => window.localStorage.getItem("botmaestro.ctxCollapsed") !== "0",
   );
-  const [sidebarWidth, setSidebarWidth] = useState(264);
-  const [detailWidth, setDetailWidth] = useState(256);
-  // 主题：默认深色，localStorage 记忆用户选择（botmaestro.theme）
-  const [theme, setTheme] = useState<"dark" | "light">(() =>
-    window.localStorage.getItem("botmaestro.theme") === "light"
-      ? "light"
-      : "dark",
+  const [sidebarWidth, setSidebarWidth] = useState(268);
+  const [detailWidth, setDetailWidth] = useState(284);
+  // 主题三态（V7 P0-2）：localStorage `botmaestro.theme` ∈ auto/light/dark；
+  // 旧版本仅写过 "light" → 迁移为锁定 light；缺省/未知值 → auto 跟随系统
+  const [themePref, setThemePref] = useState<ThemePref>(() => {
+    const value = window.localStorage.getItem("botmaestro.theme");
+    return value === "light" || value === "dark" ? value : "auto";
+  });
+  const [systemLight, setSystemLight] = useState(
+    () => window.matchMedia("(prefers-color-scheme: light)").matches,
   );
+  const theme: "light" | "dark" =
+    themePref === "auto" ? (systemLight ? "light" : "dark") : themePref;
+  // 通用 toast（V7 .toast：错误提示 + 成功类提示 + 下一步动作按钮）
+  const [toast, setToast] = useState<ToastState | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const transcriptRef = useRef<HTMLElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const slashRef = useRef<ComposerSlash | null>(null);
 
+  const showToast = useCallback((message: string, action?: ToastAction) => {
+    setToast({ id: Date.now(), message, action });
+  }, []);
+  const dismissToast = useCallback(() => setToast(null), []);
+
   // 主题生效：写到 <html data-theme>，样式层据此切换变量
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
-    window.localStorage.setItem("botmaestro.theme", theme);
   }, [theme]);
+
+  // auto 态跟随系统（prefers-color-scheme change 实时切换）
+  useEffect(() => {
+    const mq = window.matchMedia("(prefers-color-scheme: light)");
+    const onChange = (e: MediaQueryListEvent) => setSystemLight(e.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
+
+  // 标题栏切换钮：点击即锁定 light/dark 并持久化（auto 不写存储）
+  const setLockedTheme = useCallback((next: "light" | "dark") => {
+    setThemePref(next);
+    window.localStorage.setItem("botmaestro.theme", next);
+  }, []);
+
+  // 手动切换右栏折叠时持久化（"0"=收起 / "1"=展开；无记录 = 按宽度规则）
+  const toggleDetail = useCallback(() => {
+    setDetailCollapsed((v) => {
+      const next = !v;
+      window.localStorage.setItem("botmaestro.detail", next ? "0" : "1");
+      return next;
+    });
+  }, []);
+
+  // 审批超时守卫（V7 P0-5）：120s 到期走既有 decideApproval("deny")；
+  // approval.resolved 到达后 pendingApproval 置空，effect 自然清理计时器
+  const pendingApprovalId = chat.pendingApproval?.approvalId ?? null;
+  useEffect(() => {
+    const pa = chat.pendingApproval;
+    if (!pa) return undefined;
+    const remaining = APPROVAL_MS - (Date.now() - pa.receivedAt);
+    const fire = () => {
+      showToast("审批超时，已按默认拒绝");
+      void chat.decideApproval("deny");
+    };
+    if (remaining <= 0) {
+      fire();
+      return undefined;
+    }
+    const timer = window.setTimeout(fire, remaining);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingApprovalId]);
 
   // 会话菜单打开期间点击外部（菜单与 ⋯ 按钮之外）即关闭
   useEffect(() => {
@@ -117,6 +215,23 @@ export function App() {
     document.addEventListener("mousedown", close);
     return () => document.removeEventListener("mousedown", close);
   }, [sessionMenu]);
+
+  // Esc 分层（V7 P1-3）：菜单层仅在无弹窗（slash → confirm → modal 均未持有）时响应
+  useEffect(() => {
+    if (!sessionMenu) return undefined;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (escapeStackDepth() > 0) return;
+      e.preventDefault();
+      setSessionMenu(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [sessionMenu]);
+
+  // 重命名弹窗参与 Esc 分层（普通弹窗层）
+  const closeRename = useCallback(() => setRenameTarget(null), []);
+  useDialogEscapeInApp(renameTarget !== null, closeRename);
 
   // 三栏拖拽调宽（仅改视觉宽度，不触碰任何业务状态）
   const dragRef = useRef<{
@@ -233,6 +348,16 @@ export function App() {
     el.scrollTop = el.scrollHeight;
   }, [chat.items.length, lastItem?.text]);
 
+  // 错误提示 → 统一 toast（2.6s 自动消失，V7 规范）
+  const toastMessage = chat.error ?? ws.error;
+  useEffect(() => {
+    if (!toastMessage) return;
+    setToast((prev) => ({ id: (prev?.id ?? 0) + 1, message: toastMessage }));
+    chat.setError(null);
+    ws.setError(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [toastMessage]);
+
   // 会话对象为小队时，队长 Bot 的引擎徽标
   const captainBot = useMemo(() => {
     if (activeSummary?.session.targetType !== "team") return undefined;
@@ -246,7 +371,6 @@ export function App() {
   const engineProbe = findEngineProbe(ws.engines, titleBot?.engine);
   const engineUnavailable = engineProbe ? !engineProbe.installed : false;
   const harnessConnected = ws.connected && chat.connected;
-  const toastMessage = chat.error ?? ws.error;
   // 顶部上下文栏展示的工作目录：会话级优先，回退项目级（仅展示，不参与逻辑）
   const displayCwd = activeSession?.cwd ?? activeProject?.cwd ?? null;
   // 空会话态建议问题（点击填入输入框，纯 UI 引导）
@@ -262,15 +386,16 @@ export function App() {
     [isTeamSession],
   );
 
-  // 错误提示自动消失
-  useEffect(() => {
-    if (!toastMessage) return undefined;
-    const timer = window.setTimeout(() => {
-      chat.setError(null);
-      ws.setError(null);
-    }, 6000);
-    return () => window.clearTimeout(timer);
-  }, [toastMessage, chat, ws]);
+  // 菜单重命名：直达目标会话（renameTargetId 模式，不再要求先切换）
+  const submitMenuRename = () => {
+    if (!renameTarget || !renameValue.trim() || renameBusy) return;
+    setRenameBusy(true);
+    void ws
+      .renameSession(renameTarget.id, renameValue.trim())
+      .then(() => setRenameTarget(null))
+      .catch(() => undefined)
+      .finally(() => setRenameBusy(false));
+  };
 
   /**
    * 树形会话节点：标题 + 徽章 | 相对时间，hover 露出操作。
@@ -303,7 +428,9 @@ export function App() {
               </span>
             )}
             <span className="session-name-text">{s.session.name}</span>
-            <span className="badge">
+            <span
+              className={`badge${s.session.targetType === "team" ? " team" : ""}`}
+            >
               {opts?.archived
                 ? "已归档"
                 : s.session.targetType === "team"
@@ -333,10 +460,18 @@ export function App() {
                 return;
               }
               const rect = e.currentTarget.getBoundingClientRect();
+              // 视口 clamp（V7）：菜单右缘距右边至少 8px，左缘不出视口
+              const right = Math.max(
+                8,
+                Math.min(
+                  window.innerWidth - rect.right,
+                  window.innerWidth - SESSION_MENU_WIDTH - 8,
+                ),
+              );
               setSessionMenu({
                 sessionId: s.session.id,
                 top: rect.bottom + 4,
-                right: window.innerWidth - rect.right,
+                right,
               });
             }}
           >
@@ -386,9 +521,9 @@ export function App() {
                 <button
                   type="button"
                   role="menuitem"
-                  title="切换到该会话后在右侧面板重命名"
                   onClick={() => {
-                    void ws.selectSession(s.session.id, s.session.projectId);
+                    setRenameTarget(s.session);
+                    setRenameValue(s.session.name);
                     setSessionMenu(null);
                   }}
                 >
@@ -423,6 +558,59 @@ export function App() {
       </li>
     );
   };
+
+  // 消息流节点：日期分隔（V7 day-sep）+ 消息气泡
+  const threadNodes: ReactNode[] = [];
+  let lastDay: string | null = null;
+  for (const m of chat.items) {
+    const label = dayLabel(m.ts);
+    if (label && label !== lastDay) {
+      threadNodes.push(
+        <div className="day-sep" key={`sep-${label}-${m.id}`}>
+          <span>{label}</span>
+        </div>,
+      );
+      lastDay = label;
+    }
+    threadNodes.push(
+      <article
+        key={m.id}
+        className={`bubble ${m.role}${m.memberBotId ? " member" : ""}${m.eventKind === "engine.unavailable" ? " unavailable" : ""}`}
+      >
+        <span className="role">
+          {m.role === "user"
+            ? "你"
+            : m.memberBotId
+              ? `成员 ${m.memberBotId}`
+              : m.role === "system"
+                ? "系统"
+                : "助手"}
+        </span>
+        {m.images && m.images.length > 0 && (
+          <div className="bubble-images">
+            {m.images.map((img, i) => (
+              <img
+                key={i}
+                src={`data:${img.mime};base64,${img.base64}`}
+                alt="附件图片"
+              />
+            ))}
+          </div>
+        )}
+        {(m.steps?.length ?? 0) > 0 && (
+          <ToolSteps steps={m.steps!} streaming={m.streaming} />
+        )}
+        {m.text &&
+          (m.role === "assistant" ? (
+            <Markdown text={m.text} />
+          ) : (
+            <p>{m.text}</p>
+          ))}
+        {m.streaming && <span className="typing-caret">▍</span>}
+        {!m.streaming && m.role !== "system" && <MessageMeta item={m} />}
+      </article>,
+    );
+  }
 
   return (
     <div
@@ -521,10 +709,20 @@ export function App() {
                         title={p.name}
                         onClick={() => void ws.selectProject(p.id)}
                       >
-                        <span className="proj-icon" aria-hidden="true">
-                          📁
-                        </span>
+                        <span
+                          className={`proj-dot c${projectColorIndex(p.id)}`}
+                          aria-hidden="true"
+                        />
                         <span className="session-name-text">{p.name}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="tree-add"
+                        title="在此项目新建会话"
+                        aria-label={`在项目 ${p.name} 新建会话`}
+                        onClick={() => setSessionCreateModal(true)}
+                      >
+                        ＋
                       </button>
                       {visible.length > 0 && (
                         <span className="tree-count">{visible.length}</span>
@@ -746,7 +944,7 @@ export function App() {
               className="icon-btn top-toggle"
               title={theme === "dark" ? "切换浅色主题" : "切换深色主题"}
               aria-label={theme === "dark" ? "切换浅色主题" : "切换深色主题"}
-              onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
+              onClick={() => setLockedTheme(theme === "dark" ? "light" : "dark")}
             >
               {theme === "dark" ? "☀️" : "🌙"}
             </button>
@@ -755,7 +953,7 @@ export function App() {
               className="icon-btn top-toggle"
               title={detailCollapsed ? "展开详情面板" : "收起详情面板"}
               aria-label={detailCollapsed ? "展开详情面板" : "收起详情面板"}
-              onClick={() => setDetailCollapsed((v) => !v)}
+              onClick={toggleDetail}
             >
               {detailCollapsed ? "◧" : "◨"}
             </button>
@@ -859,78 +1057,29 @@ export function App() {
               </div>
             </div>
           ) : null}
-          {chat.items.map((m) => (
-            <article
-              key={m.id}
-              className={`bubble ${m.role}${m.memberBotId ? " member" : ""}${m.eventKind === "engine.unavailable" ? " unavailable" : ""}`}
-            >
-              <span className="role">
-                {m.role === "user"
-                  ? "你"
-                  : m.memberBotId
-                    ? `成员 ${m.memberBotId}`
-                    : m.role === "system"
-                      ? "系统"
-                      : "助手"}
-              </span>
-              {m.images && m.images.length > 0 && (
-                <div className="bubble-images">
-                  {m.images.map((img, i) => (
-                    <img
-                      key={i}
-                      src={`data:${img.mime};base64,${img.base64}`}
-                      alt="附件图片"
-                    />
-                  ))}
-                </div>
-              )}
-              {(m.steps?.length ?? 0) > 0 && (
-                <ToolSteps steps={m.steps!} streaming={m.streaming} />
-              )}
-              {m.text &&
-                (m.role === "assistant" ? (
-                  <Markdown text={m.text} />
-                ) : (
-                  <p>{m.text}</p>
-                ))}
-              {m.streaming && <span className="typing-caret">▍</span>}
-              {!m.streaming && m.role !== "system" && <MessageMeta item={m} />}
-            </article>
-          ))}
-          {chat.busy && !chat.items.some((m) => m.streaming) && (
-            <div className="thinking-row" aria-live="polite">
-              <span className="thinking-dots" aria-hidden="true">
-                <i />
-                <i />
-                <i />
-              </span>
-              思考中 · {chat.thinkingSeconds}s
-            </div>
-          )}
+          <div className="thread">
+            {threadNodes}
+            {chat.busy && !chat.items.some((m) => m.streaming) && (
+              <div className="thinking-row" aria-live="polite">
+                <span className="thinking-dots" aria-hidden="true">
+                  <i />
+                  <i />
+                  <i />
+                </span>
+                思考中 · {chat.thinkingSeconds}s
+              </div>
+            )}
+            {chat.pendingApproval && (
+              <ApprovalCard
+                pending={chat.pendingApproval}
+                onDecide={(decision) => void chat.decideApproval(decision)}
+              />
+            )}
+          </div>
         </main>
 
-        {chat.pendingApproval && (
-          <ApprovalCard
-            pending={chat.pendingApproval}
-            onDecide={(decision) => void chat.decideApproval(decision)}
-          />
-        )}
-
-        {(chat.error || ws.error) && (
-          <div className="toast" role="alert">
-            <span className="toast-text">{chat.error ?? ws.error}</span>
-            <button
-              type="button"
-              className="toast-close"
-              aria-label="关闭提示"
-              onClick={() => {
-                chat.setError(null);
-                ws.setError(null);
-              }}
-            >
-              ✕
-            </button>
-          </div>
+        {toast && (
+          <Toast key={toast.id} toast={toast} onDismiss={dismissToast} />
         )}
 
         {ws.lastMigration && !migrationDismissed && (
@@ -967,7 +1116,7 @@ export function App() {
               }
             }}
           />
-          {/* 豆包风格统一输入卡片：编辑行在上、工具栏在下，同一容器 */}
+          {/* V7 composer：编辑行在上、工具栏在下，同一卡片容器 */}
           <div
             className={`composer-card${composerResizing ? " resizing" : ""}`}
           >
@@ -1273,6 +1422,14 @@ export function App() {
             draft,
             projectModal === "edit" ? (activeProject?.id ?? null) : null,
           );
+          if (projectModal === "create") {
+            showToast("项目已创建", {
+              label: "新建会话",
+              onAction: () => setSessionCreateModal(true),
+            });
+          } else {
+            showToast("项目已保存");
+          }
         }}
       />
 
@@ -1283,6 +1440,15 @@ export function App() {
         onClose={() => setSessionCreateModal(false)}
         onCreate={async (input) => {
           await ws.createSession(input);
+          showToast("会话已创建");
+        }}
+        onCreateBot={() => {
+          setSessionCreateModal(false);
+          setBotModal({ mode: "create" });
+        }}
+        onCreateTeam={() => {
+          setSessionCreateModal(false);
+          setTeamModal({ mode: "create" });
         }}
       />
 
@@ -1296,6 +1462,10 @@ export function App() {
             await ws.updateBot(botModal.bot.id, draft);
           } else {
             await ws.saveBot(draft);
+            showToast("Bot 创建成功", {
+              label: "立即建会话",
+              onAction: () => setSessionCreateModal(true),
+            });
           }
         }}
       />
@@ -1310,6 +1480,10 @@ export function App() {
             await ws.updateTeam(teamModal.team.id, draft);
           } else {
             await ws.saveTeam(draft);
+            showToast("小队创建成功", {
+              label: "立即建会话",
+              onAction: () => setSessionCreateModal(true),
+            });
           }
         }}
       />
@@ -1339,6 +1513,58 @@ export function App() {
           void run.then(done).catch(() => setDeleting(false));
         }}
       />
+
+      {/* 菜单重命名（renameTargetId 模式）：直接编辑目标会话，不要求先切换 */}
+      {renameTarget && (
+        <div className="modal" role="dialog" aria-modal="true">
+          <button
+            type="button"
+            className="modal-backdrop"
+            aria-label="关闭"
+            onClick={closeRename}
+          />
+          <div className="modal-panel narrow">
+            <header className="modal-header">
+              <h2>重命名会话</h2>
+              <button type="button" className="icon-btn" onClick={closeRename}>
+                ✕
+              </button>
+            </header>
+            <form
+              className="form-grid"
+              onSubmit={(e) => {
+                e.preventDefault();
+                submitMenuRename();
+              }}
+            >
+              <label className="field">
+                <span className="field-label">会话名称</span>
+                <input
+                  autoFocus
+                  value={renameValue}
+                  onChange={(e) => setRenameValue(e.target.value)}
+                  placeholder={renameTarget.name}
+                />
+              </label>
+              <div className="modal-actions">
+                <button
+                  type="submit"
+                  disabled={renameBusy || !renameValue.trim()}
+                >
+                  {renameBusy ? "保存中…" : "保存"}
+                </button>
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={closeRename}
+                >
+                  取消
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 

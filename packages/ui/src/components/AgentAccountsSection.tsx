@@ -8,6 +8,7 @@ import {
   type EngineAccountMeta,
   type EngineAccountsInfo,
 } from "../api.js";
+import { ConfirmDialog } from "./ConfirmDialog.js";
 
 type Props = { engines: ProbeResult[] };
 
@@ -23,6 +24,8 @@ export function AgentAccountsSection({ engines }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  // 删除账号的二次确认（V7 P1-11：替代原生 window.confirm）
+  const [confirmRemove, setConfirmRemove] = useState<{ id: string; label: string } | null>(null);
 
   const reload = (engine: string): void => {
     void fetchEngineAccounts(engine)
@@ -75,7 +78,6 @@ export function AgentAccountsSection({ engines }: Props) {
 
   const remove = (accountId: string): void => {
     if (!engineId || busy) return;
-    if (!window.confirm(`确定删除账号 ${accountId}？其目录内凭据将一并删除。`)) return;
     setBusy(true);
     setError(null);
     void removeEngineAccount(engineId, accountId)
@@ -117,7 +119,7 @@ export function AgentAccountsSection({ engines }: Props) {
             <button type="button" className="secondary" disabled={busy} onClick={() => login(account.id)}>
               登录
             </button>
-            <button type="button" className="secondary" disabled={busy} onClick={() => remove(account.id)}>
+            <button type="button" className="secondary" disabled={busy} onClick={() => setConfirmRemove({ id: account.id, label: account.label })}>
               删除
             </button>
           </div>
@@ -148,6 +150,23 @@ export function AgentAccountsSection({ engines }: Props) {
           </p>
         )}
       </div>
+      <ConfirmDialog
+        open={confirmRemove !== null}
+        title="删除账号"
+        message={
+          confirmRemove
+            ? `确定删除账号「${confirmRemove.label}」（${confirmRemove.id}）？\n其目录内凭据将一并删除，此操作不可恢复。`
+            : ""
+        }
+        confirmLabel="删除"
+        busy={busy}
+        onClose={() => setConfirmRemove(null)}
+        onConfirm={() => {
+          const target = confirmRemove;
+          setConfirmRemove(null);
+          if (target) remove(target.id);
+        }}
+      />
     </section>
   );
 }

@@ -10,7 +10,10 @@ type Props = {
   onClose: () => void;
 };
 
-/** 应用内确认对话框：替代原生 window.confirm（样式统一，且嵌入式 WebView 可靠）。 */
+/**
+ * 应用内确认对话框（V7 .confirm：narrow + danger-solid 确认钮，z 26 > 普通 modal 20）：
+ * 替代原生 window.confirm（样式统一，且嵌入式 WebView 可靠）。
+ */
 export function ConfirmDialog({
   open,
   title,
@@ -23,7 +26,7 @@ export function ConfirmDialog({
   useDialogEscape(open, onClose);
   if (!open) return null;
   return (
-    <div className="modal" role="alertdialog" aria-modal="true">
+    <div className="modal confirm-layer" role="alertdialog" aria-modal="true">
       <button
         type="button"
         className="modal-backdrop"
@@ -41,7 +44,7 @@ export function ConfirmDialog({
         <div className="modal-actions">
           <button
             type="button"
-            className="danger"
+            className="danger-solid"
             disabled={busy}
             onClick={onConfirm}
           >

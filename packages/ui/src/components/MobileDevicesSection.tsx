@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { MobileDevice } from "@botmaestro/protocol";
 import { fetchMobileDevices, setMobileDevicePerm, unbindMobileDevice } from "../api.js";
+import { ConfirmDialog } from "./ConfirmDialog.js";
 
 /**
  * 手机设备权限页（M2-5）：配对默认 view（只读），升级 operate 在此电脑端确认。
@@ -10,6 +11,8 @@ export function MobileDevicesSection() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  // 解绑设备的二次确认（V7 P1-11：替代原生 window.confirm）
+  const [confirmUnbind, setConfirmUnbind] = useState<MobileDevice | null>(null);
 
   const reload = (): void => {
     void fetchMobileDevices()
@@ -39,7 +42,6 @@ export function MobileDevicesSection() {
 
   const unbind = (device: MobileDevice): void => {
     if (busyId) return;
-    if (!window.confirm(`确定解绑「${device.label}」？手机端将无法再访问本机。`)) return;
     setBusyId(device.deviceId);
     setError(null);
     void unbindMobileDevice(device.deviceId)
@@ -97,7 +99,7 @@ export function MobileDevicesSection() {
               type="button"
               className="secondary"
               disabled={busyId === device.deviceId}
-              onClick={() => unbind(device)}
+              onClick={() => setConfirmUnbind(device)}
             >
               解绑
             </button>
@@ -106,6 +108,23 @@ export function MobileDevicesSection() {
         {message && <p className="form-ok">{message}</p>}
         {error && <p className="form-error">{error}</p>}
       </div>
+      <ConfirmDialog
+        open={confirmUnbind !== null}
+        title="解绑设备"
+        message={
+          confirmUnbind
+            ? `确定解绑「${confirmUnbind.label}」？\n手机端将无法再访问本机，此操作不可恢复。`
+            : ""
+        }
+        confirmLabel="解绑"
+        busy={confirmUnbind !== null && busyId === confirmUnbind.deviceId}
+        onClose={() => setConfirmUnbind(null)}
+        onConfirm={() => {
+          const target = confirmUnbind;
+          setConfirmUnbind(null);
+          if (target) unbind(target);
+        }}
+      />
     </section>
   );
 }

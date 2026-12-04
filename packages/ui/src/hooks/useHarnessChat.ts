@@ -30,7 +30,12 @@ export interface PendingApproval {
   turnId: string;
   kind: string;
   summary: string;
+  /** 纯前端计时字段：收到 approval.required 的本机时间戳（不进协议/持久化）。 */
+  receivedAt: number;
 }
+
+/** 审批超时窗口（V7 P0-5）：2 分钟，到期由 App.tsx 触发既有 deny RPC。 */
+export const APPROVAL_MS = 120_000;
 
 const MAX_IMAGES = 6;
 const MAX_IMAGE_BASE64 = 6_000_000; // ≈4.5MB 原图
@@ -77,6 +82,8 @@ export function useHarnessChat(sessionId: string | null, isTeamSession: boolean)
   const finalizedTurnIds = useRef(new Set<string>());
   /** True after a successful transcript snapshot for the current session. */
   const bootstrappedRef = useRef(false);
+  /** 审批防重入：同一 approvalId 只允许发一次裁决（用户点击与超时 deny 竞态）。 */
+  const decidedApprovalIds = useRef(new Set<string>());
 
   const applyRuntime = useCallback((ev: RuntimeEvent) => {
     if (shouldSkipReplayedRuntime(ev, finalizedTurnIds.current)) return;
@@ -181,6 +188,7 @@ export function useHarnessChat(sessionId: string | null, isTeamSession: boolean)
         turnId: ev.turnId,
         kind: ev.kind,
         summary: payload.cmd ?? JSON.stringify(ev.payload),
+        receivedAt: Date.now(),
       });
     }
     if (ev.type === "approval.resolved") {
@@ -469,10 +477,14 @@ export function useHarnessChat(sessionId: string | null, isTeamSession: boolean)
 
   const decideApproval = useCallback(
     async (decision: "allow_once" | "allow_dir" | "deny") => {
-      if (!pendingApproval) return;
+      const pa = pendingApproval;
+      if (!pa || decidedApprovalIds.current.has(pa.approvalId)) return;
+      // 防重入守卫（V7 P0-5）：同一审批只发一次 RPC；approval.resolved
+      // 到达后 pendingApproval 置空，守卫集随会话切换/清空重置。
+      decidedApprovalIds.current.add(pa.approvalId);
       setError(null);
       try {
-        await postApproval(pendingApproval.approvalId, decision);
+        await postApproval(pa.approvalId, decision);
       } catch (err) {
         setError(err instanceof Error ? err.message : "审批失败");
       }

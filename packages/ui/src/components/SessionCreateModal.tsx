@@ -11,10 +11,21 @@ type Props = {
   teams: TeamMeta[];
   onClose: () => void;
   onCreate: (input: SessionCreate) => Promise<void>;
+  /** 空态回链（V7 P1-2）：Bot 空态 → 新建 Bot；小队空态 → 新建小队（无 Bot 时禁用）。 */
+  onCreateBot: () => void;
+  onCreateTeam: () => void;
 };
 
-/** 新建会话弹窗：Bot/小队二选一 Tab + 搜索框 + 可选会话名。 */
-export function SessionCreateModal({ open, bots, teams, onClose, onCreate }: Props) {
+/** 新建会话弹窗：Bot/小队二选一 Tab + 搜索框 + 可选会话名 + 空态回链。 */
+export function SessionCreateModal({
+  open,
+  bots,
+  teams,
+  onClose,
+  onCreate,
+  onCreateBot,
+  onCreateTeam,
+}: Props) {
   const [tab, setTab] = useState<TargetType>("bot");
   const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState("");
@@ -60,8 +71,10 @@ export function SessionCreateModal({ open, bots, teams, onClose, onCreate }: Pro
 
   const emptyHint =
     tab === "bot"
-      ? "暂无 Bot，可先在「设置 → Bot 管理」中新建。"
-      : "暂无小队，可先在「设置 → 小队管理」中新建。";
+      ? "还没有 Bot，先创建一个再开始对话。"
+      : bots.length === 0
+        ? "创建小队需要至少一个 Bot。"
+        : "还没有小队，先创建一个小队协同多个 Bot。";
 
   return (
     <div className="modal" role="dialog" aria-modal="true">
@@ -120,20 +133,44 @@ export function SessionCreateModal({ open, bots, teams, onClose, onCreate }: Pro
           <div className="field">
             <span className="field-label">选择对象</span>
             <div className="target-picker" role="listbox">
-              {options.length === 0 && <p className="hint">{emptyHint}</p>}
-              {options.map((o) => (
-                <button
-                  key={o.id}
-                  type="button"
-                  role="option"
-                  aria-selected={selectedId === o.id}
-                  className={selectedId === o.id ? "active" : ""}
-                  onClick={() => setSelectedId(o.id)}
-                >
-                  <span className="name">{o.label}</span>
-                  <span className="sub">{o.sub}</span>
-                </button>
-              ))}
+              {options.length === 0 ? (
+                <div className="emptystate">
+                  <p>{emptyHint}</p>
+                  <div className="emptystate-actions">
+                    {tab === "bot" ? (
+                      <button type="button" onClick={onCreateBot}>
+                        ＋ 新建 Bot
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={bots.length === 0}
+                        title={bots.length === 0 ? "小队需要队长 Bot，先新建一个 Bot" : undefined}
+                        onClick={onCreateTeam}
+                      >
+                        ＋ 新建小队
+                      </button>
+                    )}
+                  </div>
+                  {tab === "team" && bots.length === 0 && (
+                    <p className="emptystate-hint">小队需要队长 Bot，先新建一个 Bot。</p>
+                  )}
+                </div>
+              ) : (
+                options.map((o) => (
+                  <button
+                    key={o.id}
+                    type="button"
+                    role="option"
+                    aria-selected={selectedId === o.id}
+                    className={selectedId === o.id ? "active" : ""}
+                    onClick={() => setSelectedId(o.id)}
+                  >
+                    <span className="name">{o.label}</span>
+                    <span className="sub">{o.sub}</span>
+                  </button>
+                ))
+              )}
             </div>
           </div>
           <label className="field">

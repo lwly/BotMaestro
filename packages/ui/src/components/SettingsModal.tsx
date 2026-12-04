@@ -23,6 +23,7 @@ import {
 } from "./ManagePanel.js";
 import { McpSettings, SkillSettings } from "./CapabilitySettings.js";
 import { AgentAccountsSection } from "./AgentAccountsSection.js";
+import { ConfirmDialog } from "./ConfirmDialog.js";
 import { MobileDevicesSection } from "./MobileDevicesSection.js";
 import { UsageSection } from "./UsageSection.js";
 import { useDialogEscape } from "../hooks/useDialogEscape.js";
@@ -134,6 +135,8 @@ export function SettingsModal({
   const [pairingError, setPairingError] = useState<string | null>(null);
   const [pairingBusy, setPairingBusy] = useState(false);
   const [pairingLeftSec, setPairingLeftSec] = useState(0);
+  // 删除云端数据的二次确认（V7 P1-11：替代原生 window.confirm）
+  const [confirmCloudDelete, setConfirmCloudDelete] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -547,28 +550,7 @@ export function SettingsModal({
                 disabled={!syncEnabled || syncBusy}
                 onClick={() => {
                   if (!syncEnabled || syncBusy) return;
-                  if (
-                    !window.confirm(
-                      "确定删除云端同步副本？本机 Workspace 默认保留。",
-                    )
-                  ) {
-                    return;
-                  }
-                  setSyncBusy(true);
-                  setSyncError(null);
-                  setSyncMessage(null);
-                  void deleteCloudData(true)
-                    .then(() => {
-                      setSyncMessage("云端数据已删除（本机保留）");
-                      return fetchSyncStatus();
-                    })
-                    .then(setSync)
-                    .catch((err: unknown) => {
-                      setSyncError(
-                        err instanceof Error ? err.message : "删除失败",
-                      );
-                    })
-                    .finally(() => setSyncBusy(false));
+                  setConfirmCloudDelete(true);
                 }}
               >
                 删除云端数据
@@ -826,6 +808,32 @@ export function SettingsModal({
         {activeTab === "engines" && <AgentAccountsSection engines={engines} />}
           </div>
         </div>
+        <ConfirmDialog
+          open={confirmCloudDelete}
+          title="删除云端数据"
+          message="确定删除云端同步副本？\n本机 Workspace 默认保留，此操作不可恢复。"
+          confirmLabel="删除"
+          busy={syncBusy}
+          onClose={() => setConfirmCloudDelete(false)}
+          onConfirm={() => {
+            setConfirmCloudDelete(false);
+            setSyncBusy(true);
+            setSyncError(null);
+            setSyncMessage(null);
+            void deleteCloudData(true)
+              .then(() => {
+                setSyncMessage("云端数据已删除（本机保留）");
+                return fetchSyncStatus();
+              })
+              .then(setSync)
+              .catch((err: unknown) => {
+                setSyncError(
+                  err instanceof Error ? err.message : "删除失败",
+                );
+              })
+              .finally(() => setSyncBusy(false));
+          }}
+        />
       </div>
     </div>
   );

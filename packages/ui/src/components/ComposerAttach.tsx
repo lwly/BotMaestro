@@ -169,6 +169,8 @@ export function ComposerAttach({
     if (!menuOpen || event.nativeEvent.isComposing || !token) return false;
     if (event.key === "Escape") {
       event.preventDefault();
+      // slash 面板是 Esc 分层的第一层：拦截后不再传给弹窗层监听
+      event.stopPropagation();
       setDismissedAt(token.start);
       return true;
     }
@@ -240,6 +242,7 @@ export function ComposerAttach({
           role="listbox"
           aria-label="引入技能或 MCP"
         >
+          <div className="sp-title">↑↓ 选择 · Enter 确认 · Esc 关闭</div>
           {items.length === 0 ? (
             <p className="form-hint">
               {loadError
@@ -263,19 +266,16 @@ export function ComposerAttach({
                 role="option"
                 aria-selected={i === index}
                 className={i === index ? "active" : ""}
+                title={item.hint || undefined}
                 onMouseDown={(event) => event.preventDefault()}
                 onMouseEnter={() => setActive(i)}
                 onClick={() => choose(item)}
               >
-                <span className="composer-slash-kind">
+                <span className={`slash-kind ${item.kind}`}>
                   {item.kind === "skill" ? "技能" : "MCP"}
                 </span>
-                <span className="composer-slash-body">
-                  <span className="composer-slash-name">{item.label}</span>
-                  {item.hint ? (
-                    <span className="composer-slash-hint">{item.hint}</span>
-                  ) : null}
-                </span>
+                <span className="composer-slash-name">{item.label}</span>
+                {item.hint ? <span className="sp-desc">{item.hint}</span> : null}
               </button>
             ))
           )}
@@ -298,7 +298,7 @@ export function ComposerAttach({
           ))}
           {allowMcp
             ? mcpServerIds.map((id) => (
-                <span key={`mcp-${id}`} className="attach-chip">
+                <span key={`mcp-${id}`} className="attach-chip mcp">
                   <span className="attach-chip-label">MCP {serverName(id)}</span>
                   <button
                     type="button"
@@ -313,6 +313,7 @@ export function ComposerAttach({
                 </span>
               ))
             : null}
+          <span className="chip-note">仅本轮生效</span>
         </div>
       ) : null}
     </>
