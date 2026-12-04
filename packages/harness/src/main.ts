@@ -2,6 +2,8 @@ import { randomBytes } from "node:crypto";
 import { chmod, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { serve, type ServerType } from "@hono/node-server";
+import { ensureDaemonRunning, stopDaemon } from "@botmaestro/daemon";
+import type { ChildProcess } from "node:child_process";
 import { Hono } from "hono";
 import { AppContext } from "./app-context.js";
 import { loadConfig, HARNESS_VERSION } from "./config.js";
@@ -136,6 +138,30 @@ async function main(): Promise<void> {
     );
   }
 
+  // 本次启动拉起的 daemon 子进程（复用已有实例时为 undefined，退出时不动它）
+  let spawnedDaemon: ChildProcess | undefined;
+
+  // daemon 启用点（P0/M3）：拉起或复用常驻 daemon，并注入 socket 路径，
+  // DriverHost.createProcessHost 据此切 DaemonProcessHost——引擎进程由 daemon
+  // 持有，harness 重启可经 list/replay 对账回挂（M3-2/M4-1 韧性能力的前提）。
+  // BOTMAESTRO_DAEMON_ENABLED=false 显式跳过（回落进程内宿主，行为同 v0.7）。
+  if ((process.env.BOTMAESTRO_DAEMON_ENABLED ?? "true").trim().toLowerCase() !== "false") {
+    try {
+      const daemon = await ensureDaemonRunning();
+      process.env.BOTMAESTRO_DAEMON_SOCKET = daemon.socketPath;
+      if (daemon.spawned) {
+        spawnedDaemon = daemon.child;
+        console.info(`BotMaestro daemon 已启动（${daemon.socketPath}）`);
+      } else {
+        console.info(`BotMaestro daemon 复用已有实例（${daemon.socketPath}）`);
+      }
+    } catch (err) {
+      // 降级：清掉环境变量走进程内宿主，harness 功能不受影响
+      console.warn("daemon 启动失败，回落进程内宿主", err);
+      delete process.env.BOTMAESTRO_DAEMON_SOCKET;
+    }
+  }
+
   const ctx = await AppContext.create(config, lastMigration);
   const app = createApp(ctx);
 
@@ -150,6 +176,10 @@ async function main(): Promise<void> {
       await ctx.shutdown();
     } catch (err) {
       console.error(err);
+    }
+    // 只回收本次拉起的 daemon；复用的实例归其原启动方所有
+    if (spawnedDaemon) {
+      await stopDaemon(spawnedDaemon).catch(() => {});
     }
     if (server) {
       server.close(() => process.exit(0));
