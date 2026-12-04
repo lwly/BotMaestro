@@ -98,16 +98,22 @@ async function stop(): Promise<void> {
   }
 }
 
+/** 审批防重入：同一 approvalId 只发一次裁决 RPC（页面级兜底，与卡片 settled 双保险）。 */
+const decidedApprovalIds = ref(new Set<string>());
+
 async function decide(
   approvalId: string,
   decision: "allow_once" | "deny",
 ): Promise<void> {
   const client = getRelayClient();
-  if (!client) return;
+  if (!client || decidedApprovalIds.value.has(approvalId)) return;
+  decidedApprovalIds.value.add(approvalId);
   try {
     await client.rpc("resolve_approval", { approvalId, decision });
     showAppToast(decision === "deny" ? "已拒绝" : "已允许一次");
   } catch (err) {
+    // RPC 失败 → 释放守卫，允许重试或超时 deny 接管（防 approvalId 永久锁死）
+    decidedApprovalIds.value.delete(approvalId);
     notice.value = err instanceof Error ? err.message : "审批操作失败";
   }
 }

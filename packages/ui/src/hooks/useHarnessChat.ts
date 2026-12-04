@@ -479,13 +479,16 @@ export function useHarnessChat(sessionId: string | null, isTeamSession: boolean)
     async (decision: "allow_once" | "allow_dir" | "deny") => {
       const pa = pendingApproval;
       if (!pa || decidedApprovalIds.current.has(pa.approvalId)) return;
-      // 防重入守卫（V7 P0-5）：同一审批只发一次 RPC；approval.resolved
-      // 到达后 pendingApproval 置空，守卫集随会话切换/清空重置。
+      // 防重入守卫（V7 P0-5）：同一审批只发一次裁决 RPC（用户点击与
+      // 超时 deny 竞态互斥）；守卫集不随会话切换清理，审批生命周期内恒有效。
       decidedApprovalIds.current.add(pa.approvalId);
       setError(null);
       try {
         await postApproval(pa.approvalId, decision);
       } catch (err) {
+        // RPC 失败（网络错误等）→ 释放守卫，允许重试或超时 deny 接管；
+        // 否则该 approvalId 会被永久锁死（重试与超时路径双双被拦）。
+        decidedApprovalIds.current.delete(pa.approvalId);
         setError(err instanceof Error ? err.message : "审批失败");
       }
     },

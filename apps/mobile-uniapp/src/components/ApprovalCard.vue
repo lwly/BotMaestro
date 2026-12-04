@@ -19,8 +19,9 @@ const props = defineProps<Props>();
 const theme = useTheme();
 const expanded = ref(true);
 
-/** 卡片本地裁决态：点击后立即禁用按钮，防止重复提交（与桌面端一致）。 */
-const decided = ref(false);
+/** 卡片本地裁决态：手动点击与超时 deny 共用单一互斥标志——
+ * 任一路径先到即 settled=true，另一路径不再触发（防双裁决竞态）。 */
+const settled = ref(false);
 
 /** 超时兜底：receivedAt 缺失时以挂载时刻近似（正常路径 store 一定写入）。 */
 const firstSeen = Date.now();
@@ -59,14 +60,13 @@ const countdownText = computed(() => {
   return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
 });
 
-// 超时自动拒绝：只发一次 deny（桌面同规则），随后卡片折叠为 done 态。
+// 超时自动拒绝：与手动裁决共用 settled 互斥（桌面同规则），随后卡片折叠为 done 态。
 // immediate：重进会话时收到的 pending 审批可能已超时，首次求职即需触发。
-const denyEmitted = ref(false);
 watch(
   expired,
   (val) => {
-    if (val && !denyEmitted.value) {
-      denyEmitted.value = true;
+    if (val && !settled.value) {
+      settled.value = true;
       props.onDecide(props.item.approvalId, "deny");
     }
   },
@@ -77,7 +77,7 @@ watch(
 watch(
   () => [props.item.status, props.item.receivedAt] as const,
   () => {
-    if (props.item.status === "pending" && !decided.value) startTimer();
+    if (props.item.status === "pending" && !settled.value) startTimer();
     else stopTimer();
   },
   { immediate: true },
@@ -86,8 +86,16 @@ watch(
 onBeforeUnmount(stopTimer);
 
 function onDecide(decision: "allow_once" | "deny"): void {
-  if (decided.value || props.busy) return;
-  decided.value = true;
+  // 互斥：已裁决 / 上层 busy / 已超时（deny 路径接管）/ 已有回执，均不再发 RPC
+  if (
+    settled.value ||
+    props.busy ||
+    expired.value ||
+    props.item.status !== "pending"
+  ) {
+    return;
+  }
+  settled.value = true;
   props.onDecide(props.item.approvalId, decision);
 }
 
@@ -169,7 +177,7 @@ function summarize(payload: Record<string, unknown>): string {
         class="btn outline"
         :style="{
           borderColor: theme.danger,
-          opacity: decided || busy ? 0.55 : 1,
+          opacity: settled || busy ? 0.55 : 1,
         }"
         @click="onDecide('deny')"
       >
@@ -179,7 +187,7 @@ function summarize(payload: Record<string, unknown>): string {
         class="btn solid"
         :style="{
           backgroundColor: theme.primary,
-          opacity: decided || busy ? 0.55 : 1,
+          opacity: settled || busy ? 0.55 : 1,
         }"
         @click="onDecide('allow_once')"
       >
