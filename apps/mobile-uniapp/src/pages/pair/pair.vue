@@ -1,9 +1,10 @@
 <script setup lang="ts">
+import { computed, ref } from "vue";
 import { onShow } from "@dcloudio/uni-app";
-import { ref } from "vue";
-import { useTheme } from "../../theme";
+import { useScheme, useTheme } from "../../theme";
 import { isContentKey } from "@botmaestro/protocol";
 import { bindAndConnect } from "../../lib/connection";
+import { showAppToast } from "../../lib/toast";
 import {
   resolveRelayHttpBase,
   resolveRelayHttpQuery,
@@ -12,16 +13,48 @@ import {
 } from "../../lib/settings";
 
 /**
- * 配对页（F-MB-01）：手动输 6 位码（主路径）+ 扫码（真机增强）。
- * claim → 存本地 → 建连 → 进主 Tab。
+ * 配对页（F-MB-01，V7 对齐）：英雄区 + 6 格配对码（主路径）+ 扫码（真机增强）。
+ * claim → 存本地 → 建连 → 进主 Tab。协议/请求逻辑与改造前完全一致。
  */
 const theme = useTheme();
+const scheme = useScheme();
 const code = ref("");
+const codeFocus = ref(false);
 const contentKey = ref("");
 const status = ref<"idle" | "claiming" | "connecting">("idle");
 const error = ref<string | null>(null);
 const relayHttpBase = ref(resolveRelayHttpBase());
 const relayHttpQuery = ref(resolveRelayHttpQuery());
+
+// 英雄区渐变：深色径向辉光 / 浅色顶部主色晕染（V7 redesign 同款观感）
+const heroBackground = computed(() => ({
+  backgroundColor: theme.value.bg,
+  backgroundImage:
+    scheme.value === "dark"
+      ? "radial-gradient(120% 90% at 50% -10%, rgba(124, 138, 255, 0.2), transparent 60%)"
+      : "linear-gradient(180deg, rgba(75, 91, 216, 0.1), transparent 70%)",
+}));
+
+// 6 格展示：code 按位拆分，空位显示占位点
+const codeCells = computed<string[]>(() =>
+  Array.from({ length: 6 }, (_, i) => code.value[i] ?? ""),
+);
+
+/** 激活格 = 下一个待输入位（聚焦且可编辑时高亮 + 辉光）。 */
+function cellStyle(index: number): Record<string, string> {
+  const t = theme.value;
+  const isActive =
+    status.value === "idle" && codeFocus.value && index === code.value.length;
+  const glow =
+    scheme.value === "dark"
+      ? "rgba(124, 138, 255, 0.25)"
+      : "rgba(75, 91, 216, 0.25)";
+  return {
+    backgroundColor: isActive ? t.input : t.input,
+    borderColor: isActive ? t.primary : t.border,
+    boxShadow: isActive ? `0 0 0 3px ${glow}` : "none",
+  };
+}
 
 // 从设置页改完云端地址返回后立即生效（无需重启 App）
 onShow(() => {
@@ -76,6 +109,7 @@ async function submit(): Promise<void> {
       deviceName: body.deviceName,
       contentKey: contentKey.value,
     });
+    showAppToast("配对成功");
     uni.switchTab({ url: "/pages/sessions/sessions" });
   } catch {
     error.value = "网络异常，请确认与电脑端在同一网络或检查云端地址";
@@ -165,8 +199,16 @@ function gotoSettings(): void {
 </script>
 
 <template>
-  <view class="container" :style="{ backgroundColor: theme.bg }">
+  <view class="container" :style="heroBackground">
+    <!-- V7 英雄区：图标卡 + 标题 + 主色锚点 -->
+    <view
+      class="iconCard"
+      :style="{ backgroundColor: theme.card, borderColor: theme.border }"
+    >
+      <text class="iconGlyph" :style="{ color: theme.accentText }">⌘</text>
+    </view>
     <text class="title" :style="{ color: theme.text }">BotMaestro</text>
+    <view class="anchor" :style="{ backgroundColor: theme.primary }" />
     <text class="slogan" :style="{ color: theme.textDim }">
       远程指挥你电脑上的 AI 团队
     </text>
@@ -175,44 +217,64 @@ function gotoSettings(): void {
       <text class="hint" :style="{ color: theme.textDim }">
         在电脑端「设置 → 远程指挥」生成配对码。扫码会带上加密密钥；只输数字时，把电脑上的密钥一并粘贴过来。
       </text>
-      <input
-        class="codeInput"
-        type="number"
-        maxlength="6"
-        placeholder="● ● ● ● ● ●"
-        placeholder-style="color:#9aa0a6"
-        :value="code"
-        :disabled="status !== 'idle'"
-        :style="{
-          color: theme.text,
-          borderColor: theme.border,
-          backgroundColor: theme.card,
-        }"
-        @input="onCodeInput"
-      />
+
+      <!-- 6 格配对码：透明 input 覆盖在展示格上，保留原生键盘 / 粘贴 / 删除体验 -->
+      <view class="codeWrap">
+        <view class="cells">
+          <view
+            v-for="(char, i) in codeCells"
+            :key="i"
+            class="cell"
+            :style="cellStyle(i)"
+          >
+            <text v-if="char" class="cellChar" :style="{ color: theme.text }">
+              {{ char }}
+            </text>
+            <text v-else class="cellDot" :style="{ color: theme.textSub }">·</text>
+          </view>
+        </view>
+        <input
+          class="hiddenInput"
+          type="number"
+          maxlength="6"
+          :value="code"
+          :disabled="status !== 'idle'"
+          @input="onCodeInput"
+          @focus="codeFocus = true"
+          @blur="codeFocus = false"
+        />
+      </view>
+
       <input
         class="keyInput"
         placeholder="加密密钥（扫码自动填入）"
-        placeholder-style="color:#9aa0a6"
+        placeholder-style="color:#636b82"
         :value="contentKey"
         :disabled="status !== 'idle'"
         :style="{
           color: theme.text,
           borderColor: theme.border,
-          backgroundColor: theme.card,
+          backgroundColor: theme.input,
         }"
         @input="onKeyInput"
       />
+
       <view v-if="status !== 'idle'" class="row">
         <text :style="{ color: theme.textDim }">
           {{ status === "claiming" ? "正在配对…" : "正在连接电脑端…" }}
         </text>
       </view>
-      <text v-if="error" class="error" :style="{ color: theme.danger }">{{ error }}</text>
+
+      <!-- 错误胶囊：dangerSoft 底 + 上浮动画 -->
+      <view v-if="error" class="errPill" :style="{ backgroundColor: theme.dangerSoft }">
+        <text class="errText" :style="{ color: theme.dangerText }">{{ error }}</text>
+      </view>
+
       <view
         class="primaryBtn"
         :style="{
-          backgroundColor: code.length === 6 ? theme.primary : theme.border,
+          backgroundColor: code.length === 6 ? theme.primary : theme.input,
+          opacity: code.length === 6 || status !== 'idle' ? 1 : 0.6,
         }"
         @click="submit()"
       >
@@ -226,7 +288,7 @@ function gotoSettings(): void {
         </text>
       </view>
       <view class="scanBtn" @click="scanPair">
-        <text :style="{ color: theme.primary }">扫码配对</text>
+        <text :style="{ color: theme.accentText }">扫码配对</text>
       </view>
       <view class="scanBtn" @click="gotoSettings">
         <text :style="{ color: theme.textDim, fontSize: '13px' }">
@@ -248,14 +310,36 @@ function gotoSettings(): void {
   padding: calc(var(--status-bar-height) + 24px) 24px
     calc(24px + env(safe-area-inset-bottom));
 }
-.title {
+.iconCard {
+  width: 64px;
+  height: 64px;
+  border-radius: 18px;
+  border-width: 1px;
+  border-style: solid;
+  align-items: center;
+  justify-content: center;
+  display: flex;
+  margin-bottom: 14px;
+}
+.iconGlyph {
   font-size: 30px;
   font-weight: 700;
+}
+.title {
+  font-size: 22px;
+  font-weight: 700;
   text-align: center;
+  letter-spacing: 0.5px;
+}
+.anchor {
+  width: 48px;
+  height: 4px;
+  border-radius: 2px;
+  margin-top: 8px;
 }
 .slogan {
-  margin-top: 6px;
-  margin-bottom: 32px;
+  margin-top: 12px;
+  margin-bottom: 28px;
   font-size: 14px;
   text-align: center;
 }
@@ -281,19 +365,41 @@ function gotoSettings(): void {
   margin-top: 12px;
   font-size: 13px;
 }
-.codeInput {
+.codeWrap {
+  position: relative;
   width: 100%;
-  /* uni-input 默认 height:1.4em。border-box 再加上下 padding 会把内部 input 挤成 0 高。 */
-  box-sizing: border-box;
-  height: 52px;
-  min-height: 52px;
+}
+.cells {
+  display: flex;
+  flex-direction: row;
+  justify-content: space-between;
+}
+.cell {
+  width: 46px;
+  height: 54px;
+  border-radius: 10px;
   border-width: 1px;
   border-style: solid;
-  border-radius: 10px;
-  padding: 0 16px;
+  align-items: center;
+  justify-content: center;
+  display: flex;
+}
+.cellChar {
   font-size: 24px;
-  letter-spacing: 10px;
-  text-align: center;
+  font-weight: 700;
+  font-family: monospace;
+}
+.cellDot {
+  font-size: 18px;
+}
+.hiddenInput {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  font-size: 24px;
 }
 .row {
   display: flex;
@@ -301,16 +407,31 @@ function gotoSettings(): void {
   align-items: center;
   margin-top: 12px;
 }
-.error {
+.errPill {
   margin-top: 12px;
+  border-radius: 10px;
+  padding: 8px 14px;
+  animation: rise 0.25s ease-out;
+}
+.errText {
   font-size: 13px;
   text-align: center;
+}
+@keyframes rise {
+  from {
+    transform: translateY(6px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
 }
 .primaryBtn {
   margin-top: 20px;
   width: 100%;
-  padding: 14px 0;
-  border-radius: 10px;
+  min-height: 48px;
+  border-radius: 12px;
   align-items: center;
   display: flex;
   justify-content: center;
@@ -318,5 +439,9 @@ function gotoSettings(): void {
 .scanBtn {
   margin-top: 16px;
   padding: 8px;
+  min-height: 44px;
+  align-items: center;
+  display: flex;
+  justify-content: center;
 }
 </style>

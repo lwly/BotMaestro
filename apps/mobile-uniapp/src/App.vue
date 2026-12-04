@@ -38,7 +38,7 @@ onShow(() => {
 html,
 body,
 page {
-  background-color: var(--bm-bg, #0c0d10);
+  background-color: var(--bm-bg, #12141c);
 }
 page {
   min-height: 100%;

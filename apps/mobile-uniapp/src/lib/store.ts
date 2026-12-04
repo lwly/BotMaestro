@@ -49,6 +49,8 @@ export type ChatItem =
       turnId: string;
       payload: Record<string, unknown>;
       status: "pending" | "allowed" | "denied";
+      /** 前端本地收到时刻（倒计时用，不落协议/持久化）。 */
+      receivedAt?: number;
     }
   | { key: string; kind: "system"; text: string };
 
@@ -161,6 +163,7 @@ export const useMobileStore = defineStore("mobile", {
             turnId: ev.turnId,
             payload: ev.payload,
             status: "pending",
+            receivedAt: Date.now(),
           });
         } else if (ev.type === "approval.resolved") {
           const target: ChatItem | undefined = items.find(
@@ -283,6 +286,7 @@ export const useMobileStore = defineStore("mobile", {
             turnId: event.turnId,
             payload: event.payload,
             status: "pending",
+            receivedAt: Date.now(),
           });
           markTurnSeen(`approval-${event.approvalId}`);
           break;

@@ -1,7 +1,11 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
-import { useTheme } from "../../theme";
-import ConnectionBanner from "../../components/ConnectionBanner.vue";import { useMobileStore, type ChatItem } from "../../lib/store";
+import { computed, ref, watch } from "vue";
+import { onShow } from "@dcloudio/uni-app";
+import { syncApprovalBadge, useTheme } from "../../theme";
+import ConnectionBanner from "../../components/ConnectionBanner.vue";
+import Toast from "../../components/Toast.vue";
+import { showAppToast } from "../../lib/toast";
+import { useMobileStore, type ChatItem } from "../../lib/store";
 import { getRelayClient } from "../../lib/connection";
 import type { SessionSummary, BotMeta, TeamMeta } from "@botmaestro/protocol";
 
@@ -77,6 +81,7 @@ async function submitCreate(): Promise<void> {
     createOpen.value = false;
     await refresh();
     store.setActiveSession(result.session.id);
+    showAppToast("会话已创建");
     uni.navigateTo({ url: `/pages/session/session?id=${result.session.id}` });
   } catch (err) {
     createError.value =
@@ -118,8 +123,9 @@ const tree = computed<TreeRow[]>(() => {
       unreadTotal,
     });
     if (collapsed.value[key]) return;
-    // 排序：置顶优先，其余按创建时间倒序
+    // 排序：待审批 > 置顶 > 创建时间倒序（V7：审批优先可见）
     const sorted = [...list].sort((a, b) => {
+      if (a.approvalPending !== b.approvalPending) return a.approvalPending ? -1 : 1;
       if (a.session.pinned !== b.session.pinned) return a.session.pinned ? -1 : 1;
       return (b.session.createdAt ?? "").localeCompare(a.session.createdAt ?? "");
     });
@@ -161,13 +167,27 @@ function relativeTime(iso: string): string {
   const d = new Date(ts);
   return `${d.getMonth() + 1}-${d.getDate()}`;
 }
+
+/** Bot 会话的引擎标识（TeamMeta 无 engine 字段 → null 不显示）。 */
+function engineOf(summary: SessionSummary): string | null {
+  if (summary.session.targetType !== "bot") return null;
+  const engine = (summary.target as BotMeta).engine;
+  return typeof engine === "string" ? engine : null;
+}
+
+// 待审批 tab 角标：任一会话 approvalPending 即显示「!」（原生 API 无 warn 色圆点，降级为文字角标）
+const hasPendingApproval = computed(() =>
+  store.sessions.some((s) => s.approvalPending),
+);
+watch(hasPendingApproval, (val) => syncApprovalBadge(val));
+onShow(() => syncApprovalBadge(hasPendingApproval.value));
 </script>
 
 <template>
   <view class="page" :style="{ backgroundColor: theme.bg }">
     <view
       class="header"
-      :style="{ backgroundColor: theme.card, borderBottomColor: theme.border }"
+      :style="{ backgroundColor: theme.panel, borderBottomColor: theme.border }"
     >
       <view class="headerLeft">
         <view
@@ -198,6 +218,7 @@ function relativeTime(iso: string): string {
       </view>
     </view>
     <ConnectionBanner />
+    <Toast />
 
     <scroll-view
       scroll-y
@@ -242,8 +263,6 @@ function relativeTime(iso: string): string {
             :style="{
               backgroundColor: theme.card,
               borderBottomColor: theme.border,
-              borderLeftColor:
-                row.summary.approvalPending ? theme.danger : 'transparent',
             }"
           >
             <view style="flex: 1">
@@ -272,12 +291,20 @@ function relativeTime(iso: string): string {
                   </text>
                 </view>
                 <view
-                  v-if="row.summary.approvalPending"
+                  v-if="engineOf(row.summary)"
                   class="typeTag"
-                  :style="{ backgroundColor: theme.danger, borderColor: theme.danger }"
+                  :style="{ backgroundColor: theme.input, borderColor: theme.border }"
                 >
-                  <text style="color: #ffffff; font-size: 10px">待审批</text>
+                  <text :style="{ color: theme.textDim, fontSize: '10px' }">
+                    {{ engineOf(row.summary) }}
+                  </text>
                 </view>
+                <!-- 待审批：warn 圆点（V7 视觉，原生 tabbar 用「!」文字角标兜底） -->
+                <view
+                  v-if="row.summary.approvalPending"
+                  class="approveDot"
+                  :style="{ backgroundColor: theme.warn, boxShadow: `0 0 0 3px ${theme.warnSoft}` }"
+                />
               </view>
               <text class="preview" :style="{ color: theme.textDim }">
                 {{ lastMessageOf(row.summary.session.id) ?? row.summary.preview ?? "暂无消息" }}
@@ -305,7 +332,7 @@ function relativeTime(iso: string): string {
     <view v-if="createOpen" class="modalMask" @click="createOpen = false">
       <view
         class="modalCard"
-        :style="{ backgroundColor: theme.card, borderColor: theme.border }"
+        :style="{ backgroundColor: theme.panel, borderColor: theme.border }"
         @click.stop
       >
         <text class="modalTitle" :style="{ color: theme.text }">新建会话</text>
@@ -395,7 +422,7 @@ function relativeTime(iso: string): string {
           class="nameInput"
           :value="createName"
           placeholder="如：本周排期讨论"
-          placeholder-style="color:#9aa0a6"
+          placeholder-style="color:#636b82"
           maxlength="100"
           :style="{
             backgroundColor: theme.bg,
@@ -475,7 +502,12 @@ function relativeTime(iso: string): string {
 }
 .createBtn {
   padding: 8px 12px;
+  min-height: 44px;
   border-radius: 10px;
+  align-items: center;
+  display: flex;
+  justify-content: center;
+  box-sizing: border-box;
 }
 .createBtnText {
   color: #ffffff;
@@ -507,11 +539,17 @@ function relativeTime(iso: string): string {
   display: flex;
   flex-direction: row;
   align-items: center;
-  padding: 13px 16px 13px 32px;
+  padding: 13px 16px;
   border-bottom-width: 1px;
   border-bottom-style: solid;
-  border-left-width: 2px;
-  border-left-style: solid;
+  min-height: 56px;
+  box-sizing: border-box;
+}
+.approveDot {
+  width: 9px;
+  height: 9px;
+  border-radius: 5px;
+  margin-left: 6px;
 }
 .nameRow {
   display: flex;

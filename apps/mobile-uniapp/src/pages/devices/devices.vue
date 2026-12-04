@@ -50,7 +50,7 @@ function repair(): void {
   <view class="page" :style="{ backgroundColor: theme.bg }">
     <view
       class="row"
-      :style="{ backgroundColor: theme.card, borderColor: theme.border }"
+      :style="{ backgroundColor: theme.panel, borderColor: theme.border }"
     >
       <view class="avatar" :style="{ backgroundColor: online ? theme.ok : theme.textDim }">
         <text>PC</text>
@@ -72,15 +72,25 @@ function repair(): void {
       <view
         class="btn"
         :style="{
-          backgroundColor: theme.card,
+          backgroundColor: theme.panel,
           borderWidth: 1,
           borderStyle: 'solid',
           borderColor: theme.danger,
         }"
         @click="unbind"
       >
-        <text class="btnTextDanger" :style="{ color: theme.danger }">解绑当前设备</text>
+        <text class="btnTextDanger" :style="{ color: theme.dangerText }">解绑当前设备</text>
       </view>
+    </view>
+
+    <view class="noteCard" :style="{ backgroundColor: theme.panel, borderColor: theme.border }">
+      <text class="noteTitle" :style="{ color: theme.text }">说明</text>
+      <text class="noteLine" :style="{ color: theme.textDim }">
+        · 执行、审批与 CLI 全部在电脑端本机完成，手机端只做远程指挥。
+      </text>
+      <text class="noteLine" :style="{ color: theme.textDim }">
+        · 解绑后本机配对码立即失效，需在电脑端重新生成配对码再配对。
+      </text>
     </view>
   </view>
 </template>
@@ -97,7 +107,7 @@ function repair(): void {
   align-items: center;
   padding: 16px;
   margin-top: 16px;
-  border-radius: 12px;
+  border-radius: 14px;
   border-width: 1px;
   border-style: solid;
 }
@@ -143,5 +153,21 @@ function repair(): void {
 }
 .btnTextDanger {
   font-weight: 600;
+}
+.noteCard {
+  margin-top: 8px;
+  border-width: 1px;
+  border-style: solid;
+  border-radius: 14px;
+  padding: 14px 16px;
+}
+.noteTitle {
+  font-size: 14px;
+  font-weight: 600;
+}
+.noteLine {
+  font-size: 12px;
+  line-height: 20px;
+  margin-top: 6px;
 }
 </style>

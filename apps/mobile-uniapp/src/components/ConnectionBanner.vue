@@ -20,19 +20,22 @@ const banner = computed(() => {
         ? "电脑端离线（Harness 未运行）"
         : null;
   if (!label) return null;
+  // V7：soft 底 + 语义文字色（warn=重连/电脑端离线，danger=云端断开）
   const bg =
-    connection === "online"
-      ? theme.value.warn
-      : connection === "reconnecting"
-        ? theme.value.warn
-        : theme.value.danger;
-  return { label, bg };
+    connection === "reconnecting" || (connection === "online" && !device?.online)
+      ? theme.value.warnSoft
+      : theme.value.dangerSoft;
+  const fg =
+    connection === "reconnecting" || (connection === "online" && !device?.online)
+      ? theme.value.warnText
+      : theme.value.dangerText;
+  return { label, bg, fg };
 });
 </script>
 
 <template>
   <view v-if="banner" class="banner" :style="{ backgroundColor: banner.bg }">
-    <text class="text">{{ banner.label }}</text>
+    <text class="text" :style="{ color: banner.fg }">{{ banner.label }}</text>
   </view>
 </template>
 
@@ -41,7 +44,6 @@ const banner = computed(() => {
   padding: 6px 12px;
 }
 .text {
-  color: #ffffff;
   font-size: 12px;
   text-align: center;
 }

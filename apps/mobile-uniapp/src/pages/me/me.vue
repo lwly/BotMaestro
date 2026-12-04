@@ -29,7 +29,7 @@ function doLogout(): void {
   <view class="page" :style="{ backgroundColor: theme.bg }">
     <view
       class="card"
-      :style="{ backgroundColor: theme.card, borderColor: theme.border }"
+      :style="{ backgroundColor: theme.panel, borderColor: theme.border }"
     >
       <text class="deviceName" :style="{ color: theme.text }">
         {{ store.device?.deviceName ?? "未绑定" }}
@@ -44,7 +44,7 @@ function doLogout(): void {
 
     <view
       class="item"
-      :style="{ backgroundColor: theme.card, borderBottomColor: theme.border }"
+      :style="{ backgroundColor: theme.panel, borderBottomColor: theme.border }"
       @click="gotoSettings"
     >
       <text :style="{ color: theme.text, fontSize: '15px' }">设置</text>
@@ -53,10 +53,10 @@ function doLogout(): void {
 
     <view
       class="item"
-      :style="{ backgroundColor: theme.card, marginTop: 12 }"
+      :style="{ backgroundColor: theme.panel, marginTop: 12 }"
       @click="doLogout"
     >
-      <text :style="{ color: theme.danger, fontSize: '15px' }">退出登录</text>
+      <text :style="{ color: theme.dangerText, fontSize: '15px' }">退出登录</text>
     </view>
   </view>
 </template>
@@ -72,7 +72,7 @@ function doLogout(): void {
   margin-top: 16px;
   border-width: 1px;
   border-style: solid;
-  border-radius: 12px;
+  border-radius: 14px;
 }
 .deviceName {
   font-size: 16px;
@@ -91,9 +91,10 @@ function doLogout(): void {
   flex-direction: row;
   align-items: center;
   justify-content: space-between;
-  padding: 15px 16px;
+  padding: 0 16px;
   margin-top: 12px;
-  border-radius: 10px;
+  min-height: 44px;
+  border-radius: 14px;
   border-bottom-width: 1px;
   border-bottom-style: solid;
 }

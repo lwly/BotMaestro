@@ -13,7 +13,7 @@ const theme = useTheme();
 <template>
   <view
     class="chip"
-    :style="{ backgroundColor: theme.bg, borderColor: theme.border }"
+    :style="{ backgroundColor: theme.input, borderColor: theme.border }"
   >
     <text :style="{ fontSize: '12px', color: props.item.failed ? theme.danger : theme.textDim }">
       {{ props.item.failed ? "失败" : "工具" }} {{ props.item.summary }}

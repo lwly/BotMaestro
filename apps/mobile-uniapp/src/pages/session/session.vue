@@ -3,10 +3,12 @@ import { computed, ref } from "vue";
 import { onLoad } from "@dcloudio/uni-app";
 import { useTheme } from "../../theme";
 import ConnectionBanner from "../../components/ConnectionBanner.vue";
+import Toast from "../../components/Toast.vue";
 import MessageBubble from "../../components/MessageBubble.vue";
 import ToolChip from "../../components/ToolChip.vue";
 import ApprovalCard from "../../components/ApprovalCard.vue";
 import { useMobileStore, type ChatItem } from "../../lib/store";
+import { showAppToast } from "../../lib/toast";
 import { getRelayClient } from "../../lib/connection";
 import type { HistoryLine } from "@botmaestro/protocol";
 
@@ -104,6 +106,7 @@ async function decide(
   if (!client) return;
   try {
     await client.rpc("resolve_approval", { approvalId, decision });
+    showAppToast(decision === "deny" ? "已拒绝" : "已允许一次");
   } catch (err) {
     notice.value = err instanceof Error ? err.message : "审批操作失败";
   }
@@ -130,7 +133,7 @@ function goBack(): void {
   <view class="page" :style="{ backgroundColor: theme.bg }">
     <view
       class="topBar"
-      :style="{ backgroundColor: theme.card, borderBottomColor: theme.border }"
+      :style="{ backgroundColor: theme.panel, borderBottomColor: theme.border }"
     >
       <view class="backBtn" @click="goBack">
         <text :style="{ color: theme.primary, fontSize: '15px' }">‹ 返回</text>
@@ -147,16 +150,10 @@ function goBack(): void {
           队长 {{ session.target.name }} · {{ String(session.target.memberBotIds.length) }} 名成员
         </text>
       </view>
-      <view
-        v-if="busyTurn"
-        class="stopBtn"
-        :style="{ borderColor: theme.danger }"
-        @click="stop"
-      >
-        <text :style="{ color: theme.danger, fontSize: '13px' }">停止</text>
-      </view>
+      <view style="width: 44px" />
     </view>
     <ConnectionBanner />
+    <Toast />
 
     <text
       v-if="notice"
@@ -205,37 +202,49 @@ function goBack(): void {
 
       <view
         class="inputBar"
-        :style="{ backgroundColor: theme.card, borderTopColor: theme.border }"
+        :style="{ backgroundColor: theme.panel, borderTopColor: theme.border }"
       >
+        <!-- V7 胶囊输入：radius 999 + input 底色 -->
         <textarea
           class="input"
           :value="input"
           :placeholder="busyTurn ? '生成中…' : '输入消息…'"
-          placeholder-style="color:#9aa0a6"
+          placeholder-style="color:#636b82"
           :disabled="Boolean(busyTurn) || busy"
           :maxlength="-1"
           :style="{
             color: theme.text,
-            backgroundColor: theme.bg,
+            backgroundColor: theme.input,
             borderColor: theme.border,
           }"
           @input="onTextInput"
         />
+        <!-- 停止：生成中才出现，danger 描边方块（V7 composer 同款） -->
+        <view
+          v-if="busyTurn"
+          class="stopBtn"
+          :style="{ backgroundColor: theme.dangerSoft, borderColor: theme.danger }"
+          @click="stop"
+        >
+          <text class="stopIcon" :style="{ color: theme.dangerText }">■</text>
+        </view>
+        <!-- 发送：44×44 主色圆形 -->
         <view
           class="sendBtn"
           :style="{
             backgroundColor:
-              input.trim() && !busyTurn && !busy ? theme.primary : theme.border,
+              input.trim() && !busyTurn && !busy ? theme.primary : theme.input,
           }"
           @click="send"
         >
           <text
+            class="sendIcon"
             :style="{
               color:
                 input.trim() && !busyTurn ? theme.primaryText : theme.textDim,
             }"
           >
-            发送
+            ↑
           </text>
         </view>
       </view>
@@ -262,6 +271,9 @@ function goBack(): void {
 .backBtn {
   padding: 0 6px;
   margin-right: 4px;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
 }
 .topTitle {
   font-weight: 600;
@@ -273,8 +285,16 @@ function goBack(): void {
 .stopBtn {
   border-width: 1px;
   border-style: solid;
-  border-radius: 10px;
-  padding: 6px 12px;
+  border-radius: 12px;
+  width: 44px;
+  height: 44px;
+  margin-left: 8px;
+  align-items: center;
+  justify-content: center;
+  display: flex;
+}
+.stopIcon {
+  font-size: 14px;
 }
 .notice {
   font-size: 12px;
@@ -324,18 +344,23 @@ function goBack(): void {
   flex: 1;
   border-width: 1px;
   border-style: solid;
-  border-radius: 10px;
-  padding: 10px 12px;
+  border-radius: 999px;
+  padding: 10px 16px;
   max-height: 110px;
   font-size: 15px;
-  height: 44px;
+  min-height: 44px;
 }
 .sendBtn {
-  border-radius: 10px;
-  padding: 12px 16px;
+  width: 44px;
+  height: 44px;
+  border-radius: 22px;
   margin-left: 8px;
   align-items: center;
   justify-content: center;
   display: flex;
+}
+.sendIcon {
+  font-size: 18px;
+  font-weight: 700;
 }
 </style>

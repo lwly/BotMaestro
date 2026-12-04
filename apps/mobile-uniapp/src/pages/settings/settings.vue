@@ -82,10 +82,10 @@ function goBack(): void {
   <view class="page" :style="{ backgroundColor: theme.bg }">
     <view
       class="row"
-      :style="{ backgroundColor: theme.card, borderBottomColor: theme.border }"
+      :style="{ backgroundColor: theme.panel, borderBottomColor: theme.border }"
     >
       <view class="backBtn" @click="goBack">
-        <text :style="{ color: theme.primary, fontSize: '15px' }">‹ 返回</text>
+        <text :style="{ color: theme.accentText, fontSize: '15px' }">‹ 返回</text>
       </view>
       <text class="pageTitle" :style="{ color: theme.text }">设置</text>
       <view style="width: 40px" />
@@ -93,7 +93,7 @@ function goBack(): void {
 
     <view
       class="row"
-      :style="{ backgroundColor: theme.card, borderBottomColor: theme.border }"
+      :style="{ backgroundColor: theme.panel, borderBottomColor: theme.border }"
     >
       <text class="rowTitle" :style="{ color: theme.text }">应用内通知</text>
       <switch
@@ -105,10 +105,10 @@ function goBack(): void {
 
     <view
       class="row"
-      :style="{ backgroundColor: theme.card, borderBottomColor: theme.border }"
+      :style="{ backgroundColor: theme.panel, borderBottomColor: theme.border }"
     >
       <text class="rowTitle" :style="{ color: theme.text }">外观</text>
-      <view class="seg" :style="{ borderColor: theme.border }">
+      <view class="seg" :style="{ borderColor: theme.border, backgroundColor: theme.input }">
         <view
           v-for="opt in themeChoices"
           :key="opt.id"
@@ -136,10 +136,10 @@ function goBack(): void {
         class="input"
         v-model="relayUrl"
         placeholder="ws://127.0.0.1:8790/ws"
-        placeholder-style="color:#9aa0a6"
+        placeholder-style="color:#636b82"
         :style="{
           color: theme.text,
-          backgroundColor: theme.card,
+          backgroundColor: theme.input,
           borderColor: theme.border,
         }"
         @input="onRelayInput"
@@ -149,7 +149,7 @@ function goBack(): void {
       </view>
       <view
         class="resetBtn"
-        :style="{ borderColor: theme.border }"
+        :style="{ borderColor: theme.borderStrong }"
         @click="resetRelayUrl"
       >
         <text :style="{ color: theme.textDim, fontSize: '13px' }">
@@ -157,16 +157,16 @@ function goBack(): void {
         </text>
       </view>
       <view class="modalFill" @click="fillByModal">
-        <text :style="{ color: theme.primary, fontSize: '13px' }">
+        <text :style="{ color: theme.accentText, fontSize: '13px' }">
           键盘弹不出来？点此用弹窗填写
         </text>
       </view>
-      <text v-if="saved" :style="{ color: theme.ok, fontSize: '13px', marginTop: 8 }">
+      <text v-if="saved" :style="{ color: theme.okText, fontSize: '13px', marginTop: 8 }">
         {{ saved }}
       </text>
       <text
         v-if="errorSaved"
-        :style="{ color: theme.danger, fontSize: '13px', marginTop: 8 }"
+        :style="{ color: theme.dangerText, fontSize: '13px', marginTop: 8 }"
       >
         {{ errorSaved }}
       </text>
@@ -200,6 +200,9 @@ function goBack(): void {
 }
 .backBtn {
   width: 60px;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
 }
 .pageTitle {
   font-weight: 600;
@@ -217,7 +220,13 @@ function goBack(): void {
   overflow: hidden;
 }
 .segItem {
-  padding: 5px 10px;
+  padding: 0 10px;
+  min-width: 44px;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  display: flex;
+  box-sizing: border-box;
 }
 .section {
   padding: 18px 16px 8px;
@@ -240,8 +249,9 @@ function goBack(): void {
 }
 .saveBtn {
   margin-top: 12px;
-  padding: 12px 0;
-  border-radius: 10px;
+  padding: 0 16px;
+  min-height: 44px;
+  border-radius: 12px;
   align-items: center;
   justify-content: center;
   display: flex;
@@ -252,8 +262,9 @@ function goBack(): void {
 }
 .resetBtn {
   margin-top: 10px;
-  padding: 10px 0;
-  border-radius: 10px;
+  padding: 0 16px;
+  min-height: 44px;
+  border-radius: 12px;
   border-width: 1px;
   border-style: solid;
   align-items: center;
