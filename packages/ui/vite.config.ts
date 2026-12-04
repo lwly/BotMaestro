@@ -19,7 +19,11 @@ function readHarnessToken(): string {
 function harnessTokenPlugin(): Plugin {
   return {
     name: "botmaestro-token",
-    transformIndexHtml(html) {
+    transformIndexHtml(html, ctx) {
+      // 仅开发服务器注入。build 时若也烙入令牌，桌面版（Electron 每次启动
+      // 生成新的随机令牌）会因 meta 里是构建时刻的旧令牌而永远 401 ——
+      // 打包产物由 Harness 在运行时注入真令牌（static-ui.ts sendIndex）。
+      if (!ctx?.server) return html;
       const token = readHarnessToken();
       if (!/^[a-f0-9]+$/i.test(token)) return html;
       const meta = `<meta name="botmaestro-token" content="${token}">`;

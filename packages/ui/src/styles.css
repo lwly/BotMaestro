@@ -3102,3 +3102,314 @@ button.small {
 .usage-bar.exhausted .usage-bar-fill {
   background: var(--bad, #d95c4a);
 }
+
+/* ── v0.7 任务看板（TaskBoardModal） ─────────────────────────────── */.task-board-panel {
+  width: min(1120px, calc(100vw - 48px));
+  padding: 16px 20px 20px;
+}
+
+.task-board-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.task-board-toolbar {
+  display: flex;
+  justify-content: flex-end;
+}
+
+/* 看板列：固定宽度横向排布，窄屏横向滚动 */
+.task-board {
+  display: flex;
+  gap: var(--space-3);
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+
+.task-col {
+  flex: 1 0 200px;
+  min-width: 200px;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+
+.task-col-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-elevated);
+}
+
+.task-col-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+}
+
+.task-col-pending .task-col-dot { background: var(--text-muted); }
+.task-col-planning .task-col-dot { background: #38bdf8; }
+.task-col-running .task-col-dot { background: var(--accent); }
+.task-col-review .task-col-dot { background: #d9a13b; }
+.task-col-done .task-col-dot { background: var(--ok); }
+
+.task-col-title {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.task-col-count {
+  margin-left: auto;
+  font-size: 0.72rem;
+  font-family: var(--mono);
+  color: var(--text-muted);
+  background: var(--bg-hover);
+  border-radius: 999px;
+  padding: 1px 8px;
+}
+
+.task-col-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  min-height: 64px;
+}
+
+.task-col-empty {
+  margin: 0;
+  padding: 12px 8px;
+  text-align: center;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-sm);
+}
+
+/* 任务卡片 */
+.task-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  transition: border-color 0.12s ease;
+}
+
+.task-card:hover {
+  border-color: var(--border-strong);
+}
+
+.task-card-title {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text);
+  word-break: break-word;
+}
+
+.task-card-detail {
+  margin: 0;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  word-break: break-word;
+}
+
+.task-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.task-chip {
+  font-size: 0.68rem;
+  color: var(--text-secondary);
+  background: var(--bg-hover);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 1px 8px;
+}
+
+.task-chip-change {
+  font-family: var(--mono);
+  color: var(--codex);
+}
+
+.task-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.task-card-actions button,
+.task-ghost-btn {
+  font-family: inherit;
+  font-size: 0.72rem;
+  padding: 3px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.task-card-actions button:hover,
+.task-ghost-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.task-card-actions button.danger,
+.task-ghost-btn.danger {
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 35%, transparent);
+}
+
+.task-card-actions button.danger:hover,
+.task-ghost-btn.danger:hover {
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+  color: var(--danger);
+}
+
+/* 表单面板（新建任务 / 定时任务共用） */
+.task-board-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.task-form-row {
+  display: flex;
+  gap: 10px;
+}
+
+.task-form-row .field {
+  flex: 1;
+}
+
+/* 定时任务区块 */
+.task-sched {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border);
+}
+
+.task-sched-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.task-sched-head h3 {
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+.task-sched-count {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
+.task-sched-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.task-sched-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.task-sched-desc {
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+  font-family: var(--mono);
+  word-break: break-all;
+}
+
+/* ── v0.7 设置页（技能 / MCP）折叠表单 ───────────────────────────── */
+.settings-count {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
+.settings-form-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: var(--space-2);
+  padding: 12px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.settings-form-row {
+  display: flex;
+  gap: 10px;
+}
+
+.settings-form-row .field {
+  flex: 1;
+  min-width: 0;
+}
+
+/* 传输方式胶囊切换（替代竖排 radio） */
+.seg-tabs {
+  display: flex;
+  gap: 6px;
+}
+
+.seg-tabs button {
+  border: 1px solid var(--border);
+  background: var(--bg-input);
+  color: var(--text-secondary);
+  border-radius: 999px;
+  padding: 5px 14px;
+  font-size: 0.8rem;
+  cursor: pointer;
+  font-family: inherit;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.seg-tabs button:hover {
+  color: var(--text);
+  background: var(--bg-hover);
+}
+
+.seg-tabs button.active {
+  border-color: color-mix(in srgb, var(--accent) 50%, transparent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+/* MCP 列表项：名称 + 传输 chip 同行 */
+.manage-item-main .name-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}

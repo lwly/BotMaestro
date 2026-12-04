@@ -14,3 +14,32 @@ sequenceDiagram
   SS-->>API: SessionMeta
   API-->>UI: 201
   UI->>UI: 自动切入新会话（setActiveSessionId）
+
+%% ─────────────────────────────────────────────────────────────
+%% V7 Restyle（docs/reviews/ARCH-v7-restyle.md §4）：审批超时自动拒绝
+%% ─────────────────────────────────────────────────────────────
+sequenceDiagram
+  participant WS as useHarnessChat
+  participant App as App.tsx (TimeoutGuard)
+  participant Card as ApprovalCard
+  participant RPC as postApproval(resolve_approval)
+  participant T as Toast
+
+  WS->>App: event approval.required
+  App->>App: setPendingApproval({..., receivedAt=now})
+  App->>Card: 渲染 pending 卡（倒计时 mm:ss）
+  loop 每秒
+    Card->>Card: remaining = 120000 - (now - receivedAt)
+    Card->>Card: <30s → 胶囊转 danger 样式
+  end
+  alt 用户先裁决
+    User->>Card: 点击允许/拒绝（裁决后按钮禁用）
+    Card->>RPC: decideApproval(decision)
+    WS-->>App: approval.resolved
+    App->>App: 清倒计时，卡片置 done 压缩态
+  else 120s 超时
+    App->>RPC: decideApproval("deny")
+    App->>T: showToast("审批超时，已按默认拒绝")
+    WS-->>App: approval.resolved → 清计时器
+    App->>Card: done「已超时自动拒绝」态
+  end

@@ -289,7 +289,8 @@ async function startHarnessAndWindow(): Promise<void> {
     height: 800,
     show: false,
     webPreferences: {
-      preload: join(__dirname, "preload.js"),
+      // Electron 要求 ESM preload 使用 .mjs 扩展名（build 脚本会把 dist/preload.js 重命名）
+      preload: join(__dirname, "preload.mjs"),
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: false,

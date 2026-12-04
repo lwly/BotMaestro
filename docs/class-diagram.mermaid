@@ -145,3 +145,53 @@ classDiagram
   useWorkspace --> SessionRoutes : fetch
   useHarnessChat --> SessionRoutes : messages/events
   useHarnessChat ..> SessionMeta : sessionId 即 threadId
+
+%% ─────────────────────────────────────────────────────────────
+%% V7 Restyle（docs/reviews/ARCH-v7-restyle.md §3）：主题/审批展示层
+%% ─────────────────────────────────────────────────────────────
+classDiagram
+  class ThemePrefs_Desktop {
+    <<localStorage: botmaestro.theme>>
+    +value: auto|light|dark
+    +resolve(systemPrefersLight) light|dark
+  }
+  class ThemeTokens_Desktop {
+    <<styles.css :root 与 data-theme=light 双套>>
+    +bg/app/panel/panel2/card/input
+    +hover/active/border/border2
+    +text/muted/dim
+    +accent/accentDeep/accentSoft/accentText
+    +ok/warn/danger 含 soft 与 text 三层
+    +selBg/selText/userBub/toolsBorder/mbBorder
+    +overlay/grid/switchOff
+    +shadowLg/shadowSm/shadowAccent
+    +rLg/rMd/rSm/rXs
+  }
+  class PendingApproval {
+    +approvalId: string
+    +turnId: string
+    +kind: string
+    +summary: string
+    +receivedAt: number
+  }
+  class ApprovalCard {
+    +remainingMs: number
+    +render() 倒计时胶囊与 done 压缩态
+  }
+  class TimeoutGuard {
+    -APPROVAL_MS = 120000
+    +tick() 剩余小于0则 decideApproval(deny) 并 toast
+    +clear() on approval.resolved
+  }
+  class Toast_Desktop {
+    +message: string
+    +label: string 可选
+    +onAction: Function 可选
+    +autoDismiss 2.6s
+  }
+  useHarnessChat o-- PendingApproval
+  App o-- ApprovalCard
+  App o-- TimeoutGuard
+  App o-- Toast_Desktop
+  ApprovalCard ..> PendingApproval
+  TimeoutGuard ..> useHarnessChat : decideApproval(deny)

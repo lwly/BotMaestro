@@ -70,26 +70,29 @@ export function SkillSettings() {
       <div className="form-grid">
         <label className="field">
           <span className="field-label">技能目录</span>
-          <input
-            value={path}
-            placeholder="/path/to/skill"
-            onChange={(e) => setPath(e.target.value)}
-          />
+          <div className="input-with-btn">
+            <input
+              value={path}
+              placeholder="/path/to/skill"
+              onChange={(e) => setPath(e.target.value)}
+              spellCheck={false}
+            />
+            {canPickDirectory() && (
+              <button
+                type="button"
+                className="secondary small"
+                onClick={() => {
+                  void pickDirectory().then((dir) => {
+                    if (dir) setPath(dir);
+                  });
+                }}
+              >
+                浏览…
+              </button>
+            )}
+          </div>
         </label>
         <div className="modal-actions">
-          {canPickDirectory() && (
-            <button
-              type="button"
-              className="secondary"
-              onClick={() => {
-                void pickDirectory().then((dir) => {
-                  if (dir) setPath(dir);
-                });
-              }}
-            >
-              选择目录
-            </button>
-          )}
           <button type="button" disabled={busy || !path.trim()} onClick={() => void add()}>
             {busy ? "添加中…" : "添加"}
           </button>
@@ -119,6 +122,7 @@ export function SkillSettings() {
 
 export function McpSettings() {
   const [servers, setServers] = useState<McpServer[]>([]);
+  const [formOpen, setFormOpen] = useState(false);
   const [transport, setTransport] = useState<McpTransport>("stdio");
   const [id, setId] = useState("");
   const [name, setName] = useState("");
@@ -173,6 +177,7 @@ export function McpSettings() {
       setEnvText("");
       setUrl("");
       setBearerTokenEnv("");
+      setFormOpen(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : "添加 MCP 失败");
     } finally {
@@ -194,111 +199,29 @@ export function McpSettings() {
     <section className="settings-section" aria-labelledby="settings-mcp">
       <div className="settings-section-head">
         <h3 id="settings-mcp">MCP</h3>
+        <span className="settings-count">{servers.length} 个</span>
+        <span style={{ flex: 1 }} />
+        <button
+          type="button"
+          className={formOpen ? "secondary small" : "small"}
+          onClick={() => setFormOpen((v) => !v)}
+        >
+          {formOpen ? "收起" : "＋ 新增服务器"}
+        </button>
       </div>
       <p className="form-hint">
         只在 Cursor、Codex、CodeBuddy 的这一轮调用里带上，不改它们自己的全局配置。环境变量值留在本机，不会进手机中转。dsh 这一轮不注入这些服务器。
       </p>
-      <div className="form-grid">
-        <label className="field">
-          <span className="field-label">id</span>
-          <input
-            value={id}
-            placeholder="github"
-            onChange={(e) => setId(e.target.value)}
-          />
-        </label>
-        <label className="field">
-          <span className="field-label">名称</span>
-          <input value={name} onChange={(e) => setName(e.target.value)} />
-        </label>
-        <div className="field">
-          <span className="field-label">传输</span>
-          <div className="form-engines">
-            <label>
-              <input
-                type="radio"
-                name="mcp-transport"
-                checked={transport === "stdio"}
-                onChange={() => setTransport("stdio")}
-              />
-              <span>stdio</span>
-            </label>
-            <label>
-              <input
-                type="radio"
-                name="mcp-transport"
-                checked={transport === "http"}
-                onChange={() => setTransport("http")}
-              />
-              <span>http</span>
-            </label>
-          </div>
-        </div>
-        {transport === "stdio" ? (
-          <>
-            <label className="field">
-              <span className="field-label">命令</span>
-              <input
-                value={command}
-                placeholder="npx"
-                onChange={(e) => setCommand(e.target.value)}
-              />
-            </label>
-            <label className="field">
-              <span className="field-label">参数（一行一个）</span>
-              <textarea
-                rows={3}
-                value={argsText}
-                onChange={(e) => setArgsText(e.target.value)}
-              />
-            </label>
-            <label className="field">
-              <span className="field-label">环境变量（KEY=VALUE，一行一个）</span>
-              <textarea
-                rows={3}
-                value={envText}
-                onChange={(e) => setEnvText(e.target.value)}
-              />
-            </label>
-          </>
-        ) : (
-          <>
-            <label className="field">
-              <span className="field-label">URL</span>
-              <input
-                value={url}
-                placeholder="https://example.com/mcp"
-                onChange={(e) => setUrl(e.target.value)}
-              />
-            </label>
-            <label className="field">
-              <span className="field-label">Bearer 环境变量名</span>
-              <input
-                value={bearerTokenEnv}
-                placeholder="MCP_TOKEN"
-                onChange={(e) => setBearerTokenEnv(e.target.value)}
-              />
-            </label>
-          </>
-        )}
-        {error && <p className="form-error">{error}</p>}
-        <div className="modal-actions">
-          <button
-            type="button"
-            disabled={busy || !id.trim() || !name.trim()}
-            onClick={() => void add()}
-          >
-            {busy ? "添加中…" : "添加"}
-          </button>
-        </div>
-      </div>
       <ul className="manage-list">
         {servers.map((server) => (
           <li key={server.id}>
             <div className="manage-item-main">
-              <span className="name">{server.name}</span>
+              <span className="name-row">
+                <span className="name">{server.name}</span>
+                <span className="task-chip">{server.transport}</span>
+              </span>
               <span className="sub">
-                {server.id} · {server.transport}
+                {server.id}
                 {server.command ? ` · ${server.command}` : ""}
                 {server.url ? ` · ${server.url}` : ""}
               </span>
@@ -314,8 +237,111 @@ export function McpSettings() {
             </div>
           </li>
         ))}
-        {servers.length === 0 && <li className="empty-hint">还没有 MCP 服务器。</li>}
+        {servers.length === 0 && !formOpen && <li className="empty-hint">还没有 MCP 服务器。</li>}
       </ul>
+      {formOpen && (
+        <div className="settings-form-panel">
+          <div className="settings-form-row">
+            <label className="field">
+              <span className="field-label">ID（唯一标识）</span>
+              <input
+                value={id}
+                placeholder="github"
+                onChange={(e) => setId(e.target.value)}
+                spellCheck={false}
+              />
+            </label>
+            <label className="field">
+              <span className="field-label">名称</span>
+              <input value={name} placeholder="GitHub MCP" onChange={(e) => setName(e.target.value)} />
+            </label>
+          </div>
+          <div className="field">
+            <span className="field-label">传输</span>
+            <div className="seg-tabs">
+              <button
+                type="button"
+                className={transport === "stdio" ? "active" : undefined}
+                onClick={() => setTransport("stdio")}
+              >
+                stdio · 本地进程
+              </button>
+              <button
+                type="button"
+                className={transport === "http" ? "active" : undefined}
+                onClick={() => setTransport("http")}
+              >
+                http · 远程服务
+              </button>
+            </div>
+          </div>
+          {transport === "stdio" ? (
+            <>
+              <label className="field">
+                <span className="field-label">命令</span>
+                <input
+                  value={command}
+                  placeholder="npx"
+                  onChange={(e) => setCommand(e.target.value)}
+                  spellCheck={false}
+                />
+              </label>
+              <div className="settings-form-row">
+                <label className="field">
+                  <span className="field-label">参数（一行一个）</span>
+                  <textarea
+                    rows={3}
+                    value={argsText}
+                    onChange={(e) => setArgsText(e.target.value)}
+                  />
+                </label>
+                <label className="field">
+                  <span className="field-label">环境变量（KEY=VALUE，一行一个）</span>
+                  <textarea
+                    rows={3}
+                    value={envText}
+                    onChange={(e) => setEnvText(e.target.value)}
+                  />
+                </label>
+              </div>
+            </>
+          ) : (
+            <div className="settings-form-row">
+              <label className="field">
+                <span className="field-label">URL</span>
+                <input
+                  value={url}
+                  placeholder="https://example.com/mcp"
+                  onChange={(e) => setUrl(e.target.value)}
+                  spellCheck={false}
+                />
+              </label>
+              <label className="field">
+                <span className="field-label">Bearer 环境变量名</span>
+                <input
+                  value={bearerTokenEnv}
+                  placeholder="MCP_TOKEN"
+                  onChange={(e) => setBearerTokenEnv(e.target.value)}
+                  spellCheck={false}
+                />
+              </label>
+            </div>
+          )}
+          {error && <p className="form-error">{error}</p>}
+          <div className="modal-actions">
+            <button type="button" className="secondary" onClick={() => setFormOpen(false)}>
+              取消
+            </button>
+            <button
+              type="button"
+              disabled={busy || !id.trim() || !name.trim()}
+              onClick={() => void add()}
+            >
+              {busy ? "添加中…" : "添加"}
+            </button>
+          </div>
+        </div>
+      )}
     </section>
   );
 }

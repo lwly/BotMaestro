@@ -46,11 +46,9 @@ let tokenCache = "";
 
 function metaToken(): string {
   if (typeof document === "undefined") return "";
-  return (
-    document
-      .querySelector('meta[name="botmaestro-token"]')
-      ?.getAttribute("content") ?? ""
-  );
+  // 取最后一个：Harness 在 </head> 前注入真令牌；防止 dist 里烙有旧 meta 时取错
+  const metas = document.querySelectorAll('meta[name="botmaestro-token"]');
+  return metas[metas.length - 1]?.getAttribute("content") ?? "";
 }
 
 /** EventSource 不能设请求头，先把令牌放进缓存，再拼到 URL 上。 */

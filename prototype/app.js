@@ -198,7 +198,7 @@ function sidebar() {
     return `<li>
       <div class="tree-project-row ${p.id === state.activeProjectId ? "active" : ""}">
         <button class="icon-btn chev" data-action="toggle-project" data-id="${p.id}" title="${open ? "收起" : "展开"}">${open ? "▾" : "▸"}</button>
-        <button class="session-btn" data-action="project" data-id="${p.id}">📁 ${esc(p.name)}</button>
+        <button class="session-btn" data-action="project" data-id="${p.id}"><span class="folder-icon" aria-hidden="true">▰</span>${esc(p.name)}</button>
         <span class="count">${visible.length || ""}</span>
       </div>
       ${open ? `<ul class="sessions">${rows || `<li class="muted" style="padding:6px 8px">暂无会话，点上方「＋ 新会话」开始对话。</li>`}${arch}</ul>` : ""}
@@ -252,8 +252,8 @@ function composer(session) {
       <div class="composer-toolbar">
         <button type="button" class="tool-add" data-action="image" title="添加图片" ${locked ? "disabled" : ""}>＋</button>
         <span class="tool-divider"></span>
-        <button type="button" data-action="image" ${locked ? "disabled" : ""}>🖼️ 图片</button>
-        <button type="button" data-action="open" data-modal="session">💬 新会话</button>
+        <button type="button" data-action="image" ${locked ? "disabled" : ""}>图片</button>
+        <button type="button" data-action="open" data-modal="session">新会话</button>
         <span class="tool-spacer"></span>
         ${state.busy ? `<button type="button" data-action="stop">■ 停止</button>` : ""}
         <button class="send-btn" aria-label="发送" title="发送（Enter）" ${locked ? "disabled" : ""}>↑</button>
@@ -265,7 +265,7 @@ function composer(session) {
 function sessionRow(s) {
   return `<li class="session-row">
     <button class="session-btn ${s.id === state.activeSessionId ? "active" : ""}" data-action="session" data-id="${s.id}">
-      <span class="name">${s.pinned ? "📌 " : ""}<em>${esc(s.name)}</em><span class="badge-pill">${s.targetType === "team" ? "小队" : "Bot"}</span></span>
+      <span class="name">      ${s.pinned ? `<span class="pin-mark" aria-label="已置顶">⌖</span>` : ""}<em>${esc(s.name)}</em><span class="badge-pill">${s.targetType === "team" ? "小队" : "Bot"}</span></span>
     </button>
     <button class="icon-btn" data-action="menu" data-id="${s.id}" title="更多">⋯</button>
   </li>`;
@@ -286,7 +286,7 @@ function topBar(session, project) {
       </h1>${ctx}
     </div>
     <div class="top-actions">
-      <button class="icon-btn" data-action="theme" title="切换主题">${state.theme === "dark" ? "☀️" : "🌙"}</button>
+      <button class="icon-btn" data-action="theme" title="切换主题">${state.theme === "dark" ? "☼" : "☾"}</button>
       <button class="icon-btn" data-action="detail" title="详情">${state.detailOpen ? "◨" : "◧"}</button>
       <button class="secondary" data-action="clear" ${session ? "" : "disabled"}>清空会话</button>
       <span class="status">已连接</span>

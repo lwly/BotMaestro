@@ -36,7 +36,7 @@ const SETUP_STATE_LABEL: Record<TaskSetupState, string> = {
 /**
  * 任务看板（TECH v0.7 §3）：Task 寄生 Session——点开任务的对话就是会话列表里的一行。
  * 状态流转/依赖校验在 harness（protocol 单点规则），UI 只发起动作。
- * 页面下半部是定时任务（TECH §8）：创建时明确提示无人值守沿用会话当前权限模式。
+ * 页面下方是定时任务（TECH §8）：创建时明确提示无人值守沿用会话当前权限模式。
  */
 export function TaskBoardModal({ open, onClose, projects }: Props) {
   const [tasks, setTasks] = useState<Task[]>([]);
@@ -48,6 +48,7 @@ export function TaskBoardModal({ open, onClose, projects }: Props) {
   const [detail, setDetail] = useState("");
   const [targetId, setTargetId] = useState("");
   const [schedules, setSchedules] = useState<Awaited<ReturnType<typeof listSchedules>>>([]);
+  const [schedFormOpen, setSchedFormOpen] = useState(false);
   const [schedSessionId, setSchedSessionId] = useState("");
   const [schedMessage, setSchedMessage] = useState("");
   const [schedTrigger, setSchedTrigger] = useState("");
@@ -122,6 +123,8 @@ export function TaskBoardModal({ open, onClose, projects }: Props) {
       .then(() => {
         setMessage("定时任务已创建");
         setSchedMessage("");
+        setSchedTrigger("");
+        setSchedFormOpen(false);
         reload();
       })
       .catch((err: unknown) => setError(err instanceof Error ? err.message : "创建定时任务失败"))
@@ -191,75 +194,43 @@ export function TaskBoardModal({ open, onClose, projects }: Props) {
   return (
     <div className="modal" role="dialog" aria-modal="true">
       <button type="button" className="modal-backdrop" aria-label="关闭" onClick={onClose} />
-      <div className="modal-panel settings-panel">
+      <div className="modal-panel task-board-panel">
         <header className="modal-header">
           <h2>任务看板</h2>
           <button type="button" className="icon-btn" onClick={onClose}>
             ✕
           </button>
         </header>
-        <div className="settings-content" style={{ padding: 16 }}>
+        <div className="task-board-body">
           {message && <p className="form-ok">{message}</p>}
           {error && <p className="form-error">{error}</p>}
 
-          <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
-            {COLUMNS.map((col) => (
-              <div key={col.key} style={{ minWidth: 180, flex: 1 }}>
-                <h4>
-                  {col.label}（{tasks.filter((t) => t.status === col.key).length}）
-                </h4>
-                {tasks
-                  .filter((t) => t.status === col.key)
-                  .map((task) => (
-                    <div key={task.id} className="pairing-box" style={{ marginBottom: 8, padding: 8 }}>
-                      <strong>{task.title}</strong>
-                      {task.detail && <p className="form-hint">{task.detail}</p>}
-                      {task.deps.length > 0 && (
-                        <p className="form-hint">依赖：{task.deps.map((d) => d.taskId).join("、")}</p>
-                      )}
-                      {task.setupState && task.setupState !== "none" && (
-                        <p className="form-hint">准备状态：{SETUP_STATE_LABEL[task.setupState]}</p>
-                      )}
-                      {changeSummary(task) && <p className="form-hint">改动：{changeSummary(task)}</p>}
-                      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6 }}>
-                        {cardActions(task).map((a) => (
-                          <button
-                            key={a.label}
-                            type="button"
-                            className={a.danger ? "secondary" : undefined}
-                            style={a.danger ? { color: "var(--bad, #d95c4a)" } : undefined}
-                            onClick={a.run}
-                          >
-                            {a.label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  ))}
-              </div>
-            ))}
+          <div className="task-board-toolbar">
+            <button type="button" className={creating ? "secondary" : undefined} onClick={() => setCreating((v) => !v)}>
+              {creating ? "收起表单" : "＋ 新建任务"}
+            </button>
           </div>
-
-          <hr />
-          {creating ? (
-            <div className="form-grid">
-              <label className="field">
-                <span className="field-label">项目</span>
-                <select value={projectId} onChange={(e) => setProjectId(e.target.value)}>
-                  {projects.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
+          {creating && (
+            <div className="task-board-form">
+              <div className="task-form-row">
+                <label className="field">
+                  <span className="field-label">项目</span>
+                  <select value={projectId} onChange={(e) => setProjectId(e.target.value)}>
+                    {projects.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="field">
+                  <span className="field-label">执行 Bot（id）</span>
+                  <input value={targetId} onChange={(e) => setTargetId(e.target.value)} placeholder="bot-id" />
+                </label>
+              </div>
               <label className="field">
                 <span className="field-label">标题</span>
                 <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="任务标题" />
-              </label>
-              <label className="field">
-                <span className="field-label">执行 Bot（id）</span>
-                <input value={targetId} onChange={(e) => setTargetId(e.target.value)} placeholder="bot-id" />
               </label>
               <label className="field">
                 <span className="field-label">详情（可选）</span>
@@ -274,65 +245,134 @@ export function TaskBoardModal({ open, onClose, projects }: Props) {
                 </button>
               </div>
             </div>
-          ) : (
-            <button type="button" onClick={() => setCreating(true)}>
-              新建任务
-            </button>
           )}
 
-          <hr />
-          <h3>定时任务</h3>
-          <p className="form-hint">
-            无人值守按会话当前权限模式执行，创建前请确认该会话的审批/目录权限设置。
-          </p>
-          <div className="form-grid">
-            {schedules.map((s) => (
-              <div key={s.id} className="pairing-box" style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                <code>{s.id}</code>
-                <span className="form-hint">
-                  {s.target.kind === "session-send"
-                    ? `发消息 → ${s.target.sessionId}`
-                    : s.target.kind === "task-start"
-                      ? `启动任务 ${s.target.taskId}`
-                      : `恢复引擎 ${s.target.engine}`}
-                  {"everyMinutes" in s.trigger ? ` · 每 ${s.trigger.everyMinutes} 分钟` : ` · 每日 ${s.trigger.at}`}
-                </span>
-                <span style={{ flex: 1 }} />
-                <span className={`status ${s.enabled ? "ok" : ""}`}>{s.enabled ? "启用" : "停用"}</span>
-                <button
-                  type="button"
-                  className="secondary"
-                  onClick={() => void patchSchedule(s.id, !s.enabled).then(reload).catch(() => {})}
-                >
-                  {s.enabled ? "停用" : "启用"}
-                </button>
-                <button
-                  type="button"
-                  className="secondary"
-                  onClick={() => void deleteSchedule(s.id).then(reload).catch(() => {})}
-                >
-                  删除
-                </button>
-              </div>
-            ))}
-            <label className="field">
-              <span className="field-label">会话 ID</span>
-              <input value={schedSessionId} onChange={(e) => setSchedSessionId(e.target.value)} placeholder="sess-..." />
-            </label>
-            <label className="field">
-              <span className="field-label">消息</span>
-              <input value={schedMessage} onChange={(e) => setSchedMessage(e.target.value)} placeholder="定时发送的内容" />
-            </label>
-            <label className="field">
-              <span className="field-label">触发（分钟数或 HH:MM）</span>
-              <input value={schedTrigger} onChange={(e) => setSchedTrigger(e.target.value)} placeholder="30 或 09:00" />
-            </label>
-            <div className="modal-actions">
-              <button type="button" disabled={schedBusy} onClick={submitSchedule}>
-                {schedBusy ? "创建中…" : "创建定时任务"}
-              </button>
-            </div>
+          <div className="task-board">
+            {COLUMNS.map((col) => {
+              const colTasks = tasks.filter((t) => t.status === col.key);
+              return (
+                <section key={col.key} className={`task-col task-col-${col.key}`}>
+                  <header className="task-col-head">
+                    <span className="task-col-dot" />
+                    <span className="task-col-title">{col.label}</span>
+                    <span className="task-col-count">{colTasks.length}</span>
+                  </header>
+                  <div className="task-col-body">
+                    {colTasks.length === 0 && <p className="task-col-empty">暂无任务</p>}
+                    {colTasks.map((task) => (
+                      <article key={task.id} className="task-card">
+                        <div className="task-card-title">{task.title}</div>
+                        {task.detail && <p className="task-card-detail">{task.detail}</p>}
+                        {(task.setupState || task.deps.length > 0 || changeSummary(task)) && (
+                          <div className="task-card-meta">
+                            {task.setupState && task.setupState !== "none" && (
+                              <span className="task-chip">{SETUP_STATE_LABEL[task.setupState]}</span>
+                            )}
+                            {task.deps.length > 0 && (
+                              <span className="task-chip">依赖 {task.deps.length} 项</span>
+                            )}
+                            {changeSummary(task) && <span className="task-chip task-chip-change">{changeSummary(task)}</span>}
+                          </div>
+                        )}
+                        {cardActions(task).length > 0 && (
+                          <div className="task-card-actions">
+                            {cardActions(task).map((a) => (
+                              <button
+                                key={a.label}
+                                type="button"
+                                className={a.danger ? "danger" : undefined}
+                                onClick={a.run}
+                              >
+                                {a.label}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </article>
+                    ))}
+                  </div>
+                </section>
+              );
+            })}
           </div>
+
+          <section className="task-sched">
+            <header className="task-sched-head">
+              <h3>定时任务</h3>
+              <span className="task-sched-count">{schedules.length} 个</span>
+              <span style={{ flex: 1 }} />
+              <button
+                type="button"
+                className={schedFormOpen ? "secondary" : undefined}
+                onClick={() => setSchedFormOpen((v) => !v)}
+              >
+                {schedFormOpen ? "收起" : "新建定时任务"}
+              </button>
+            </header>
+            <p className="form-hint">
+              无人值守按会话当前权限模式执行，创建前请确认该会话的审批/目录权限设置。
+            </p>
+            {schedules.length === 0 ? (
+              !schedFormOpen && <p className="task-col-empty">暂无定时任务</p>
+            ) : (
+              <div className="task-sched-list">
+                {schedules.map((s) => (
+                  <div key={s.id} className="task-sched-item">
+                    <span className={`status ${s.enabled ? "ok" : ""}`}>{s.enabled ? "启用" : "停用"}</span>
+                    <span className="task-sched-desc">
+                      {s.target.kind === "session-send"
+                        ? `发消息 → ${s.target.sessionId}`
+                        : s.target.kind === "task-start"
+                          ? `启动任务 ${s.target.taskId}`
+                          : `恢复引擎 ${s.target.engine}`}
+                      {"everyMinutes" in s.trigger ? ` · 每 ${s.trigger.everyMinutes} 分钟` : ` · 每日 ${s.trigger.at}`}
+                    </span>
+                    <span style={{ flex: 1 }} />
+                    <button
+                      type="button"
+                      className="task-ghost-btn"
+                      onClick={() => void patchSchedule(s.id, !s.enabled).then(reload).catch(() => {})}
+                    >
+                      {s.enabled ? "停用" : "启用"}
+                    </button>
+                    <button
+                      type="button"
+                      className="task-ghost-btn danger"
+                      onClick={() => void deleteSchedule(s.id).then(reload).catch(() => {})}
+                    >
+                      删除
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+            {schedFormOpen && (
+              <div className="task-board-form">
+                <div className="task-form-row">
+                  <label className="field">
+                    <span className="field-label">会话 ID</span>
+                    <input value={schedSessionId} onChange={(e) => setSchedSessionId(e.target.value)} placeholder="sess-..." />
+                  </label>
+                  <label className="field">
+                    <span className="field-label">触发（分钟数或 HH:MM）</span>
+                    <input value={schedTrigger} onChange={(e) => setSchedTrigger(e.target.value)} placeholder="30 或 09:00" />
+                  </label>
+                </div>
+                <label className="field">
+                  <span className="field-label">消息</span>
+                  <input value={schedMessage} onChange={(e) => setSchedMessage(e.target.value)} placeholder="定时发送的内容" />
+                </label>
+                <div className="modal-actions">
+                  <button type="button" className="secondary" onClick={() => setSchedFormOpen(false)}>
+                    取消
+                  </button>
+                  <button type="button" disabled={schedBusy} onClick={submitSchedule}>
+                    {schedBusy ? "创建中…" : "创建定时任务"}
+                  </button>
+                </div>
+              </div>
+            )}
+          </section>
         </div>
       </div>
     </div>
