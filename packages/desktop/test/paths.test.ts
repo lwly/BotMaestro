@@ -9,13 +9,28 @@ import {
 } from "../src/paths.js";
 
 describe("defaultHarnessUrl", () => {
-  it("uses defaults", () => {
-    expect(defaultHarnessUrl({})).toBe("http://127.0.0.1:8799");
+  it("defaults to dev profile port (8800) when env is empty", () => {
+    expect(defaultHarnessUrl({})).toBe("http://127.0.0.1:8800");
+  });
+
+  it("uses production port (8799) with BOTMAESTRO_PROFILE=production", () => {
+    expect(defaultHarnessUrl({ BOTMAESTRO_PROFILE: "production" })).toBe(
+      "http://127.0.0.1:8799",
+    );
   });
 
   it("honors host/port env", () => {
     expect(
       defaultHarnessUrl({ BOTMAESTRO_HOST: "127.0.0.1", BOTMAESTRO_PORT: "9000" }),
+    ).toBe("http://127.0.0.1:9000");
+  });
+
+  it("explicit port wins over profile default", () => {
+    expect(
+      defaultHarnessUrl({
+        BOTMAESTRO_PROFILE: "production",
+        BOTMAESTRO_PORT: "9000",
+      }),
     ).toBe("http://127.0.0.1:9000");
   });
 });

@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { profileDefaults, resolveProfile } from "@botmaestro/protocol";
 
 export interface HarnessSpawnOptions {
   nodeBin?: string;
@@ -192,8 +193,15 @@ export async function waitForHealth(
 export function spawnHarness(options: HarnessSpawnOptions): ChildProcess {
   const { bin, runAsNode } = resolveNodeBin(options.nodeBin);
   const host = options.host ?? process.env.BOTMAESTRO_HOST ?? "127.0.0.1";
+  // 先合并 env（options.env 显式传入优先），端口兜底按合并后的 profile 分流：
+  // production（打包版）→ 8799、dev → 8800；显式 BOTMAESTRO_PORT 仍然生效。
+  const mergedEnv: NodeJS.ProcessEnv = { ...process.env, ...options.env };
   const port = String(
-    options.port ?? Number(process.env.BOTMAESTRO_PORT ?? "8799"),
+    options.port ??
+      Number(
+        mergedEnv.BOTMAESTRO_PORT ??
+          profileDefaults(resolveProfile(mergedEnv)).port,
+      ),
   );
 
   const env: NodeJS.ProcessEnv = {

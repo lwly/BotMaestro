@@ -109,28 +109,33 @@ node packages/cli/dist/cli.js serve
 
 ### Harness（含 CLI）
 
-| 变量 | 默认 | 说明 |
-|------|------|------|
-| `BOTMAESTRO_HOST` | `127.0.0.1` | HTTP 监听地址 |
-| `BOTMAESTRO_PORT` | `8799` | HTTP 端口 |
-| `BOTMAESTRO_DATA_DIR` | `~/.botmaestro` | 数据目录 |
-| `BOTMAESTRO_SERVE_UI` | `true` | 由 Harness 静态托管 UI dist |
-| `BOTMAESTRO_UI_DIST` | `packages/ui/dist` | UI 产物路径 |
-| `BOTMAESTRO_LOG_LEVEL` | `info` | 日志级别 |
-| `BOTMAESTRO_RELAY_ENABLED` | `true` | **默认启用远程指挥；`false` 显式关闭**（未连 relay-server 时静默退避重连） |
-| `BOTMAESTRO_RELAY_URL` | `ws://127.0.0.1:8790/ws` | 云端 WSS 地址（生产换 `wss://`） |
-| `BOTMAESTRO_RELAY_DEVICE_NAME` | hostname | 电脑端在云端注册的设备名 |
-| `BOTMAESTRO_SYNC_MODE` | `mock` | `remote` 走远程账号同步 |
-| `BOTMAESTRO_SYNC_MOCK_DIR` | — | mock 双设备模拟目录 |
-| `BOTMAESTRO_SYNC_BASE_URL` | — | remote 同步服务地址 |
-| `BOTMAESTRO_DEEPSEEK_DSH_BIN` | `dsh` | dsh 可执行文件路径 |
+默认值按运行身份（profile）分流：`BOTMAESTRO_PROFILE=production`（打包版）与历史行为一致；未设置时默认 dev（仓库直跑场景）。显式 env 优先于 profile 默认值。
+
+| 变量 | production 默认 | dev 默认 | 说明 |
+|------|-----------------|----------|------|
+| `BOTMAESTRO_PROFILE` | `production` | `dev` | 运行身份（打包版由 Electron 按 `app.isPackaged` 注入） |
+| `BOTMAESTRO_HOST` | `127.0.0.1` | `127.0.0.1` | HTTP 监听地址 |
+| `BOTMAESTRO_PORT` | `8799` | `8800` | HTTP 端口 |
+| `BOTMAESTRO_DATA_DIR` | `~/.botmaestro` | `~/.botmaestro-dev` | 数据目录 |
+| `BOTMAESTRO_SERVE_UI` | `true` | `true` | 由 Harness 静态托管 UI dist |
+| `BOTMAESTRO_UI_DIST` | `packages/ui/dist` | `packages/ui/dist` | UI 产物路径 |
+| `BOTMAESTRO_LOG_LEVEL` | `info` | `info` | 日志级别 |
+| `BOTMAESTRO_RELAY_ENABLED` | `true` | `true` | **默认启用远程指挥；`false` 显式关闭**（未连 relay-server 时静默退避重连） |
+| `BOTMAESTRO_RELAY_URL` | `ws://127.0.0.1:8790/ws` | `ws://127.0.0.1:8791/ws` | 云端 WSS 地址（生产换 `wss://`） |
+| `BOTMAESTRO_RELAY_DEVICE_NAME` | hostname | hostname | 电脑端在云端注册的设备名 |
+| `BOTMAESTRO_SYNC_MODE` | `mock` | `mock` | `remote` 走远程账号同步 |
+| `BOTMAESTRO_SYNC_MOCK_DIR` | `~/.botmaestro-sync-mock` | `~/.botmaestro-dev-sync-mock` | mock 双设备模拟目录 |
+| `BOTMAESTRO_SYNC_BASE_URL` | — | — | remote 同步服务地址 |
+| `BOTMAESTRO_DEEPSEEK_DSH_BIN` | `dsh` | `dsh` | dsh 可执行文件路径 |
+| `BOTMAESTRO_DAEMON_SOCKET` | `<dataDir>/daemon/daemon.sock` | `<dataDir>/daemon/daemon.sock` | daemon Unix socket（从数据目录派生） |
 
 ### relay-server
 
-| 变量 | 默认 | 说明 |
-|------|------|------|
-| `RELAY_HOST` | `0.0.0.0` | 监听地址 |
-| `RELAY_PORT` | `8790` | 端口（ws `/ws`，health `/health`） |
+| 变量 | production 默认 | dev 默认 | 说明 |
+|------|-----------------|----------|------|
+| `RELAY_HOST` | `0.0.0.0` | `0.0.0.0` | 监听地址 |
+| `RELAY_PORT` | `8790` | `8791` | 端口（ws `/ws`，health `/health`；部署脚本显式固定 8790） |
+| `RELAY_DATA_DIR` | `~/.botmaestro/relay-server` | `~/.botmaestro-dev/relay-server` | enroll-token 等落盘目录（可被 `BOTMAESTRO_DATA_DIR` 联动派生） |
 
 ### mobile（开发）
 

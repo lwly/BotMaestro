@@ -1,7 +1,7 @@
 import { mkdir, readFile, rename, writeFile, chmod } from "node:fs/promises";
-import { homedir } from "node:os";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
+import { resolveDataDir } from "@botmaestro/protocol";
 
 /**
  * 电脑端 Relay 凭据持久化（TECH §3.5）：
@@ -36,8 +36,9 @@ export interface PendingPairing {
   };
 }
 
+/** 从数据目录派生（BOTMAESTRO_DATA_DIR > profile 默认）；生产即 ~/.botmaestro/relay。 */
 export function relayCredentialsDir(): string {
-  return join(homedir(), ".botmaestro", "relay");
+  return join(resolveDataDir(), "relay");
 }
 
 export function relayCredentialsPath(): string {

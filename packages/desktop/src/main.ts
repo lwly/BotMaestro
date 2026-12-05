@@ -10,6 +10,7 @@ import { randomBytes } from "node:crypto";
 import type { ChildProcess } from "node:child_process";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { profileDefaults, resolveProfile } from "@botmaestro/protocol";
 import {
   ensureGuiPath,
   findPortOccupierInfo,
@@ -23,6 +24,7 @@ import {
 import { registerDirectoryIpc } from "./ipc-directory.js";
 import { registerSecretsIpc } from "./ipc-secrets.js";
 import { buildAppMenu } from "./menu.js";
+import { resolveDesktopProfile } from "./profile.js";
 import { defaultHarnessUrl, resolveRuntimePaths } from "./paths.js";
 import { SecretStore } from "./secret-store.js";
 import {
@@ -33,6 +35,15 @@ import {
 } from "./tray.js";
 
 const __dirname = fileURLToPath(new URL(".", import.meta.url));
+
+/**
+ * 运行身份注入（dev 与打包版隔离）：
+ * env BOTMAESTRO_PROFILE 显式指定 > app.isPackaged 推断（打包版 production、
+ * 仓库直跑 dev）。写入 process.env 后，defaultHarnessUrl / spawnHarness 的
+ * 端口兜底与 harness 子进程的 profile 默认值自动分流。
+ */
+const desktopProfile = resolveDesktopProfile(process.env, app.isPackaged);
+process.env.BOTMAESTRO_PROFILE ??= desktopProfile;
 
 let mainWindow: BrowserWindow | null = null;
 let harnessChild: ChildProcess | undefined;
@@ -70,7 +81,13 @@ if (!gotLock) {
     // GUI 启动不继承 shell PATH：先补全（node / 引擎 CLI 探测都依赖它）
     ensureGuiPath();
     secretStore = new SecretStore(
-      join(app.getPath("userData"), "engine-secrets.enc.json"),
+      join(
+        app.getPath("userData"),
+        // dev profile 独立密钥库，避免与打包版共用一份加密文件
+        desktopProfile === "dev"
+          ? "engine-secrets-dev.enc.json"
+          : "engine-secrets.enc.json",
+      ),
       {
         isEncryptionAvailable: () => safeStorage.isEncryptionAvailable(),
         encryptString: (plain) => safeStorage.encryptString(plain),
@@ -280,7 +297,9 @@ function harnessExitDialogOptions(forTray: boolean): MessageBoxOptions {
 }
 
 function portOccupiedDialogOptions(url: string): MessageBoxOptions {
-  const port = Number(new URL(url).port) || 8799;
+  // 端口兜底按 profile 分流（packaged→8799 / dev→8800）
+  const port =
+    Number(new URL(url).port) || profileDefaults(resolveProfile()).port;
   const occupier = findPortOccupierInfo(port);
   const detail = occupier
     ? `Harness 无法监听端口 ${port}（占用者：${occupier}）。` +

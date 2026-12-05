@@ -1,13 +1,15 @@
 import { readFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { join } from "node:path";
+import { resolveDataDir } from "@botmaestro/protocol";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
 
 function readHarnessToken(): string {
   const fromEnv = process.env.BOTMAESTRO_API_TOKEN?.trim();
   if (fromEnv) return fromEnv;
-  const dataDir = process.env.BOTMAESTRO_DATA_DIR ?? join(homedir(), ".botmaestro");
+  // 与 harness 数据目录口径一致（BOTMAESTRO_DATA_DIR > profile 默认）：
+  // dev profile 读 ~/.botmaestro-dev/api-token
+  const dataDir = resolveDataDir();
   try {
     return readFileSync(join(dataDir, "api-token"), "utf8").trim();
   } catch {

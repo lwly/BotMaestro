@@ -178,6 +178,10 @@ async function loadOrCreateApiToken(dataDir: string): Promise<string> {
 async function main(): Promise<void> {
   assertNodeVersion();
   let config = loadConfig();
+  // 派生路径统一锚点：daemon socket、relay 凭据、手机设备表、agent 账号目录等
+  // 都从 BOTMAESTRO_DATA_DIR（或 profile 默认）派生；这里把解析结果回写 env，
+  // 保证后续模块（含子进程）与 dataDir/profile 保持一致，不再硬编码 ~/.botmaestro。
+  process.env.BOTMAESTRO_DATA_DIR ??= config.dataDir;
   await ensureDataLayout(config.dataDir);
   if (!config.apiToken) {
     config = { ...config, apiToken: await loadOrCreateApiToken(config.dataDir) };
@@ -226,7 +230,11 @@ async function main(): Promise<void> {
   // BOTMAESTRO_DAEMON_ENABLED=false 显式跳过（回落进程内宿主，行为同 v0.7）。
   if ((process.env.BOTMAESTRO_DAEMON_ENABLED ?? "true").trim().toLowerCase() !== "false") {
     try {
-      const daemon = await ensureDaemonRunning();
+      // socket 路径从 dataDir 派生：dev（~/.botmaestro-dev）与打包版（~/.botmaestro）
+      // 各自独立 daemon，互不抢占。
+      const daemon = await ensureDaemonRunning({
+        socketPath: join(config.dataDir, "daemon", "daemon.sock"),
+      });
       process.env.BOTMAESTRO_DAEMON_SOCKET = daemon.socketPath;
       if (daemon.spawned) {
         spawnedDaemon = daemon.child;

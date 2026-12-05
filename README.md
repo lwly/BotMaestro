@@ -192,9 +192,9 @@ BotMaestro 不自带模型，也不对接大模型 API。它只拉起你已经�
 | 命令 | 作用 |
 |------|------|
 | `pnpm install` | 安装 monorepo 依赖 |
-| `pnpm dev:web` | Harness `:8799` + Vite UI `:5173`（开发热更新） |
-| `pnpm dev` | 仅 Harness |
-| `pnpm dev:relay` | 云端中转 relay-server `:8790` |
+| `pnpm dev:web` | Harness `:8800`（dev profile）+ Vite UI `:5173`（开发热更新） |
+| `pnpm dev` | 仅 Harness（dev profile，`:8800`） |
+| `pnpm dev:relay` | 云端中转 relay-server `:8791`（dev profile） |
 | `pnpm dev:ui` | 仅 Web 管理面板 |
 | `pnpm dev:mobile-uniapp` | 手机端 uni-app H5（`:5174`） |
 | `pnpm serve:prod` | 全量 build 后单端口托管 UI → **http://127.0.0.1:8799** |
@@ -209,13 +209,20 @@ BotMaestro 不自带模型，也不对接大模型 API。它只拉起你已经�
 
 ## 端口与数据目录
 
-| 项 | 默认 | 环境变量 |
-|----|------|----------|
-| Harness HTTP | `127.0.0.1:8799` | `BOTMAESTRO_HOST` / `BOTMAESTRO_PORT` |
-| Vite 开发 UI | `127.0.0.1:5173` | — |
-| relay-server | `0.0.0.0:8790` | `RELAY_HOST` / `RELAY_PORT` |
-| uni-app 手机端（H5） | `localhost:5174` | — |
-| 数据目录 | `~/.botmaestro` | `BOTMAESTRO_DATA_DIR` |
+运行身份（`BOTMAESTRO_PROFILE`）决定默认端口与数据目录，dev（仓库直跑）与打包版（DMG/Electron）完全隔离，互不干扰：
+
+| 项 | production（打包版） | dev（仓库直跑） | 环境变量 |
+|----|----------------------|-----------------|----------|
+| Harness HTTP | `127.0.0.1:8799` | `127.0.0.1:8800` | `BOTMAESTRO_HOST` / `BOTMAESTRO_PORT` |
+| relay-server | `0.0.0.0:8790` | `0.0.0.0:8791` | `RELAY_HOST` / `RELAY_PORT` |
+| 数据目录 | `~/.botmaestro` | `~/.botmaestro-dev` | `BOTMAESTRO_DATA_DIR` |
+| mock 同步目录 | `~/.botmaestro-sync-mock` | `~/.botmaestro-dev-sync-mock` | `BOTMAESTRO_SYNC_MOCK_DIR` |
+| Vite 开发 UI | `127.0.0.1:5173` | `127.0.0.1:5173` | — |
+| uni-app 手机端（H5） | `localhost:5174` | `localhost:5174` | — |
+
+- 未设置 `BOTMAESTRO_PROFILE` 时默认按 dev 处理；打包版由 Electron 按 `app.isPackaged` 注入 `production`。
+- 显式 env（`BOTMAESTRO_PORT` 等）优先级高于 profile 默认值。
+- production 与历史行为逐值一致：用户数据零迁移、手机端配对不受影响。
 
 数据目录内含 `projects.json`、`sessions.json`、`bots/`、`teams/`、`threads/*.ndjson`、`settings.json`、`approvals/` 等。首次启动由 Harness 写入种子阵容。完整环境变量见 [docs/DEPLOY.md](docs/DEPLOY.md)。
 

@@ -1,7 +1,7 @@
 import { randomBytes, randomInt } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { homedir } from "node:os";
 import { join } from "node:path";
+import { resolveDataDir } from "@botmaestro/protocol";
 import {
   PairingCodeSchema,
   SeenIds,
@@ -642,7 +642,7 @@ async function readEnrollToken(relayUrl: string): Promise<string> {
   if (!loopback) return "";
   try {
     return (
-      await readFile(join(homedir(), ".botmaestro", "relay-server", "enroll-token"), "utf8")
+      await readFile(join(resolveDataDir(), "relay-server", "enroll-token"), "utf8")
     ).trim();
   } catch {
     return "";

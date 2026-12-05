@@ -1,13 +1,19 @@
 import { homedir, hostname } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { Settings } from "@botmaestro/protocol";
+import {
+  profileDefaults,
+  resolveProfile,
+  type BotmaestroProfile,
+  type Settings,
+} from "@botmaestro/protocol";
 
 const harnessPkgRoot = join(fileURLToPath(new URL(".", import.meta.url)), "..");
-
 export const HARNESS_VERSION = "0.0.1";
 
 export interface HarnessConfig extends Settings {
+  /** 运行身份（production=打包版 / dev=仓库直跑）；决定端口与数据目录默认值。 */
+  profile: BotmaestroProfile;
   dataDir: string;
   uiDistDir: string;
   /** OQ-12：mock = 本机共享目录；remote 预留 baseUrl。 */
@@ -31,17 +37,32 @@ export interface HarnessConfig extends Settings {
   apiToken: string;
 }
 
-const defaultDataDir = join(homedir(), ".botmaestro");
+/** 测试注入用：显式 home 下的 profile 默认值（避免测试读到真实用户目录）。 */
+export function profileDefaultsFor(
+  profile: BotmaestroProfile,
+  home: string = homedir(),
+): ReturnType<typeof profileDefaults> {
+  return profileDefaults(profile, home);
+}
 
 export function loadConfig(
   overrides: Partial<HarnessConfig> = {},
 ): HarnessConfig {
-  const port = envInt("BOTMAESTRO_PORT", 8799);
+  // env BOTMAESTRO_PROFILE 显式指定 > 默认 dev（独立 node 直跑属开发场景）
+  const profile =
+    overrides.profile ??
+    (process.env.BOTMAESTRO_PROFILE?.trim()
+      ? resolveProfile(process.env)
+      : "dev");
+  const defaults = profileDefaults(profile);
+
+  // 端口：显式 env > overrides > profile 默认（production 8799 / dev 8800）
+  const port = envInt("BOTMAESTRO_PORT", defaults.port);
   const host = process.env.BOTMAESTRO_HOST ?? "127.0.0.1";
   const dataDir =
     process.env.BOTMAESTRO_DATA_DIR ??
     overrides.dataDir ??
-    defaultDataDir;
+    defaults.dataDir;
 
   const uiDistDir =
     process.env.BOTMAESTRO_UI_DIST ??
@@ -54,7 +75,7 @@ export function loadConfig(
   const syncMockDir =
     process.env.BOTMAESTRO_SYNC_MOCK_DIR ??
     overrides.syncMockDir ??
-    join(homedir(), ".botmaestro-sync-mock");
+    defaults.syncMockDir;
   const syncBaseUrl =
     process.env.BOTMAESTRO_SYNC_BASE_URL ?? overrides.syncBaseUrl;
 
@@ -64,7 +85,7 @@ export function loadConfig(
   const relayUrl =
     process.env.BOTMAESTRO_RELAY_URL ??
     overrides.relayUrl ??
-    "ws://127.0.0.1:8790/ws";
+    defaults.relayUrl;
   const relayDeviceName =
     process.env.BOTMAESTRO_RELAY_DEVICE_NAME ??
     overrides.relayDeviceName ??
@@ -72,6 +93,7 @@ export function loadConfig(
   const apiToken = process.env.BOTMAESTRO_API_TOKEN ?? overrides.apiToken ?? "";
 
   return {
+    profile,
     host,
     port,
     dataDir,

@@ -1,6 +1,5 @@
 import { access, constants } from "node:fs/promises";
-import { homedir } from "node:os";
-import { join } from "node:path";
+import { resolveDataDir } from "@botmaestro/protocol";
 import { createCodeBuddyDriver } from "@botmaestro/driver-codebuddy";
 import { createCodexDriver } from "@botmaestro/driver-codex";
 import { createCursorDriver } from "@botmaestro/driver-cursor";
@@ -15,7 +14,7 @@ export interface DoctorReport {
 }
 
 export async function runLocalDoctor(): Promise<DoctorReport> {
-  const dataDir = process.env.BOTMAESTRO_DATA_DIR ?? join(homedir(), ".botmaestro");
+  const dataDir = resolveDataDir();
   let dataDirWritable = false;
   try {
     await access(dataDir, constants.W_OK);

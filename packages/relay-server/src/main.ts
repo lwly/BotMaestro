@@ -1,8 +1,8 @@
 import { randomBytes } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
-import { homedir } from "node:os";
 import { join } from "node:path";
+import { resolveDataDir } from "@botmaestro/protocol";
 import { loadRelayConfig } from "./config.js";
 import { createRelayHttpHandler } from "./http.js";
 import { RelayStore } from "./store.js";
@@ -33,7 +33,7 @@ export function createRelayServer(opts: { store?: RelayStore; enrollToken?: stri
 }
 
 export function defaultRelayDataDir(): string {
-  return process.env.RELAY_DATA_DIR ?? join(homedir(), ".botmaestro", "relay-server");
+  return process.env.RELAY_DATA_DIR ?? join(resolveDataDir(), "relay-server");
 }
 
 async function ensureEnrollToken(dataDir: string): Promise<string> {

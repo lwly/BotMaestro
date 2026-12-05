@@ -3,12 +3,12 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { mkdir, lstat, realpath, rm, symlink } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
-import type { EngineAccountMeta, EngineId } from "@botmaestro/protocol";
+import { resolveDataDir, type EngineAccountMeta, type EngineId } from "@botmaestro/protocol";
 import { defaultProcessHost, type EngineDriver, type ProcHandle } from "@botmaestro/driver-core";
 import { AppError } from "../http/middleware/error-handler.js";
 
 export interface AgentAccountsOptions {
-  /** 测试注入；缺省 ~/.botmaestro/agent-accounts */
+  /** 测试注入；缺省从数据目录派生（生产即 ~/.botmaestro/agent-accounts） */
   baseDir?: string;
   /** 测试注入宿主；缺省进程内宿主 */
   host?: typeof defaultProcessHost;
@@ -39,7 +39,7 @@ export class AgentAccountsService {
     private readonly getDriver: (engine: EngineId) => EngineAccountDriver | undefined,
     opts: AgentAccountsOptions = {},
   ) {
-    this.baseDir = opts.baseDir ?? join(homedir(), ".botmaestro", "agent-accounts");
+    this.baseDir = opts.baseDir ?? join(resolveDataDir(), "agent-accounts");
     this.host = opts.host ?? defaultProcessHost;
   }
 

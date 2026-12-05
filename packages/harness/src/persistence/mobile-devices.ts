@@ -1,6 +1,6 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import { homedir } from "node:os";
 import { join } from "node:path";
+import { resolveDataDir } from "@botmaestro/protocol";
 import {
   MobileDeviceSchema,
   type MobileDevice,
@@ -14,9 +14,9 @@ import {
  * 不存任何凭据；内容密钥仍在 relay credentials（0600）里。
  */
 
-/** baseDir 仅供测试注入；缺省 ~/.botmaestro/mobile。 */
+/** baseDir 仅供测试注入；缺省从数据目录派生（生产即 ~/.botmaestro/mobile）。 */
 export function mobileDevicesDir(baseDir?: string): string {
-  return baseDir ?? join(homedir(), ".botmaestro", "mobile");
+  return baseDir ?? join(resolveDataDir(), "mobile");
 }
 
 function mobileDevicesPath(baseDir?: string): string {

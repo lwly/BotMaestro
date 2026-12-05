@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { profileDefaults, resolveProfile } from "@botmaestro/protocol";
 
 const require = createRequire(import.meta.url);
 const desktopSrcDir = dirname(fileURLToPath(import.meta.url));
@@ -77,6 +78,8 @@ export function defaultHarnessUrl(
   env: NodeJS.ProcessEnv = process.env,
 ): string {
   const host = env.BOTMAESTRO_HOST ?? "127.0.0.1";
-  const port = env.BOTMAESTRO_PORT ?? "8799";
+  // 无显式端口时按 profile 分流默认值（packaged→8799 / dev→8800）
+  const port =
+    env.BOTMAESTRO_PORT ?? String(profileDefaults(resolveProfile(env)).port);
   return `http://${host}:${port}`;
 }

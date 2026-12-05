@@ -15,7 +15,8 @@
     "dist:app": "pnpm build && electron-builder"
   },
   "dependencies": {
-    "@botmaestro/harness": "workspace:*"
+    "@botmaestro/harness": "workspace:*",
+    "@botmaestro/protocol": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^22.10.1",

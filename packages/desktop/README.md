@@ -15,12 +15,13 @@ pnpm desktop:dev
 # 等价：分别 build ui / harness / desktop 后 start
 ```
 
-默认打开 `http://127.0.0.1:8799`。环境变量与 CLI 一致：
+默认按运行身份分流：打包版（DMG/Electron，`app.isPackaged`）打开 `http://127.0.0.1:8799`（production profile）；仓库直跑 `pnpm desktop:dev` 打开 `http://127.0.0.1:8800`（dev profile，数据目录 `~/.botmaestro-dev`），与打包版互不干扰。环境变量与 CLI 一致：
 
 | 变量 | 含义 |
 |------|------|
-| `BOTMAESTRO_HOST` / `BOTMAESTRO_PORT` | Harness 绑定（默认 `127.0.0.1:8799`） |
-| `BOTMAESTRO_DATA_DIR` | 数据目录 |
+| `BOTMAESTRO_PROFILE` | 运行身份 `production` / `dev`（默认按 `app.isPackaged` 推断） |
+| `BOTMAESTRO_HOST` / `BOTMAESTRO_PORT` | Harness 绑定（默认按 profile：production `127.0.0.1:8799`、dev `127.0.0.1:8800`） |
+| `BOTMAESTRO_DATA_DIR` | 数据目录（默认按 profile：`~/.botmaestro` / `~/.botmaestro-dev`） |
 | `BOTMAESTRO_HARNESS_ENTRY` | 覆盖 Harness 入口 `main.js` |
 | `BOTMAESTRO_UI_DIST` | 覆盖 UI 静态目录 |
 | `BOTMAESTRO_NODE_BIN` | 覆盖用于 spawn 的 `node` |
