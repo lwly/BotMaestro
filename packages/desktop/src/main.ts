@@ -24,6 +24,13 @@ import {
 import { registerDirectoryIpc } from "./ipc-directory.js";
 import { registerSecretsIpc } from "./ipc-secrets.js";
 import { buildAppMenu } from "./menu.js";
+import {
+  classifyPortOccupier,
+  findPortOccupierPid,
+  summarizeOccupierPath,
+  type PortOccupierInfo,
+} from "./port-occupier.js";
+import { terminateStaleHarness } from "./port-recovery.js";
 import { resolveDesktopProfile } from "./profile.js";
 import { defaultHarnessUrl, resolveRuntimePaths } from "./paths.js";
 import { SecretStore } from "./secret-store.js";
@@ -296,16 +303,64 @@ function harnessExitDialogOptions(forTray: boolean): MessageBoxOptions {
       };
 }
 
-function portOccupiedDialogOptions(url: string): MessageBoxOptions {
+/** URL → Harness 端口（无显式端口时按 profile 分流默认值）。 */
+function harnessPortFromUrl(url: string): number {
+  return Number(new URL(url).port) || profileDefaults(resolveProfile()).port;
+}
+
+/** 已识别的端口占用者（PID + 分类结果）。 */
+interface ResolvedOccupier {
+  pid: number;
+  info: PortOccupierInfo;
+}
+
+/** 查询端口占用者并做身份分类；查不到 PID 时返回 undefined。 */
+function resolvePortOccupier(port: number): ResolvedOccupier | undefined {
+  const pid = findPortOccupierPid(port);
+  if (pid === undefined) return undefined;
+  return { pid, info: classifyPortOccupier(pid) };
+}
+
+function portOccupiedDialogOptions(
+  url: string,
+  occupier?: ResolvedOccupier,
+): MessageBoxOptions {
   // 端口兜底按 profile 分流（packaged→8799 / dev→8800）
-  const port =
-    Number(new URL(url).port) || profileDefaults(resolveProfile()).port;
-  const occupier = findPortOccupierInfo(port);
-  const detail = occupier
-    ? `Harness 无法监听端口 ${port}（占用者：${occupier}）。` +
+  const port = harnessPortFromUrl(url);
+
+  if (occupier?.info.kind === "botmaestro-harness") {
+    // 自家残留：给出「一键结束并重试」的出口，而不是让用户手动找隐形进程
+    const from = occupier.info.path
+      ? `，来自 ${summarizeOccupierPath(occupier.info.path)}`
+      : "";
+    return {
+      type: "warning",
+      title: "BotMaestro",
+      message: `检测到旧的 BotMaestro Harness 残留（PID ${occupier.pid}${from}）`,
+      detail:
+        `Harness 无法监听端口 ${port}：上述旧 Harness 子进程仍在占用端口` +
+        `（常见于升级时旧版本未完全退出）。\n` +
+        `点击「结束占用进程并重试」将自动结束该残留进程并重启 Harness。`,
+      buttons: ["结束占用进程并重试", "取消"],
+      defaultId: 0,
+      cancelId: 1,
+      noLink: true,
+    };
+  }
+
+  // foreign / unknown / 未识别：维持原有通用指引
+  const occupierLabel = occupier
+    ? `PID ${occupier.pid}（${occupier.info.kind === "foreign" ? occupier.info.path ?? "外部进程" : "身份未知的进程"}）`
+    : undefined;
+  const legacyLabel = occupier ? undefined : findPortOccupierInfo(port);
+  const detail = occupierLabel
+    ? `Harness 无法监听端口 ${port}（占用者：${occupierLabel}）。` +
       "请退出占用进程后，点击「重试」重新启动 Harness。"
-    : `Harness 无法监听端口 ${port}，该端口被其他进程占用。` +
-      `请退出占用进程（可用 lsof -iTCP:${port} -sTCP:LISTEN 查看）后，点击「重试」重新启动。`;
+    : legacyLabel
+      ? `Harness 无法监听端口 ${port}（占用者：${legacyLabel}）。` +
+        "请退出占用进程后，点击「重试」重新启动 Harness。"
+      : `Harness 无法监听端口 ${port}，该端口被其他进程占用。` +
+        `请退出占用进程（可用 lsof -iTCP:${port} -sTCP:LISTEN 查看）后，点击「重试」重新启动。`;
   return {
     type: "warning",
     title: "BotMaestro",
@@ -317,16 +372,44 @@ function portOccupiedDialogOptions(url: string): MessageBoxOptions {
   };
 }
 
-/** 端口占用专用弹窗：可操作指引，而不是笼统的「Harness 已退出」。 */
-async function notifyHarnessPortOccupied(url: string): Promise<void> {
-  const opts = portOccupiedDialogOptions(url);
+/**
+ * 端口占用专用弹窗：可操作指引，而不是笼统的「Harness 已退出」。
+ * - 占用者识别为自家 harness 残留 → 「结束占用进程并重试」一键结束；
+ * - foreign / unknown / 未识别 → 原有「重试」指引；
+ * - 一键结束失败 → 弹回原有通用指引。
+ */
+async function notifyHarnessPortOccupied(
+  url: string,
+  occupier?: ResolvedOccupier | null,
+): Promise<void> {
+  // occupier === null：强制通用指引（一键结束失败后的回落）；
+  // 未传则现场识别占用者。
+  const resolved =
+    occupier === null
+      ? undefined
+      : (occupier ?? resolvePortOccupier(harnessPortFromUrl(url)));
+  const opts = portOccupiedDialogOptions(url, resolved);
   const win = mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined;
   const { response } = win
     ? await dialog.showMessageBox(win, opts)
     : await dialog.showMessageBox(opts);
-  if (response === 0) {
-    await restartHarnessFromTray();
+  if (response !== 0) return;
+
+  if (resolved?.info.kind === "botmaestro-harness") {
+    const released = await terminateStaleHarness({
+      pid: resolved.pid,
+      port: harnessPortFromUrl(url),
+      url,
+    });
+    if (released) {
+      await restartHarnessFromTray();
+      return;
+    }
+    // 结束失败：弹回通用指引（重试按钮走常规重启路径）
+    await notifyHarnessPortOccupied(url, null);
+    return;
   }
+  await restartHarnessFromTray();
 }
 
 async function notifyHarnessExited(): Promise<void> {
