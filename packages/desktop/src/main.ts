@@ -12,6 +12,10 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   ensureGuiPath,
+  findPortOccupierInfo,
+  HarnessPortOccupiedError,
+  HARNESS_EXIT_PORT_OCCUPIED,
+  probeHarnessHealth,
   spawnHarness,
   stopHarness,
   waitForHealth,
@@ -47,6 +51,8 @@ let exitDialogCount = 0;
 const MAX_CONSECUTIVE_EXIT_DIALOGS = 3;
 /** 最近一次子进程退出原因，用于失败弹窗透出。 */
 let lastHarnessExit = "";
+/** 子进程以端口占用退出码（78）退出时置位，令 waitForHealth 立即中止。 */
+let harnessPortOccupied = false;
 
 const apiToken =
   process.env.BOTMAESTRO_API_TOKEN ?? randomBytes(32).toString("hex");
@@ -80,8 +86,7 @@ if (!gotLock) {
     try {
       await startHarnessAndWindow();
     } catch (err) {
-      console.error(err);
-      app.quit();
+      handleStartupError(err);
       return;
     }
 
@@ -92,8 +97,7 @@ if (!gotLock) {
         void startHarnessAndWindow()
           .then(() => ensureTray())
           .catch((e) => {
-            console.error(e);
-            app.quit();
+            handleStartupError(e);
           });
       } else {
         focusMainWindow();
@@ -145,6 +149,16 @@ function focusMainWindow(): void {
   mainWindow.focus();
 }
 
+/**
+ * 启动失败的统一出口：端口占用（HarnessPortOccupiedError）时保持应用存活，
+ * 由退出处理器弹出的「端口被占用」指引等待用户处理；其余失败照旧退出。
+ */
+function handleStartupError(err: unknown): void {
+  console.error(err);
+  if (err instanceof HarnessPortOccupiedError) return;
+  app.quit();
+}
+
 function ensureTray(): void {
   if (appTray || !isWinTrayEnabled()) return;
   appTray = createAppTray({
@@ -184,6 +198,7 @@ async function spawnOrReuseHarness(): Promise<string> {
 
   if (!harnessChild || harnessChild.exitCode !== null) {
     console.info(`Spawning Harness: ${harnessEntry}`);
+    harnessPortOccupied = false;
     harnessChild = spawnHarness({
       harnessEntry,
       uiDistDir,
@@ -191,24 +206,54 @@ async function spawnOrReuseHarness(): Promise<string> {
     });
     setHarnessStatus("running");
     harnessChild.on("exit", (code, signal) => {
-      console.info(`Harness exited code=${code} signal=${signal}`);
-      lastHarnessExit = `code=${code ?? "-"} signal=${signal ?? "-"}`;
-      harnessChild = undefined;
-      setHarnessStatus("exited");
-      if (
-        !stopping &&
-        !appQuitting &&
-        !restartInFlight &&
-        exitDialogCount < MAX_CONSECUTIVE_EXIT_DIALOGS
-      ) {
-        exitDialogCount += 1;
-        void notifyHarnessExited();
-      }
+      void handleHarnessExit(code, signal, url);
     });
   }
 
-  await waitForHealth({ url });
+  await waitForHealth({
+    url,
+    // 端口占用时子进程会以 78 立即退出：中止轮询，由调用方走专门分支
+    shouldAbort: () => harnessPortOccupied && !harnessChild,
+  });
+  if (harnessPortOccupied && !harnessChild) {
+    throw new HarnessPortOccupiedError(url);
+  }
   return url;
+}
+
+/**
+ * 子进程退出后的分流处理（TECH §11.2 的崩溃弹窗 + 端口占用可操作指引）：
+ * - 退出码 0 且 /health 探活通过 → 端口上已有健康实例，静默复用（不弹窗）；
+ * - 退出码 78 → 弹「端口被其他进程占用」指引（含占用者 PID/进程名）；
+ * - 其他 → 常规「Harness 已退出」重启弹窗。
+ */
+async function handleHarnessExit(
+  code: number | null,
+  signal: NodeJS.Signals | null,
+  url: string,
+): Promise<void> {
+  console.info(`Harness exited code=${code} signal=${signal}`);
+  lastHarnessExit = `code=${code ?? "-"} signal=${signal ?? "-"}`;
+  harnessChild = undefined;
+  setHarnessStatus("exited");
+  if (code === HARNESS_EXIT_PORT_OCCUPIED) harnessPortOccupied = true;
+  if (stopping || appQuitting || restartInFlight) return;
+
+  if (code === 0 && (await probeHarnessHealth(url))) {
+    console.info(
+      "Harness 子进程以退出码 0 退出且已有健康实例：静默复用现有实例，继续 waitForHealth",
+    );
+    setHarnessStatus("running");
+    exitDialogCount = 0;
+    return;
+  }
+  if (exitDialogCount >= MAX_CONSECUTIVE_EXIT_DIALOGS) return;
+  exitDialogCount += 1;
+  if (code === HARNESS_EXIT_PORT_OCCUPIED) {
+    await notifyHarnessPortOccupied(url);
+    return;
+  }
+  await notifyHarnessExited();
 }
 
 function harnessExitDialogOptions(forTray: boolean): MessageBoxOptions {
@@ -234,6 +279,37 @@ function harnessExitDialogOptions(forTray: boolean): MessageBoxOptions {
       };
 }
 
+function portOccupiedDialogOptions(url: string): MessageBoxOptions {
+  const port = Number(new URL(url).port) || 8799;
+  const occupier = findPortOccupierInfo(port);
+  const detail = occupier
+    ? `Harness 无法监听端口 ${port}（占用者：${occupier}）。` +
+      "请退出占用进程后，点击「重试」重新启动 Harness。"
+    : `Harness 无法监听端口 ${port}，该端口被其他进程占用。` +
+      `请退出占用进程（可用 lsof -iTCP:${port} -sTCP:LISTEN 查看）后，点击「重试」重新启动。`;
+  return {
+    type: "warning",
+    title: "BotMaestro",
+    message: `端口 ${port} 被其他进程占用`,
+    detail,
+    buttons: ["重试", "取消"],
+    defaultId: 0,
+    cancelId: 1,
+  };
+}
+
+/** 端口占用专用弹窗：可操作指引，而不是笼统的「Harness 已退出」。 */
+async function notifyHarnessPortOccupied(url: string): Promise<void> {
+  const opts = portOccupiedDialogOptions(url);
+  const win = mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined;
+  const { response } = win
+    ? await dialog.showMessageBox(win, opts)
+    : await dialog.showMessageBox(opts);
+  if (response === 0) {
+    await restartHarnessFromTray();
+  }
+}
+
 async function notifyHarnessExited(): Promise<void> {
   // Tray already shows 「已退出」; offer one-click restart (TECH §11.2).
   const forTray = isWinTrayEnabled() && !!appTray;
@@ -254,14 +330,22 @@ async function restartHarnessFromTray(): Promise<void> {
     await stopHarness(harnessChild);
     harnessChild = undefined;
     setHarnessStatus("exited");
-    const url = await spawnOrReuseHarness();
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      await mainWindow.loadURL(url);
-    }
+    await spawnOrReuseHarness();
+    // 重试可能发生在尚无窗口的启动阶段：统一走 startHarnessAndWindow
+    // （已有窗口则 loadURL，否则创建窗口）。
+    await startHarnessAndWindow();
     exitDialogCount = 0;
   } catch (err) {
     console.error("Failed to restart Harness:", err);
     setHarnessStatus("exited");
+    if (err instanceof HarnessPortOccupiedError) {
+      // 重启期间 restartInFlight=true，退出处理器不弹窗：由这里给出指引
+      if (exitDialogCount < MAX_CONSECUTIVE_EXIT_DIALOGS) {
+        exitDialogCount += 1;
+        await notifyHarnessPortOccupied(defaultHarnessUrl());
+      }
+      return;
+    }
     const detail = err instanceof Error ? err.message : String(err);
     await dialog.showMessageBox({
       type: "error",

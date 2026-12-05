@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { execFileSync } from "node:child_process";
 import { chmod, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { serve, type ServerType } from "@hono/node-server";
@@ -20,6 +21,9 @@ import {
   type MigrationSummary,
 } from "./persistence/migrate-v06.js";
 import { migrateV08IfNeeded } from "./persistence/migrate-v08.js";
+
+/** sysexits.h EX_CONFIG：端口被非 Harness 进程占用时的专用退出码。 */
+export const EXIT_PORT_OCCUPIED = 78;
 
 const SHUTDOWN_MS = 10_000;
 
@@ -68,7 +72,81 @@ function startRecoveryServer(
       console.error(`迁移失败：${error.message}`);
     },
   );
+  // 恢复模式同样可能端口被占：走统一的 listen 失败出口，避免未捕获崩溃
+  server.on("error", (err: NodeJS.ErrnoException) => {
+    void exitForListenError(err, {
+      host: config.host,
+      port: config.port,
+      cleanup: async () => {},
+    });
+  });
   return server;
+}
+
+/**
+ * 探测 host:port 上是否已有健康的 Harness 实例（GET /health 返回 2xx）。
+ * /health 在 localGuard 中豁免令牌，无需鉴权即可探测。
+ */
+async function probeExistingHarness(host: string, port: number): Promise<boolean> {
+  try {
+    const res = await fetch(`http://${host}:${port}/health`, {
+      signal: AbortSignal.timeout(3_000),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+/** 用 lsof 查占用端口的进程（macOS/Linux），返回「PID xxx（命令名）」，失败返回空串。 */
+function findPortOccupier(port: number): string {
+  try {
+    const stdout = execFileSync(
+      "lsof",
+      ["-nP", `-iTCP:${port}`, "-sTCP:LISTEN"],
+      { encoding: "utf8", timeout: 5_000 },
+    );
+    const line = stdout.trim().split("\n").slice(1)[0]?.trim() ?? "";
+    const parts = line.split(/\s+/);
+    if (parts.length >= 2) return `PID ${parts[1]}（${parts[0]}）`;
+  } catch {
+    /* lsof 不可用或无监听者 */
+  }
+  return "";
+}
+
+/**
+ * listen 失败的统一出口：绝不触发 unhandled 'error' event 崩溃。
+ * EADDRINUSE → 探测 8799：已有健康 Harness 则视为可复用实例以 0 优雅退出；
+ * 被其他进程占用则打印 PID/进程信息后以专用退出码 78 退出；其余错误以 1 退出。
+ */
+async function exitForListenError(
+  err: NodeJS.ErrnoException,
+  opts: {
+    host: string;
+    port: number;
+    cleanup: () => Promise<void>;
+  },
+): Promise<never> {
+  console.error(
+    `Harness 监听 ${opts.host}:${opts.port} 失败：${err.code ?? "ERROR"} ${err.message}`,
+  );
+  await opts.cleanup().catch(() => {});
+  if (err.code === "EADDRINUSE") {
+    if (await probeExistingHarness(opts.host, opts.port)) {
+      console.info(
+        `端口 ${opts.port} 已有健康 Harness 实例（GET /health 探测通过），本进程视为可复用实例，以退出码 0 优雅退出。`,
+      );
+      process.exit(0);
+    }
+    const occupier = findPortOccupier(opts.port);
+    console.error(
+      `端口 ${opts.port} 被非 Harness 进程占用${occupier ? `：${occupier}` : "（无法识别占用进程）"}。` +
+        `请退出占用进程后重试（可用 lsof -iTCP:${opts.port} -sTCP:LISTEN 查看）。`,
+    );
+    process.exit(EXIT_PORT_OCCUPIED);
+  }
+  process.exit(1);
 }
 
 function assertNodeVersion(): void {
@@ -205,17 +283,37 @@ async function main(): Promise<void> {
       console.info(
         `BotMaestro Harness ${config.host}:${info.port} (data: ${config.dataDir})`,
       );
+      // 远程指挥：监听成功后再连云端（主动连出，不占本地端口）。
+      // 放在回调里而非立即执行，避免端口冲突进程退出前白连一次。
+      if (ctx.relay) {
+        void ctx.relay.start().then(() => {
+          console.info(`Relay Client 已启动 → ${ctx.config.relayUrl}`);
+        }).catch((err) => {
+          console.error("Relay Client 启动失败", err);
+        });
+      }
     },
   );
 
-  // 远程指挥：Harness 起来后再连云端（主动连出，不占本地端口）
-  if (ctx.relay) {
-    void ctx.relay.start().then(() => {
-      console.info(`Relay Client 已启动 → ${ctx.config.relayUrl}`);
-    }).catch((err) => {
-      console.error("Relay Client 启动失败", err);
+  // listen 失败（典型：8799 被残留进程占用）不能变成 unhandled 'error'
+  // event 直接崩溃——按可复用实例 / 端口占用分流，给出明确退出码与日志。
+  server.on("error", (err: NodeJS.ErrnoException) => {
+    void exitForListenError(err, {
+      host: config.host,
+      port: config.port,
+      cleanup: async () => {
+        // 本进程尚未对外服务即退出：回收刚拉起的 daemon 与上下文资源
+        try {
+          await ctx.shutdown();
+        } catch {
+          /* 忽略 */
+        }
+        if (spawnedDaemon) {
+          await stopDaemon(spawnedDaemon).catch(() => {});
+        }
+      },
     });
-  }
+  });
 }
 
 void main();

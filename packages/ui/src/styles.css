@@ -319,6 +319,119 @@ body::before {
   background: var(--hover);
 }
 
+/* ── 聊天区头部（V7 重铸遗漏，从旧版恢复；硬编码色改 token 化） ───────── */
+.top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--border);
+  background: var(--panel);
+}
+
+.top-main {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+/* 标题行：h1 与上下文折叠开关同行 */
+.top-title-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.top-title-row h1 {
+  font-size: 1rem;
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.ctx-toggle {
+  font-size: 0.7rem;
+  opacity: 0.6;
+}
+
+.ctx-toggle:hover {
+  opacity: 1;
+}
+
+.top-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-shrink: 0;
+}
+
+/* 顶部上下文元信息：项目 / Bot / 会话 / 目录 独立信息行 */
+.ctx-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  margin-top: var(--space-1);
+  min-width: 0;
+}
+
+.ctx-item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: 0.74rem;
+  min-width: 0;
+}
+
+.ctx-key {
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.ctx-val {
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 旧版深浅两套硬编码底色，V7 用 token 覆盖（--hover 双主题各有取值） */
+.ctx-mono {
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  color: var(--text-secondary);
+  background: var(--hover);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 1px 6px;
+  max-width: 260px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 侧栏「项目」标签右侧的操作按钮组 */
+.section-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* 树形项目节点（li）：flex 子项防溢出 */
+.tree-project {
+  min-width: 0;
+}
+
+/* 横幅（断连/迁移提示）内的文字主体：占满剩余宽度 */
+.banner-text {
+  flex: 1;
+  min-width: 0;
+}
+
 .sidebar-rail {
   display: flex;
   flex-direction: column;
@@ -744,11 +857,15 @@ body::before {
 .proj-dot.c3 { background: var(--pink); }
 .proj-dot.c4 { background: var(--cyan); }
 
-/* 项目行内「+」：预选项目新建会话 */
-.tree-add {
+/* 项目行内「+」：预选项目新建会话。
+   必须用 .bot-list .tree-add（0,2,0）压过 .bot-list button（0,1,1）的
+   width:100%——单类 .tree-add 会被覆盖成整行宽，把项目名挤成 0 宽
+   （V7 侧栏碎片化渲染的根因）。padding 显式归零，避免继承 8px 内边距。 */
+.bot-list .tree-add {
   flex-shrink: 0;
   width: 20px;
   height: 22px;
+  padding: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -761,12 +878,14 @@ body::before {
   transition: opacity 0.12s ease, background 0.12s ease, color 0.12s ease;
 }
 
+/* 悬停/聚焦露出「+」：tree-add 在 .tree-project-row 内、.bot-list 是其祖先，
+   不能写成 .tree-project-row:hover .bot-list .tree-add（匹配不到）。 */
 .tree-project-row:hover .tree-add,
-.tree-add:focus-visible {
+.bot-list .tree-add:focus-visible {
   opacity: 1;
 }
 
-.tree-add:hover {
+.bot-list .tree-add:hover {
   color: var(--text);
   background: var(--hover);
 }

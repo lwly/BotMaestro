@@ -21,6 +21,55 @@ export interface WaitForHealthOptions {
   intervalMs?: number;
   fetchImpl?: typeof fetch;
   sleep?: (ms: number) => Promise<void>;
+  /** 返回 true 时立即停止轮询并正常返回（由调用方决定后续，如端口占用分支）。 */
+  shouldAbort?: () => boolean;
+}
+
+/** Harness 端口被非 Harness 进程占用时的专用退出码（sysexits.h EX_CONFIG）。 */
+export const HARNESS_EXIT_PORT_OCCUPIED = 78;
+
+/**
+ * 子进程以端口占用退出码（78）结束且 waitForHealth 被中止时抛出，
+ * 调用方据此给出可操作指引而不是笼统的「已退出」。
+ */
+export class HarnessPortOccupiedError extends Error {
+  constructor(url: string) {
+    super(`Harness 无法监听 ${url}：端口被其他进程占用`);
+    this.name = "HarnessPortOccupiedError";
+  }
+}
+
+/** 探测 url 的 /health 是否为健康 Harness（GET 2xx 即健康，/health 免令牌）。 */
+export async function probeHarnessHealth(
+  url: string,
+  fetchImpl: typeof fetch = fetch,
+  timeoutMs = 3_000,
+): Promise<boolean> {
+  try {
+    const res = await fetchImpl(url.replace(/\/$/, "") + "/health", {
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+/** 用 lsof 查占用端口的进程（macOS/Linux），返回「PID xxx（命令名）」，失败返回空串。 */
+export function findPortOccupierInfo(port: number): string {
+  try {
+    const out = execFileSync(
+      "lsof",
+      ["-nP", `-iTCP:${port}`, "-sTCP:LISTEN"],
+      { encoding: "utf8", timeout: 5_000 },
+    );
+    const line = out.trim().split("\n").slice(1)[0]?.trim() ?? "";
+    const parts = line.split(/\s+/);
+    if (parts.length >= 2) return `PID ${parts[1]}（${parts[0]}）`;
+  } catch {
+    /* lsof 不可用或无监听者 */
+  }
+  return "";
 }
 
 const defaultSleep = (ms: number): Promise<void> =>
@@ -101,7 +150,7 @@ export function resolveNodeBin(explicit?: string): ResolvedNode {
   return { bin: process.execPath, runAsNode: true };
 }
 
-/** Poll `GET /health` until `{ ok: true }` or timeout. */
+/** Poll `GET /health` until `{ ok: true }`, aborted, or timeout. */
 export async function waitForHealth(
   options: WaitForHealthOptions,
 ): Promise<void> {
@@ -111,12 +160,15 @@ export async function waitForHealth(
     intervalMs = 200,
     fetchImpl = fetch,
     sleep = defaultSleep,
+    shouldAbort,
   } = options;
+  const aborted = (): boolean => shouldAbort?.() ?? false;
   const healthUrl = url.replace(/\/$/, "") + "/health";
   const deadline = Date.now() + timeoutMs;
   let lastError: unknown;
 
   while (Date.now() < deadline) {
+    if (aborted()) return;
     try {
       const res = await fetchImpl(healthUrl, {
         signal: AbortSignal.timeout(2_000),

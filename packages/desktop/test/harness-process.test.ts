@@ -1,6 +1,12 @@
 import { EventEmitter } from "node:events";
 import { describe, expect, it, vi } from "vitest";
-import { stopHarness, waitForHealth } from "../src/harness-process.js";
+import {
+  findPortOccupierInfo,
+  HARNESS_EXIT_PORT_OCCUPIED,
+  probeHarnessHealth,
+  stopHarness,
+  waitForHealth,
+} from "../src/harness-process.js";
 import type { ChildProcess } from "node:child_process";
 
 describe("waitForHealth", () => {
@@ -38,6 +44,60 @@ describe("waitForHealth", () => {
         sleep: async () => undefined,
       }),
     ).rejects.toThrow(/timed out/);
+  });
+
+  it("aborts immediately when shouldAbort fires (port occupied)", async () => {
+    const fetchImpl = vi.fn(async () => {
+      throw new Error("ECONNREFUSED");
+    }) as unknown as typeof fetch;
+
+    // shouldAbort 返回 true：不抛超时、不再发起 fetch，正常返回由调用方分流
+    await waitForHealth({
+      url: "http://127.0.0.1:8799",
+      timeoutMs: 5_000,
+      intervalMs: 10,
+      fetchImpl,
+      sleep: async () => undefined,
+      shouldAbort: () => true,
+    });
+
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+});
+
+describe("probeHarnessHealth", () => {
+  it("returns true when /health responds 2xx", async () => {
+    const fetchImpl = vi.fn(async () => ({
+      ok: true,
+      status: 200,
+    })) as unknown as typeof fetch;
+    await expect(probeHarnessHealth("http://127.0.0.1:8799", fetchImpl)).resolves.toBe(
+      true,
+    );
+    expect(fetchImpl).toHaveBeenCalledWith(
+      "http://127.0.0.1:8799/health",
+      expect.anything(),
+    );
+  });
+
+  it("returns false on network error", async () => {
+    const fetchImpl = vi.fn(async () => {
+      throw new Error("ECONNREFUSED");
+    }) as unknown as typeof fetch;
+    await expect(probeHarnessHealth("http://127.0.0.1:8799", fetchImpl)).resolves.toBe(
+      false,
+    );
+  });
+});
+
+describe("port occupied constants", () => {
+  it("uses sysexits EX_CONFIG (78) as the dedicated exit code", () => {
+    expect(HARNESS_EXIT_PORT_OCCUPIED).toBe(78);
+  });
+
+  it("findPortOccupierInfo returns a string without throwing", () => {
+    // 依赖系统 lsof：不可用时返回空串，可用时返回 PID 描述
+    expect(typeof findPortOccupierInfo(0)).toBe("string");
   });
 });
 
