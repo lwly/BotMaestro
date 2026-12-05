@@ -1,6 +1,7 @@
+import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   parseProfile,
   profileDefaults,
@@ -56,6 +57,20 @@ describe("resolveProfile", () => {
   it("falls back to dev on invalid env values", () => {
     expect(resolveProfile({ BOTMAESTRO_PROFILE: "staging" })).toBe("dev");
   });
+
+  it("warns once when BOTMAESTRO_PROFILE is set but unrecognized", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      expect(resolveProfile({ BOTMAESTRO_PROFILE: "staging" })).toBe("dev");
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0]?.[0]).toContain("BOTMAESTRO_PROFILE");
+      expect(resolveProfile({})).toBe("dev");
+      expect(resolveProfile({ BOTMAESTRO_PROFILE: "  " })).toBe("dev");
+      expect(warn).toHaveBeenCalledTimes(1);
+    } finally {
+      warn.mockRestore();
+    }
+  });
 });
 
 describe("profileDefaults", () => {
@@ -103,5 +118,27 @@ describe("resolveDataDir", () => {
     withEnv("BOTMAESTRO_PROFILE", "production");
     withEnv("BOTMAESTRO_DATA_DIR", "");
     expect(resolveDataDir()).toBe(join(homedir(), ".botmaestro"));
+  });
+});
+
+describe("profile.ts browser-safe 防回归", () => {
+  it("源码不得包含任何 node 内建模块导入（会被 ui 的 Vite bundle 拉爆）", () => {
+    const source = readFileSync(
+      new URL("../src/profile.ts", import.meta.url),
+      "utf8",
+    );
+    // 覆盖静态 import / 动态 import("node:xxx") / require 等一切形式
+    expect(source).not.toMatch(/from\s*["']node:/);
+    expect(source).not.toMatch(/import\s*\(\s*["']node:/);
+    expect(source).not.toMatch(/require\s*\(\s*["']node:/);
+  });
+
+  it("home 为空时回退到相对路径（与原 node:path.join 行为一致）", () => {
+    const prod = profileDefaults("production", "");
+    expect(prod.dataDir).toBe(".botmaestro");
+    expect(prod.syncMockDir).toBe(".botmaestro-sync-mock");
+    const dev = profileDefaults("dev", "");
+    expect(dev.dataDir).toBe(".botmaestro-dev");
+    expect(dev.syncMockDir).toBe(".botmaestro-dev-sync-mock");
   });
 });

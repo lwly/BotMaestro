@@ -9,9 +9,13 @@
  * - 未设置时默认 dev（独立 node 直跑属开发场景，避免误写生产数据）；
  * - 打包版由 desktop 按 `app.isPackaged` 显式注入 production；
  * - 显式 env 优先级最高（用户手动指定时仍然生效）。
+ *
+ * 本模块会被 @botmaestro/protocol 根入口 re-export，进而在 ui（Vite 浏览器
+ * bundle）中被拉入打包。因此必须保持 browser-safe：不得引入任何 node 内建
+ * 模块（node:os / node:path 等）的顶层导入，否则 rollup 解析阶段即报
+ * "__vite-browser-external" 导出错误。路径拼接用本文件底部的 joinPath 实现，
+ * home 目录用 process.env 读取（浏览器安全）。
  */
-import { homedir } from "node:os";
-import { join } from "node:path";
 
 export type BotmaestroProfile = "production" | "dev";
 
@@ -32,9 +36,48 @@ export function parseProfile(raw: string | undefined | null): BotmaestroProfile 
 /**
  * 解析运行 profile：显式 env > 默认 dev。
  * env 为运行时注入（desktop 打包版注入 production），未设置时按开发场景处理。
+ * 显式设置了无法识别的值时 console.warn 一行后仍回退 dev（不中断、不引依赖）。
  */
 export function resolveProfile(env: NodeJS.ProcessEnv = process.env): BotmaestroProfile {
-  return parseProfile(env[BOTMAESTRO_PROFILE_ENV]) ?? "dev";
+  const raw = env[BOTMAESTRO_PROFILE_ENV];
+  const parsed = parseProfile(raw);
+  if (parsed) return parsed;
+  const trimmed = raw?.trim();
+  if (trimmed) {
+    console.warn(
+      `[botmaestro] 未识别的 ${BOTMAESTRO_PROFILE_ENV}="${trimmed}"，回退 dev`,
+    );
+  }
+  return "dev";
+}
+
+/**
+ * 默认 home 目录（browser-safe）：不引 node:os，直接读环境变量。
+ * 浏览器环境（无 process）返回空串，避免运行时 ReferenceError。
+ * home 为空时 joinPath 的行为与 node path.join("", suffix) 一致：
+ * 得到不带 home 前缀的相对路径（如 ".botmaestro"）。
+ */
+function defaultHome(): string {
+  if (typeof process === "undefined") return "";
+  return process.env.HOME ?? process.env.USERPROFILE ?? "";
+}
+
+/**
+ * 极简路径拼接（browser-safe，替代 node:path.join）：
+ * 按 "/" 切分各段、丢弃空段后重新连接；任一段以 "/" 开头则产出绝对路径。
+ * 仅用于本模块的 home + 已知后缀拼接；空 home 产出相对路径，
+ * 与原 node:path.join("", suffix) 行为一致。
+ */
+function joinPath(...segments: string[]): string {
+  let absolute = false;
+  const parts: string[] = [];
+  for (const segment of segments) {
+    if (segment.startsWith("/")) absolute = true;
+    for (const piece of segment.split("/")) {
+      if (piece.length > 0) parts.push(piece);
+    }
+  }
+  return (absolute ? "/" : "") + parts.join("/");
 }
 
 /** 单个 profile 的默认运行参数。 */
@@ -57,23 +100,23 @@ export interface ProfileDefaults {
  */
 export function profileDefaults(
   profile: BotmaestroProfile,
-  home: string = homedir(),
+  home: string = defaultHome(),
 ): ProfileDefaults {
   if (profile === "production") {
     return {
       port: 8799,
-      dataDir: join(home, ".botmaestro"),
+      dataDir: joinPath(home, ".botmaestro"),
       relayPort: 8790,
       relayUrl: "ws://127.0.0.1:8790/ws",
-      syncMockDir: join(home, ".botmaestro-sync-mock"),
+      syncMockDir: joinPath(home, ".botmaestro-sync-mock"),
     };
   }
   return {
     port: 8800,
-    dataDir: join(home, ".botmaestro-dev"),
+    dataDir: joinPath(home, ".botmaestro-dev"),
     relayPort: 8791,
     relayUrl: "ws://127.0.0.1:8791/ws",
-    syncMockDir: join(home, ".botmaestro-dev-sync-mock"),
+    syncMockDir: joinPath(home, ".botmaestro-dev-sync-mock"),
   };
 }
 
