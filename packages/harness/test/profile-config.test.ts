@@ -16,6 +16,7 @@ const ENV_KEYS = [
   "BOTMAESTRO_PORT",
   "BOTMAESTRO_RELAY_URL",
   "BOTMAESTRO_SYNC_MOCK_DIR",
+  "BOTMAESTRO_PARENT_WATCH",
 ] as const;
 const saved = new Map<string, string | undefined>();
 afterEach(() => {
@@ -97,5 +98,31 @@ describe("loadConfig overrides 注入（既有测试口径不变）", () => {
     for (const key of ENV_KEYS) withEnv(key, undefined);
     const config = loadConfig({ relayUrl: "ws://127.0.0.1:9998/ws" });
     expect(config.relayUrl).toBe("ws://127.0.0.1:9998/ws");
+  });
+});
+
+describe("loadConfig 父进程死亡探测开关（BOTMAESTRO_PARENT_WATCH）", () => {
+  it("未设置 env 默认开启", () => {
+    for (const key of ENV_KEYS) withEnv(key, undefined);
+    expect(loadConfig().parentWatchEnabled).toBe(true);
+  });
+
+  it("显式 false / 0 / FALSE / 0（含空白）关闭", () => {
+    for (const value of ["false", "0", "FALSE", " 0 "]) {
+      withEnv("BOTMAESTRO_PARENT_WATCH", value);
+      expect(loadConfig().parentWatchEnabled).toBe(false);
+    }
+  });
+
+  it("其他取值视为开启", () => {
+    for (const value of ["true", "1", "yes"]) {
+      withEnv("BOTMAESTRO_PARENT_WATCH", value);
+      expect(loadConfig().parentWatchEnabled).toBe(true);
+    }
+  });
+
+  it("overrides 注入优先于 env", () => {
+    withEnv("BOTMAESTRO_PARENT_WATCH", "false");
+    expect(loadConfig({ parentWatchEnabled: true }).parentWatchEnabled).toBe(true);
   });
 });

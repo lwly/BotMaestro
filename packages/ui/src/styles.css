@@ -319,6 +319,40 @@ body::before {
   background: var(--hover);
 }
 
+/* ── 顶部「刷新连接」按钮 ─────────────────────────────────────
+   复用 icon-btn / top-toggle 基础样式，仅补充 SVG 尺寸与旋转动效；
+   颜色走 --dim / --text / --hover token，双主题自动适配。 */
+.top-refresh {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-1) var(--space-2);
+}
+
+.top-refresh svg {
+  display: block;
+}
+
+/* 点击后 0.4s 旋转一圈，随后整页 reload（App.tsx 控制 spinning 类） */
+.top-refresh.spinning svg {
+  animation: refresh-spin 0.4s ease-in-out infinite;
+}
+
+@keyframes refresh-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .top-refresh.spinning svg {
+    animation: none;
+  }
+}
+
 /* ── 聊天区头部（V7 重铸遗漏，从旧版恢复；硬编码色改 token 化） ───────── */
 .top {
   display: flex;

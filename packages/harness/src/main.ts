@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { chmod, readFile, writeFile } from "node:fs/promises";
+import { chmod, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { serve, type ServerType } from "@hono/node-server";
 import { ensureDaemonRunning, stopDaemon } from "@botmaestro/daemon";
@@ -26,6 +26,7 @@ import {
   type MigrationSummary,
 } from "./persistence/migrate-v06.js";
 import { migrateV08IfNeeded } from "./persistence/migrate-v08.js";
+import { startParentWatch } from "./runtime/parent-watch.js";
 
 const SHUTDOWN_MS = 10_000;
 
@@ -82,6 +83,16 @@ function startRecoveryServer(
       apiToken: config.apiToken,
       cleanup: async () => {},
     });
+  });
+  // 只读恢复模式同样启用父进程死亡探测：桌面端死掉后不残留恢复服务
+  startParentWatch({
+    enabled: config.parentWatchEnabled,
+    onParentGone: () => {
+      console.info("只读恢复模式随父进程退出");
+      server.close(() => process.exit(0));
+      // close 卡住（如残留连接）也兜底退出
+      setTimeout(() => process.exit(0), SHUTDOWN_MS).unref();
+    },
   });
   return server;
 }
@@ -223,6 +234,8 @@ async function main(): Promise<void> {
 
   // 本次启动拉起的 daemon 子进程（复用已有实例时为 undefined，退出时不动它）
   let spawnedDaemon: ChildProcess | undefined;
+  // 本次拉起实例的 socket 路径（复用实例不记录，退出时不清理别人的 socket）
+  let spawnedDaemonSocket: string | undefined;
 
   // daemon 启用点（P0/M3）：拉起或复用常驻 daemon，并注入 socket 路径，
   // DriverHost.createProcessHost 据此切 DaemonProcessHost——引擎进程由 daemon
@@ -238,6 +251,7 @@ async function main(): Promise<void> {
       process.env.BOTMAESTRO_DAEMON_SOCKET = daemon.socketPath;
       if (daemon.spawned) {
         spawnedDaemon = daemon.child;
+        spawnedDaemonSocket = daemon.socketPath;
         console.info(`BotMaestro daemon 已启动（${daemon.socketPath}）`);
       } else {
         console.info(`BotMaestro daemon 复用已有实例（${daemon.socketPath}）`);
@@ -255,7 +269,7 @@ async function main(): Promise<void> {
   let server: ServerType | undefined;
   let shuttingDown = false;
 
-  const shutdown = async (reason: string): Promise<void> => {
+  const shutdown = async (reason: string, cleanSocketFile = false): Promise<void> => {
     if (shuttingDown) return;
     shuttingDown = true;
     console.info(`Harness 正在关闭（${reason}）…`);
@@ -267,6 +281,10 @@ async function main(): Promise<void> {
     // 只回收本次拉起的 daemon；复用的实例归其原启动方所有
     if (spawnedDaemon) {
       await stopDaemon(spawnedDaemon).catch(() => {});
+      // daemon 被 SIGKILL 兜底强杀时不会自清 socket 文件，这里按需兜底删除
+      if (cleanSocketFile && spawnedDaemonSocket) {
+        await rm(spawnedDaemonSocket, { force: true }).catch(() => {});
+      }
     }
     if (server) {
       server.close(() => process.exit(0));
@@ -292,6 +310,13 @@ async function main(): Promise<void> {
       console.info(
         `BotMaestro Harness ${config.host}:${info.port} (data: ${config.dataDir})`,
       );
+      // 防孤儿兜底：服务就绪后开始探测父进程（桌面端壳），父进程死亡
+      // （旧版被删后子进程被 reparent 到 launchd）即走优雅退出，
+      // 不再残留僵尸实例占用端口。unref 定时器不影响 SIGTERM 正常退出。
+      startParentWatch({
+        enabled: config.parentWatchEnabled,
+        onParentGone: () => shutdown("父进程死亡（防孤儿占端口）", true),
+      });
       // 远程指挥：监听成功后再连云端（主动连出，不占本地端口）。
       // 放在回调里而非立即执行，避免端口冲突进程退出前白连一次。
       if (ctx.relay) {

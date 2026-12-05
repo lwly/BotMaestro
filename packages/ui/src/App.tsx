@@ -126,6 +126,15 @@ export function App() {
   const [ctxCollapsed, setCtxCollapsed] = useState(
     () => window.localStorage.getItem("botmaestro.ctxCollapsed") !== "0",
   );
+  // 顶部「刷新连接」按钮：点击后短暂旋转再 reload（页面由 harness 实时 serve，
+  // reload 即可拿到最新 token 注入的 index.html，替代手动 Cmd+R）
+  const [refreshing, setRefreshing] = useState(false);
+  const refreshConnection = useCallback(() => {
+    if (refreshing) return;
+    setRefreshing(true);
+    // 留 400ms 让旋转动效可见，随后整页刷新（重连后 token 由 harness 重新注入）
+    window.setTimeout(() => window.location.reload(), 400);
+  }, [refreshing]);
   const [sidebarWidth, setSidebarWidth] = useState(268);
   const [detailWidth, setDetailWidth] = useState(284);
   // 主题三态（V7 P0-2）：localStorage `botmaestro.theme` ∈ auto/light/dark；
@@ -964,6 +973,28 @@ export function App() {
               onClick={() => void chat.clearSession()}
             >
               清空会话
+            </button>
+            <button
+              type="button"
+              className={`icon-btn top-toggle top-refresh${refreshing ? " spinning" : ""}`}
+              title="刷新连接"
+              aria-label="刷新连接"
+              onClick={refreshConnection}
+            >
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+                <polyline points="21 3 21 9 15 9" />
+              </svg>
             </button>
             <div
               className={`status ${harnessConnected ? "ok" : "bad"}`}

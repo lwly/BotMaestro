@@ -35,6 +35,12 @@ export interface HarnessConfig extends Settings {
    * 空字符串只用于测试；`main` 在未设置时会生成并写入 dataDir/api-token。
    */
   apiToken: string;
+  /**
+   * 父进程死亡自动退出（防孤儿占端口）开关；默认开启，
+   * env BOTMAESTRO_PARENT_WATCH=false/0 显式关闭（测试/特殊场景）。
+   * server 启动成功后每 3s 探测 process.ppid，变化即走优雅退出。
+   */
+  parentWatchEnabled: boolean;
 }
 
 /** 测试注入用：显式 home 下的 profile 默认值（避免测试读到真实用户目录）。 */
@@ -92,6 +98,15 @@ export function loadConfig(
     hostname();
   const apiToken = process.env.BOTMAESTRO_API_TOKEN ?? overrides.apiToken ?? "";
 
+  // 防孤儿开关：默认开启；显式 "false" / "0"（不区分大小写、容忍空白）关闭
+  const parentWatchRaw = (overrides.parentWatchEnabled ??
+    process.env.BOTMAESTRO_PARENT_WATCH ??
+    "true") as string | boolean;
+  const parentWatchEnabled =
+    typeof parentWatchRaw === "boolean"
+      ? parentWatchRaw
+      : !["false", "0"].includes(parentWatchRaw.trim().toLowerCase());
+
   return {
     profile,
     host,
@@ -109,6 +124,7 @@ export function loadConfig(
     relayUrl,
     relayDeviceName,
     apiToken,
+    parentWatchEnabled,
     ...overrides,
   };
 }
