@@ -9,6 +9,11 @@ import { Hono } from "hono";
 import { AppContext } from "./app-context.js";
 import { loadConfig, HARNESS_VERSION } from "./config.js";
 import { createApp } from "./http/server.js";
+import {
+  EXIT_PORT_OCCUPIED,
+  probeAuthorizedEndpoint,
+  probeExistingHarness,
+} from "./http/port-conflict.js";
 import { errorHandler } from "./http/middleware/error-handler.js";
 import { localGuard } from "./http/middleware/local-guard.js";
 import { ensureDataLayout } from "./persistence/data-dir.js";
@@ -21,9 +26,6 @@ import {
   type MigrationSummary,
 } from "./persistence/migrate-v06.js";
 import { migrateV08IfNeeded } from "./persistence/migrate-v08.js";
-
-/** sysexits.h EX_CONFIG：端口被非 Harness 进程占用时的专用退出码。 */
-export const EXIT_PORT_OCCUPIED = 78;
 
 const SHUTDOWN_MS = 10_000;
 
@@ -77,25 +79,11 @@ function startRecoveryServer(
     void exitForListenError(err, {
       host: config.host,
       port: config.port,
+      apiToken: config.apiToken,
       cleanup: async () => {},
     });
   });
   return server;
-}
-
-/**
- * 探测 host:port 上是否已有健康的 Harness 实例（GET /health 返回 2xx）。
- * /health 在 localGuard 中豁免令牌，无需鉴权即可探测。
- */
-async function probeExistingHarness(host: string, port: number): Promise<boolean> {
-  try {
-    const res = await fetch(`http://${host}:${port}/health`, {
-      signal: AbortSignal.timeout(3_000),
-    });
-    return res.ok;
-  } catch {
-    return false;
-  }
 }
 
 /** 用 lsof 查占用端口的进程（macOS/Linux），返回「PID xxx（命令名）」，失败返回空串。 */
@@ -117,14 +105,18 @@ function findPortOccupier(port: number): string {
 
 /**
  * listen 失败的统一出口：绝不触发 unhandled 'error' event 崩溃。
- * EADDRINUSE → 探测 8799：已有健康 Harness 则视为可复用实例以 0 优雅退出；
- * 被其他进程占用则打印 PID/进程信息后以专用退出码 78 退出；其余错误以 1 退出。
+ * EADDRINUSE → 先 /health 探活，再带本进程令牌校验身份：
+ * - /health 非 2xx → 非 Harness 服务占用 → 打印 PID 后以专用退出码 78 退出；
+ * - 鉴权端点 2xx（同 token，同信任实例）→ 以 0 优雅退出（desktop 静默复用）；
+ * - 鉴权 401/403（孤儿实例旧 token / 未知服务）→ 打印 PID 后以 78 退出；
+ * 其余 listen 错误以 1 退出。
  */
 async function exitForListenError(
   err: NodeJS.ErrnoException,
   opts: {
     host: string;
     port: number;
+    apiToken: string;
     cleanup: () => Promise<void>;
   },
 ): Promise<never> {
@@ -134,10 +126,19 @@ async function exitForListenError(
   await opts.cleanup().catch(() => {});
   if (err.code === "EADDRINUSE") {
     if (await probeExistingHarness(opts.host, opts.port)) {
-      console.info(
-        `端口 ${opts.port} 已有健康 Harness 实例（GET /health 探测通过），本进程视为可复用实例，以退出码 0 优雅退出。`,
+      if (await probeAuthorizedEndpoint(opts.host, opts.port, opts.apiToken)) {
+        console.info(
+          `端口 ${opts.port} 已有同令牌的健康 Harness 实例（/health 与鉴权端点探测通过），本进程视为可复用实例，以退出码 0 优雅退出。`,
+        );
+        process.exit(0);
+      }
+      const occupierMismatch = findPortOccupier(opts.port);
+      console.error(
+        `端口 ${opts.port} 已有 /health 探活通过的实例，但令牌校验失败（401/403）：` +
+          `是持有旧令牌的孤儿 BotMaestro 实例或未知服务${occupierMismatch ? `：${occupierMismatch}` : ""}。` +
+          `请退出占用进程后重试（可用 lsof -iTCP:${opts.port} -sTCP:LISTEN 查看）。`,
       );
-      process.exit(0);
+      process.exit(EXIT_PORT_OCCUPIED);
     }
     const occupier = findPortOccupier(opts.port);
     console.error(
@@ -301,6 +302,7 @@ async function main(): Promise<void> {
     void exitForListenError(err, {
       host: config.host,
       port: config.port,
+      apiToken: config.apiToken,
       cleanup: async () => {
         // 本进程尚未对外服务即退出：回收刚拉起的 daemon 与上下文资源
         try {
