@@ -27,6 +27,7 @@ import {
 } from "./persistence/migrate-v06.js";
 import { migrateV08IfNeeded } from "./persistence/migrate-v08.js";
 import { startParentWatch } from "./runtime/parent-watch.js";
+import { resolveBundledDaemonEntry } from "./runtime/daemon-entry.js";
 
 const SHUTDOWN_MS = 10_000;
 
@@ -245,8 +246,11 @@ async function main(): Promise<void> {
     try {
       // socket 路径从 dataDir 派生：dev（~/.botmaestro-dev）与打包版（~/.botmaestro）
       // 各自独立 daemon，互不抢占。
+      // entryPath 只在打包 bundle 布局（同级存在 daemon.js）时显式给出：
+      // 否则 daemon 包的 sibling 猜测会命中 harness 自己的 main.js 造成自我复制。
       const daemon = await ensureDaemonRunning({
         socketPath: join(config.dataDir, "daemon", "daemon.sock"),
+        entryPath: resolveBundledDaemonEntry(),
       });
       process.env.BOTMAESTRO_DAEMON_SOCKET = daemon.socketPath;
       if (daemon.spawned) {

@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import { resolveDataDir } from "@botmaestro/protocol";
+import { isDaemonEntrypoint } from "./entry-guard.js";
 import { DaemonServer } from "./server.js";
 
 /**
@@ -24,10 +25,11 @@ async function main(): Promise<void> {
   process.on("SIGINT", stop);
 }
 
-// 独立运行入口；被测试/库引用时不启动
-if (process.argv[1]?.endsWith("main.ts") || process.argv[1]?.endsWith("daemon/dist/main.js")) {
+// 独立运行入口；被测试/库引用时不启动（判定逻辑见 entry-guard.ts）
+if (isDaemonEntrypoint()) {
   void main();
 }
 
 export { DaemonServer } from "./server.js";
 export { OutputRing } from "./ring.js";
+export { DAEMON_ENTRY_ENV, isDaemonEntrypoint } from "./entry-guard.js";

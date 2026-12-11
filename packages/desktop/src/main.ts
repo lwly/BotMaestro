@@ -27,6 +27,7 @@ import { buildAppMenu } from "./menu.js";
 import {
   classifyPortOccupier,
   findPortOccupierPid,
+  shouldAutoCleanOccupier,
   summarizeOccupierPath,
   type PortOccupierInfo,
 } from "./port-occupier.js";
@@ -374,7 +375,9 @@ function portOccupiedDialogOptions(
 
 /**
  * 端口占用专用弹窗：可操作指引，而不是笼统的「Harness 已退出」。
- * - 占用者识别为自家 harness 残留 → 「结束占用进程并重试」一键结束；
+ * - 占用者是废纸篓内的自家 harness 残留 → 不打扰用户，静默清理后继续启动
+ *   （清理失败才回落到通用指引）；
+ * - 其余自家 harness 残留 → 「结束占用进程并重试」一键结束；
  * - foreign / unknown / 未识别 → 原有「重试」指引；
  * - 一键结束失败 → 弹回原有通用指引。
  */
@@ -388,6 +391,27 @@ async function notifyHarnessPortOccupied(
     occupier === null
       ? undefined
       : (occupier ?? resolvePortOccupier(harnessPortFromUrl(url)));
+
+  // 废纸篓残留（旧版 App 被删除后留下的孤儿 harness）：这类残渣与新实例
+  // 无关，直接清理即可，不该让用户先确认。清理失败再回落到通用指引。
+  if (resolved && shouldAutoCleanOccupier(resolved.info)) {
+    console.info(
+      `检测到废纸篓内的旧 Harness 残留（PID ${resolved.pid}），自动清理后继续启动`,
+    );
+    const cleaned = await terminateStaleHarness({
+      pid: resolved.pid,
+      port: harnessPortFromUrl(url),
+      url,
+    });
+    if (cleaned) {
+      await restartHarnessFromTray();
+      return;
+    }
+    console.warn(`自动清理废纸篓残留失败（PID ${resolved.pid}），回落到通用指引`);
+    await notifyHarnessPortOccupied(url, null);
+    return;
+  }
+
   const opts = portOccupiedDialogOptions(url, resolved);
   const win = mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined;
   const { response } = win

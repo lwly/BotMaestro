@@ -2,8 +2,11 @@ import { describe, expect, it } from "vitest";
 import {
   classifyPortOccupier,
   findPortOccupierPid,
+  isTrashedPath,
+  shouldAutoCleanOccupier,
   summarizeOccupierPath,
   type OccupierDeps,
+  type PortOccupierInfo,
 } from "../src/port-occupier.js";
 
 const HOME = "/Users/demo";
@@ -165,5 +168,95 @@ describe("summarizeOccupierPath", () => {
     expect(summary.length).toBeLessThanOrEqual(80);
     expect(summary.startsWith("…")).toBe(true);
     expect(summary.endsWith("残留")).toBe(false);
+  });
+});
+
+describe("isTrashedPath", () => {
+  it("家目录下的 ~/.Trash 路径 → true", () => {
+    expect(
+      isTrashedPath(`${HOME}/.Trash/BotMaestro.app/Contents/Resources/harness`, HOME),
+    ).toBe(true);
+  });
+
+  it("家目录缺失时已是 /.Trash 写法 → true", () => {
+    expect(isTrashedPath("/.Trash/BotMaestro.app", "")).toBe(true);
+  });
+
+  it("/Applications 与家目录其他目录 → false", () => {
+    expect(isTrashedPath("/Applications/BotMaestro.app/Contents/Resources/harness", HOME)).toBe(
+      false,
+    );
+    expect(isTrashedPath(`${HOME}/.Trashcan/x`, HOME)).toBe(false);
+    expect(isTrashedPath(`${HOME}/work/x`, HOME)).toBe(false);
+  });
+});
+
+describe("shouldAutoCleanOccupier", () => {
+  const trashedInfo: PortOccupierInfo = {
+    kind: "botmaestro-harness",
+    pid: 21646,
+    path: `${HOME}/.Trash/BotMaestro.app/Contents/Resources/harness`,
+    evidence: "cwd",
+  };
+
+  it("废纸篓内的自家 harness 残留（cwd 证据）→ 自动清理，不弹窗", () => {
+    expect(shouldAutoCleanOccupier(trashedInfo, HOME)).toBe(true);
+  });
+
+  it("废纸篓残留但证据来自 txt → 同样自动清理", () => {
+    expect(
+      shouldAutoCleanOccupier(
+        { ...trashedInfo, evidence: "txt" },
+        HOME,
+      ),
+    ).toBe(true);
+  });
+
+  it("非废纸篓的自家 harness（可能是在跑的新实例）→ 保持弹窗确认", () => {
+    expect(
+      shouldAutoCleanOccupier(
+        {
+          kind: "botmaestro-harness",
+          pid: 3000,
+          path: "/Applications/BotMaestro.app/Contents/Resources/harness",
+          evidence: "cwd",
+        },
+        HOME,
+      ),
+    ).toBe(false);
+  });
+
+  it("只有 cmdline 证据（Trash 字样不足为凭）→ 保持弹窗确认", () => {
+    expect(
+      shouldAutoCleanOccupier(
+        {
+          kind: "botmaestro-harness",
+          pid: 4000,
+          path: `node ${HOME}/.Trash/BotMaestro.app/Contents/Resources/harness/main.js`,
+          evidence: "cmdline",
+        },
+        HOME,
+      ),
+    ).toBe(false);
+  });
+
+  it("foreign / unknown / 无路径 → 一律不自动清理", () => {
+    expect(
+      shouldAutoCleanOccupier({ kind: "foreign", pid: 5000, path: `${HOME}/.Trash/x`, evidence: "cwd" }, HOME),
+    ).toBe(false);
+    expect(shouldAutoCleanOccupier({ kind: "unknown", pid: 6000 }, HOME)).toBe(false);
+    expect(
+      shouldAutoCleanOccupier({ kind: "botmaestro-harness", pid: 7000, evidence: "cwd" }, HOME),
+    ).toBe(false);
+  });
+
+  it("端到端：从真实 lsof 证据分类后判定为自动清理", () => {
+    const deps = depsWith({
+      lsofFilePathOut: (_pid, fd) =>
+        fd === "cwd" ? fnOut(`${HOME}/.Trash/BotMaestro.app/Contents/Resources/harness`) : "",
+    });
+    const info = classifyPortOccupier(21646, deps);
+    expect(info.kind).toBe("botmaestro-harness");
+    expect(shouldAutoCleanOccupier(info, HOME)).toBe(true);
   });
 });

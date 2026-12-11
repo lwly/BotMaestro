@@ -151,6 +151,43 @@ export function classifyPortOccupier(
 }
 
 /**
+ * 家目录折叠：路径位于 homeDir 下时前缀替换为 ~（弹窗展示与 Trash 判定共用）。
+ */
+function foldHomePath(path: string, homeDir: string): string {
+  return homeDir && path.startsWith(homeDir) ? `~${path.slice(homeDir.length)}` : path;
+}
+
+/**
+ * 路径是否位于废纸篓（`~/.Trash/…`）：家目录折叠后判定，兼容家目录缺失时
+ * 已是 `/.Trash/…` 的写法。Windows 回收站（$Recycle.Bin）暂不覆盖。
+ */
+export function isTrashedPath(path: string, homeDir: string = homedir()): boolean {
+  const p = foldHomePath(path, homeDir);
+  return p.startsWith("~/.Trash/") || p.startsWith("/.Trash/");
+}
+
+/**
+ * 是否「无需询问用户，直接结束占用者」：
+ * 仅当占用者是自家 Harness 残留、且**真实的路径证据**（cwd / txt）位于废纸篓
+ * —— 这类残渣来自已删除的旧版本 App，清理它不会影响用户正在运行的程序。
+ *
+ * 其余一律 false，保持现有弹窗确认流程：
+ * - 非 Trash 的自家 harness（可能是正在跑的新实例）；
+ * - foreign / unknown；
+ * - 只有 cmdline 证据（cmdline 里的 Trash 字样可能只是启动时的旧路径，不足为凭）。
+ */
+export function shouldAutoCleanOccupier(
+  info: PortOccupierInfo,
+  homeDir: string = homedir(),
+): boolean {
+  if (info.kind !== "botmaestro-harness") return false;
+  if (info.evidence !== "cwd" && info.evidence !== "txt") return false;
+  const path = info.path?.trim();
+  if (!path) return false;
+  return isTrashedPath(path, homeDir);
+}
+
+/**
  * 弹窗用的路径摘要：家目录折叠为 ~；~/.Trash 开头特别注明
  * 「已删除的旧版本残留」；过长路径截断保留尾部。
  */
@@ -158,11 +195,8 @@ export function summarizeOccupierPath(
   path: string,
   homeDir: string = homedir(),
 ): string {
-  let p =
-    homeDir && path.startsWith(homeDir)
-      ? `~${path.slice(homeDir.length)}`
-      : path;
-  const isTrash = p.startsWith("~/.Trash/") || p.startsWith("/.Trash/");
+  let p = foldHomePath(path, homeDir);
+  const isTrash = isTrashedPath(path, homeDir);
   if (p.length > 80) p = `…${p.slice(-77)}`;
   return isTrash ? `${p}（已删除的旧版本残留）` : p;
 }

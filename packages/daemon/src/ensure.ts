@@ -1,9 +1,10 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { connect } from "node:net";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defaultDaemonSocketPath } from "./main.js";
+import { DAEMON_ENTRY_ENV } from "./entry-guard.js";
 
 /**
  * 探测 daemon 是否存活：能建立 socket 连接即视为存活（连上立即断开）。
@@ -30,7 +31,7 @@ export function isDaemonAlive(socketPath: string, timeoutMs = 1_000): Promise<bo
 export interface EnsureDaemonOptions {
   /** 覆盖 socket 路径；缺省 BOTMAESTRO_DAEMON_SOCKET → defaultDaemonSocketPath()。 */
   socketPath?: string;
-  /** daemon 入口 js；缺省取本包 dist/main.js（与本文件同目录）。 */
+  /** daemon 入口 js；缺省取本文件同级 daemon.js（打包 bundle）→ main.js（dist）。 */
   entryPath?: string;
   /** 等待 socket 就绪的超时（毫秒）。 */
   timeoutMs?: number;
@@ -45,14 +46,47 @@ export interface EnsureDaemonResult {
 }
 
 /**
- * 默认入口：dist 运行时取同目录 main.js；src 直跑（vitest/tsx）时
- * 回落包根 dist/main.js（daemon 需先 build）。
+ * 默认入口：
+ * 1. dist 运行时取同目录 daemon.js —— 打包 bundle（Resources/harness/daemon.js）
+ *    与 harness main.js 同级，必须优先命中，否则会误把 harness 自己当 daemon；
+ * 2. 同目录 main.js —— tsc 产出的 daemon dist；
+ * 3. 包根 dist/main.js —— src 直跑（vitest/tsx）布局回落（daemon 需先 build）。
  */
 function defaultDaemonEntry(): string {
   const here = fileURLToPath(new URL(".", import.meta.url));
+  const bundled = join(here, "daemon.js");
+  if (existsSync(bundled)) return bundled;
   const sibling = join(here, "main.js");
   if (existsSync(sibling)) return sibling;
   return join(dirname(here), "dist", "main.js");
+}
+
+/** best-effort realpath：文件不存在/权限受限（沙箱）时退回 path.resolve。 */
+function bestEffortRealpath(path: string): string {
+  try {
+    return realpathSync(path);
+  } catch {
+    return resolve(path);
+  }
+}
+
+/** 比较用的归一化路径（Windows 大小写不敏感，只做 best-effort 归一）。 */
+function normalizeEntryPath(path: string): string {
+  const abs = bestEffortRealpath(path);
+  return process.platform === "win32" ? abs.toLowerCase() : abs;
+}
+
+/**
+ * 自指防护：解析出的 daemon 入口是否就是当前进程入口（真实路径比较，
+ * 兼容符号链接 / ./.. 归一）。命中即不可 spawn —— 否则每个 harness 都会
+ * 再拉起一个 harness，形成链式自我复制（旧版事故的根因）。
+ */
+export function isSelfEntry(
+  entryPath: string,
+  argv1: string | undefined = process.argv[1],
+): boolean {
+  if (!argv1) return false;
+  return normalizeEntryPath(entryPath) === normalizeEntryPath(argv1);
 }
 
 /**
@@ -76,7 +110,20 @@ export async function ensureDaemonRunning(
   }
 
   const entry = options.entryPath ?? defaultDaemonEntry();
-  const env: NodeJS.ProcessEnv = { ...process.env, BOTMAESTRO_DAEMON_SOCKET: socketPath };
+  // 自指防护（P0）：入口 == 当前进程入口时绝不 spawn，交由调用方降级
+  // （harness 会回落到进程内宿主），从源头杜绝链式自我复制。
+  if (isSelfEntry(entry)) {
+    throw new Error(
+      `daemon 自指防护：解析出的入口即当前进程（${entry}），已拒绝拉起以避免链式自我复制；` +
+        `请由调用方显式传入独立的 daemon 入口（如 Resources/harness/daemon.js）`,
+    );
+  }
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    BOTMAESTRO_DAEMON_SOCKET: socketPath,
+    // 显式标记：保证被拉起的入口一定走 daemon 分支（不依赖 argv 文件名猜测）
+    [DAEMON_ENTRY_ENV]: "1",
+  };
   if (process.env.ELECTRON_RUN_AS_NODE === "1") {
     env.ELECTRON_RUN_AS_NODE = "1";
   }
