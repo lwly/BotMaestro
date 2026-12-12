@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { createServer, type Server, type Socket } from "node:net";
+import { connect, createServer, type Server, type Socket } from "node:net";
 import { chmod, mkdir, rm } from "node:fs/promises";
 import { dirname } from "node:path";
 import {
@@ -43,19 +43,52 @@ export class DaemonServer {
     this.server = createServer((socket) => this.onConnection(socket));
   }
 
+  /**
+   * 监听 Unix socket。两个防护：
+   * 1. 权限窗口：socket 所在目录先 chmod 0700，listen 到 chmod 0600 之间的
+   *    窗口期其它用户也无法穿越目录触达 socket 文件。
+   * 2. 抢占防护：不无条件 rm 旧 socket——先尝试直接 bind（EADDRINUSE 时
+   *    探测对端是否存活）：存活 daemon 仍持有时拒绝顶掉（throw），
+   *    只有确认是陈旧 socket（ECONNREFUSED/ENOENT）才 rm 重试。
+   *    直接 bind 优先还能关掉「双实例同时启动」的竞态：先绑成功者即占用，
+   *    后到者 EADDRINUSE 探测时前者已可连接，必然拒绝而非互删。
+   */
   async listen(): Promise<void> {
-    await mkdir(dirname(this.socketPath), { recursive: true });
-    await rm(this.socketPath, { force: true }).catch(() => {});
-    await new Promise<void>((resolve, reject) => {
-      this.server.once("error", reject);
-      this.server.listen(this.socketPath, () => {
-        this.server.removeListener("error", reject);
-        resolve();
-      });
-    });
+    const dir = dirname(this.socketPath);
+    await mkdir(dir, { recursive: true });
+    if (process.platform !== "win32") {
+      await chmod(dir, 0o700).catch(() => {});
+    }
+    try {
+      await this.bindOnce();
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "EADDRINUSE") throw err;
+      if (await probeSocketAlive(this.socketPath)) {
+        throw new Error(
+          `daemon socket 已被存活实例占用（${this.socketPath}），拒绝抢占；` +
+            `请先停掉旧实例或复用其连接`,
+        );
+      }
+      // 陈旧 socket（进程已死）：安全清理后重试一次，二次失败直接抛
+      await rm(this.socketPath, { force: true }).catch(() => {});
+      await this.bindOnce();
+    }
     if (process.platform !== "win32") {
       await chmod(this.socketPath, 0o600);
     }
+  }
+
+  private bindOnce(): Promise<void> {
+    return new Promise<void>((resolve, reject) => {
+      const onError = (err: Error): void => {
+        reject(err);
+      };
+      this.server.once("error", onError);
+      this.server.listen(this.socketPath, () => {
+        this.server.removeListener("error", onError);
+        resolve();
+      });
+    });
   }
 
   async close(): Promise<void> {
@@ -269,4 +302,23 @@ export class DaemonServer {
       /* 断连 */
     }
   }
+}
+
+/** 探测 socket 对端是否存活：能连上即视为有存活实例在监听。 */
+function probeSocketAlive(socketPath: string, timeoutMs = 1_000): Promise<boolean> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const done = (alive: boolean): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      socket.destroy();
+      resolve(alive);
+    };
+    const socket = connect(socketPath);
+    const timer = setTimeout(() => done(false), timeoutMs);
+    timer.unref();
+    socket.once("connect", () => done(true));
+    socket.once("error", () => done(false));
+  });
 }

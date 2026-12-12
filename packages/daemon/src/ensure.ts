@@ -150,6 +150,11 @@ export async function ensureDaemonRunning(
   } catch {
     /* 已退出 */
   }
+  // 双实例竞态收尾：本实例因抢占防护拒绝监听而退出时，胜出的存活实例
+  // 已在 socket 上——直接复用而非误报启动失败
+  if (await isDaemonAlive(socketPath, 500)) {
+    return { socketPath, spawned: false };
+  }
   throw new Error(`daemon 启动失败：socket 未在 ${timeoutMs}ms 内就绪（${socketPath}）`);
 }
 

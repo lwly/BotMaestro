@@ -29,6 +29,55 @@ describe("daemon 骨架（TECH v0.7 §6）", () => {
     }
   });
 
+  it("抢占防护：存活实例的 socket 不被第二个实例顶掉", async () => {
+    const { server, host, socketPath } = await makeDaemon();
+    try {
+      const rival = new DaemonServer(socketPath);
+      await expect(rival.listen()).rejects.toThrow(/拒绝抢占/);
+      // 原实例毫发无损：socket 仍可连接使用
+      const list = await host.list();
+      expect(Array.isArray(list)).toBe(true);
+    } finally {
+      await host.disconnect();
+      await server.close();
+    }
+  });
+
+  it("陈旧 socket（无监听者）清理后正常监听", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "bm-daemon-stale-"));
+    const socketPath = join(dir, "daemon.sock");
+    // 造一个陈旧 socket：bind 后立刻 close，文件残留（close 不删文件的场景模拟）
+    const first = new DaemonServer(socketPath);
+    await first.listen();
+    // 不走 server.close（会 rm），直接销毁 server 模拟崩溃残留
+    await new Promise<void>((resolve) => {
+      (first as unknown as { server: { close: (cb: () => void) => void } }).server.close(() => resolve());
+    });
+    const second = new DaemonServer(socketPath);
+    await second.listen();
+    try {
+      const host = new DaemonProcessHost(socketPath);
+      const list = await host.list();
+      expect(Array.isArray(list)).toBe(true);
+      await host.disconnect();
+    } finally {
+      await second.close();
+    }
+  });
+
+  it("socket 目录权限 0700（权限窗口防护）", async () => {
+    const { server, host, socketPath } = await makeDaemon();
+    try {
+      if (process.platform !== "win32") {
+        const { dirname } = await import("node:path");
+        expect((await stat(dirname(socketPath))).mode & 0o777).toBe(0o700);
+      }
+    } finally {
+      await host.disconnect();
+      await server.close();
+    }
+  });
+
   it("spawn → stdout 流 → exit；list 含 owner", async () => {
     const { server, host } = await makeDaemon();
     try {
