@@ -1,4 +1,4 @@
-import { mkdir, readFile, appendFile, writeFile, rename } from "node:fs/promises";
+import { mkdir, readFile, appendFile, open, rename } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 
@@ -77,15 +77,30 @@ export class QueueStore {
     await this.append({ op: "del", queueId });
   }
 
-  /** 恢复完成后的压实重写：只保留仍存活的记录（原子 tmp+rename）。 */
+  /**
+   * 恢复完成后的压实重写：只保留仍存活的记录（原子 tmp+rename）。
+   * 必须排进 this.chain——压实在启动后异步执行时 HTTP 已在受理，
+   * 不串行化的话 writeFile/rename 窗口内追加到旧文件的 add/del 会被覆盖丢失。
+   */
   async compact(entries: PersistedQueuedMessage[]): Promise<void> {
-    await mkdir(this.dataDir, { recursive: true });
-    const tmp = `${this.path}.tmp`;
     const body = entries
       .map((entry) => `${JSON.stringify({ op: "add", entry })}\n`)
       .join("");
-    await writeFile(tmp, body, "utf8");
-    await rename(tmp, this.path);
+    const next = this.chain.then(async () => {
+      await mkdir(this.dataDir, { recursive: true });
+      const tmp = `${this.path}.tmp`;
+      // 写后 fsync 再 rename：崩溃时不致留下半截压实文件顶替完整旧日志
+      const fh = await open(tmp, "w");
+      try {
+        await fh.writeFile(body, "utf8");
+        await fh.sync();
+      } finally {
+        await fh.close();
+      }
+      await rename(tmp, this.path);
+    });
+    this.chain = next.catch(() => {});
+    await next;
   }
 
   private async append(record: z.infer<typeof QueueOpSchema>): Promise<void> {

@@ -69,56 +69,44 @@ export function loadConfig(
       : "dev");
   const defaults = profileDefaults(profile);
 
-  // 端口：overrides（经末尾展开）> 显式 env > profile 默认（production 8799 / dev 8800）
+  // 统一优先级：先算「显式 env > profile/内建默认」，最后整体应用 overrides。
+  // 单字段不再混写 overrides ——此前 dataDir/uiDistDir/relayUrl 等字段按
+  // env 优先、末尾又整体展开 overrides，实际优先级取决于字段逐个怎么写，
+  // 同一份配置不同字段口径不一致。
   const port = envInt("BOTMAESTRO_PORT", defaults.port);
   const host = process.env.BOTMAESTRO_HOST ?? "127.0.0.1";
-  const dataDir =
-    process.env.BOTMAESTRO_DATA_DIR ??
-    overrides.dataDir ??
-    defaults.dataDir;
+  const dataDir = process.env.BOTMAESTRO_DATA_DIR ?? defaults.dataDir;
 
   const uiDistDir =
     process.env.BOTMAESTRO_UI_DIST ??
-    overrides.uiDistDir ??
     join(dirname(harnessPkgRoot), "ui", "dist");
 
   const syncMode =
-    overrides.syncMode ??
-    (process.env.BOTMAESTRO_SYNC_MODE === "remote" ? "remote" : "mock");
+    process.env.BOTMAESTRO_SYNC_MODE === "remote" ? "remote" : "mock";
   const syncMockDir =
-    process.env.BOTMAESTRO_SYNC_MOCK_DIR ??
-    overrides.syncMockDir ??
-    defaults.syncMockDir;
-  const syncBaseUrl =
-    process.env.BOTMAESTRO_SYNC_BASE_URL ?? overrides.syncBaseUrl;
+    process.env.BOTMAESTRO_SYNC_MOCK_DIR ?? defaults.syncMockDir;
+  const syncBaseUrl = process.env.BOTMAESTRO_SYNC_BASE_URL;
 
-  const relayEnabled =
-    overrides.relayEnabled ??
-    !["false", "0"].includes(
-      (process.env.BOTMAESTRO_RELAY_ENABLED ?? "false").trim().toLowerCase(),
-    );
-  const relayUrl =
-    process.env.BOTMAESTRO_RELAY_URL ??
-    overrides.relayUrl ??
-    defaults.relayUrl;
-  const relayDeviceName =
-    process.env.BOTMAESTRO_RELAY_DEVICE_NAME ??
-    overrides.relayDeviceName ??
-    hostname();
-  const apiToken = process.env.BOTMAESTRO_API_TOKEN ?? overrides.apiToken ?? "";
+  const relayEnabled = !["false", "0"].includes(
+    (process.env.BOTMAESTRO_RELAY_ENABLED ?? "false").trim().toLowerCase(),
+  );
+  const relayUrl = process.env.BOTMAESTRO_RELAY_URL ?? defaults.relayUrl;
+  const relayDeviceName = process.env.BOTMAESTRO_RELAY_DEVICE_NAME ?? hostname();
+  const apiToken = process.env.BOTMAESTRO_API_TOKEN ?? "";
 
   // 防孤儿开关：默认开启；显式 "false" / "0"（不区分大小写、容忍空白）关闭
-  const parentWatchRaw = (overrides.parentWatchEnabled ??
-    process.env.BOTMAESTRO_PARENT_WATCH ??
-    "true") as string | boolean;
-  const parentWatchEnabled =
-    typeof parentWatchRaw === "boolean"
-      ? parentWatchRaw
-      : !["false", "0"].includes(parentWatchRaw.trim().toLowerCase());
+  const parentWatchRaw = process.env.BOTMAESTRO_PARENT_WATCH ?? "true";
+  const parentWatchEnabled = !["false", "0"].includes(
+    parentWatchRaw.trim().toLowerCase(),
+  );
 
-  const shutdownTurnsRaw =
-    overrides.shutdownTurns ?? process.env.BOTMAESTRO_SHUTDOWN_TURNS ?? "keep";
-  const shutdownTurns = shutdownTurnsRaw === "terminate" ? "terminate" : "keep";
+  const shutdownTurns =
+    process.env.BOTMAESTRO_SHUTDOWN_TURNS === "terminate" ? "terminate" : "keep";
+
+  // overrides 中显式 undefined 的键不参与覆盖（否则会把已解析值抹成 undefined）
+  const definedOverrides = Object.fromEntries(
+    Object.entries(overrides).filter(([, value]) => value !== undefined),
+  ) as Partial<HarnessConfig>;
 
   return {
     profile,
@@ -140,7 +128,7 @@ export function loadConfig(
     apiToken,
     parentWatchEnabled,
     shutdownTurns,
-    ...overrides,
+    ...definedOverrides,
   };
 }
 

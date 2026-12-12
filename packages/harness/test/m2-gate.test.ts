@@ -344,7 +344,7 @@ describe("M2 gate (PRD §10 / TECH §15)", () => {
 
     // /engines/status 现在立即返回缓存探测结果（T06），后台异步刷新；
     // 轮询等待首次真实探测完成（detail 不再是预热占位文本）。
-    let byId: Record<string, { engine: string; installed: boolean; detail?: string }> = {};
+    let byId: Record<string, { engine: string; installed: boolean; detail?: string }>;
     {
       const deadline = Date.now() + 15_000;
       for (;;) {

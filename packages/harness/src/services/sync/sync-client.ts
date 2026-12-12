@@ -479,7 +479,7 @@ export class SyncClient {
       }
       case "transcript": {
         if (this.state.policy.transcript === "off") break;
-        let lines: unknown[] = [];
+        let lines: unknown[];
         if (isEncryptedTranscriptPayload(entity.data)) {
           const key = await loadOrCreateClientEncryptKey(this.opts.dataDir);
           try {

@@ -60,6 +60,11 @@ export class AppContext {
    * 避免 RelayClient ↔ AppContext 构造循环依赖）。
    */
   relay: RelayClient | null;
+  /**
+   * 启动恢复串行链（daemon 对账 → 回挂 → 排队恢复+压实 → 冷数据压缩）。
+   * 测试或嵌入方需要「恢复落定后再操作」的口径时可 await；正常运行不阻塞接请求。
+   */
+  startupRecovery: Promise<void> = Promise.resolve();
 
   private constructor(
     readonly config: HarnessConfig,
@@ -224,67 +229,81 @@ export class AppContext {
       tasks,
       scheduler,
     );
-    // R7 持久化：重启恢复未终态的排队消息。daemon 模式下须排在
-    // reattach 之后——存活回合先占回槽位，恢复消息才会正确排队而不是并发抢跑。
-    const recoverQueued = (): void => {
-      void chat
-        .recoverQueuedMessages()
-        .then(({ recovered, dropped }) => {
-          if (recovered > 0 || dropped > 0) {
-            console.info(`排队恢复：重排 ${recovered} 条、丢弃 ${dropped} 条已终态/失效消息`);
-          }
-        })
-        .catch((err) => console.warn("排队消息恢复失败", err));
+    // 启动恢复显式编排为一条串行链（顺序口径 GAP §M4-1）：
+    //   daemon 对账 → 存活回合回挂 → 排队恢复+日志压实 → 冷数据压缩。
+    // 此前各任务独立 fire-and-forget 并发执行：压实/compaction 与压缩会
+    // 和恢复期间的写入竞态（queue 日志 add/del 被 rename 覆盖、transcript
+    // 读后追加被 unlink）。串行链消除互相依赖任务的交叠；每步失败独立
+    // 降级，不阻断后续步骤与启动。
+    const recoverQueued = async (): Promise<void> => {
+      try {
+        const { recovered, dropped } = await chat.recoverQueuedMessages();
+        if (recovered > 0 || dropped > 0) {
+          console.info(`排队恢复：重排 ${recovered} 条、丢弃 ${dropped} 条已终态/失效消息`);
+        }
+      } catch (err) {
+        console.warn("排队消息恢复失败", err);
+      }
     };
-    // M3-2：daemon 模式启动对账（无认领 owner 的孤儿进程 kill）；turn.stalled 软提示
-    if (ctx.driverHost.daemonHost) {
-      void reconcileDaemonProcs(ctx.driverHost.daemonHost, registry)
-        .then(async ({ killed, kept, keptProcs }) => {
-          if (killed.length > 0) {
-            console.warn(
-              `daemon 对账：已清理 ${killed.length} 个无认领孤儿进程（${killed.join(", ")}）`,
-            );
-          }
-          if (kept.length > 0) {
-            console.info(`daemon 对账：保留 ${kept.length} 个有主进程并续流`);
-          }
-          // M4-1 R6：保留的存活 turn 进程回挂 TurnManager（重建槽位接续终结监听）
-          if (keptProcs.length > 0) {
-            const reattached = await reattachKeptTurns(
-              {
-                turns: ctx.turns,
-                transcripts: ctx.transcripts,
-                registry,
-                getDriver: (engine) => driverHost.getDriver(engine),
-              },
-              keptProcs,
-            ).catch((err) => {
-              console.warn("存活回合回挂失败", err);
-              return [] as string[];
-            });
-            if (reattached.length > 0) {
-              console.info(
-                `daemon 对账：已回挂 ${reattached.length} 个存活回合（${reattached.join(", ")}）`,
-              );
-            }
-          }
-        })
-        .catch((err) => console.warn("daemon 对账失败（daemon 未就绪时稍后随重连生效）", err))
-        .finally(() => recoverQueued());
-    } else {
-      recoverQueued();
-    }
-    // GAP-6：冷 transcript gzip 归档（读取透明，sync/relay 无感知）；失败不影响启动
-    void transcripts
-      .compressInactiveThreads()
-      .then(({ compressed, bytesSaved }) => {
+    const compressCold = async (): Promise<void> => {
+      // GAP-6：冷 transcript gzip 归档（读取透明，sync/relay 无感知）；失败不影响启动
+      try {
+        const { compressed, bytesSaved } = await transcripts.compressInactiveThreads();
         if (compressed.length > 0) {
           console.info(
             `transcript 冷数据压缩：${compressed.length} 个会话归档，释放 ${(bytesSaved / 1024 / 1024).toFixed(1)} MiB`,
           );
         }
-      })
-      .catch((err) => console.warn("transcript 冷数据压缩失败", err));
+      } catch (err) {
+        console.warn("transcript 冷数据压缩失败", err);
+      }
+    };
+    const reconcile = async (): Promise<void> => {
+      // M3-2：daemon 模式启动对账（无认领 owner 的孤儿进程 kill）
+      if (!ctx.driverHost.daemonHost) return;
+      try {
+        const { killed, kept, keptProcs } = await reconcileDaemonProcs(
+          ctx.driverHost.daemonHost,
+          registry,
+        );
+        if (killed.length > 0) {
+          console.warn(
+            `daemon 对账：已清理 ${killed.length} 个无认领孤儿进程（${killed.join(", ")}）`,
+          );
+        }
+        if (kept.length > 0) {
+          console.info(`daemon 对账：保留 ${kept.length} 个有主进程并续流`);
+        }
+        // M4-1 R6：保留的存活 turn 进程回挂 TurnManager（重建槽位接续终结监听）
+        if (keptProcs.length > 0) {
+          const reattached = await reattachKeptTurns(
+            {
+              turns: ctx.turns,
+              transcripts: ctx.transcripts,
+              registry,
+              getDriver: (engine) => driverHost.getDriver(engine),
+            },
+            keptProcs,
+          ).catch((err) => {
+            console.warn("存活回合回挂失败", err);
+            return [] as string[];
+          });
+          if (reattached.length > 0) {
+            console.info(
+              `daemon 对账：已回挂 ${reattached.length} 个存活回合（${reattached.join(", ")}）`,
+            );
+          }
+        }
+      } catch (err) {
+        console.warn("daemon 对账失败（daemon 未就绪时稍后随重连生效）", err);
+      }
+    };
+    // R7 持久化：重启恢复未终态的排队消息。daemon 模式下须排在
+    // reattach 之后——存活回合先占回槽位，恢复消息才会正确排队而不是并发抢跑。
+    ctx.startupRecovery = reconcile()
+      .then(() => recoverQueued())
+      .then(() => compressCold());
+    void ctx.startupRecovery;
     stallWatch.start();
     scheduler.start();
 
@@ -324,6 +343,7 @@ export class AppContext {
     }
     await this.driverHost.daemonHost?.disconnect();
     this.hub.closeAll();
+    await this.hub.flushHighwaters().catch(() => {});
     await this.transcripts.drain();
   }
 }

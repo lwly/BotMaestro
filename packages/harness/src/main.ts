@@ -200,7 +200,7 @@ async function main(): Promise<void> {
   }
   await ensureSeedData(config.dataDir);
 
-  let lastMigration: MigrationSummary | null = null;
+  let lastMigration: MigrationSummary | null;
   try {
     lastMigration = await migrateV06IfNeeded(config.dataDir);
   } catch (err) {
@@ -217,7 +217,7 @@ async function main(): Promise<void> {
   }
 
   // M5-1：v0.7 → v0.8 会话宿主标记（taskHostOf）回填迁移；失败同进只读恢复模式
-  let migrationV08: Awaited<ReturnType<typeof migrateV08IfNeeded>> = null;
+  let migrationV08: Awaited<ReturnType<typeof migrateV08IfNeeded>>;
   try {
     migrationV08 = await migrateV08IfNeeded(config.dataDir);
   } catch (err) {
@@ -270,7 +270,8 @@ async function main(): Promise<void> {
   const ctx = await AppContext.create(config, lastMigration);
   const app = createApp(ctx);
 
-  let server: ServerType | undefined;
+  // const 声明在 serve 调用点（下方）：shutdown 闭包按词法绑定引用，
+  // 信号/错误处理触发时必已初始化，不存在 TDZ 风险。
   let shuttingDown = false;
 
   const shutdown = async (reason: string, cleanSocketFile = false): Promise<void> => {
@@ -313,7 +314,7 @@ async function main(): Promise<void> {
   process.once("SIGINT", () => void shutdown("SIGINT"));
   process.once("SIGTERM", () => void shutdown("SIGTERM"));
 
-  server = serve(
+  const server = serve(
     {
       fetch: app.fetch,
       hostname: config.host,

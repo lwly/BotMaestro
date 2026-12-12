@@ -1,3 +1,5 @@
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { dedupKeyOf, type RuntimeEvent } from "@botmaestro/protocol";
 import type { TranscriptStore } from "../persistence/transcript-store.js";
 
@@ -74,9 +76,69 @@ export class EventHub {
 
   constructor(private readonly transcripts: TranscriptStore) {}
 
+  /**
+   * sseId 高位水位持久化（dataDir/sse-seq.json）：
+   * transcript 被清空后内存序号仍在，但进程重启会归零——客户端拿着清空前的
+   * Last-Event-ID 重连会静默漏掉重新计数的事件。水位只增不减，
+   * 恢复时取「transcript 扫描」与「持久化水位」的较大者。
+   */
+  private highwaters: Map<string, number> | null = null;
+  private highwaterDirty = false;
+  private highwaterTimer: NodeJS.Timeout | null = null;
+
+  private highwaterPath(): string {
+    return join(this.transcripts.dataDir, "sse-seq.json");
+  }
+
+  private async loadHighwaters(): Promise<Map<string, number>> {
+    if (this.highwaters) return this.highwaters;
+    const map = new Map<string, number>();
+    try {
+      const raw = await readFile(this.highwaterPath(), "utf8");
+      const parsed = JSON.parse(raw) as Record<string, unknown>;
+      for (const [key, value] of Object.entries(parsed)) {
+        if (typeof value === "number" && Number.isFinite(value) && value > 0) {
+          map.set(key, Math.floor(value));
+        }
+      }
+    } catch {
+      /* 文件不存在或损坏：从空水位开始，transcript 扫描仍兜底 */
+    }
+    this.highwaters = map;
+    return map;
+  }
+
+  private markHighwater(threadId: string, n: number): void {
+    if (!this.highwaters) return;
+    const cur = this.highwaters.get(threadId) ?? 0;
+    if (n <= cur) return;
+    this.highwaters.set(threadId, n);
+    this.highwaterDirty = true;
+    if (!this.highwaterTimer) {
+      this.highwaterTimer = setTimeout(() => {
+        this.highwaterTimer = null;
+        void this.flushHighwaters().catch(() => {});
+      }, 2000);
+      this.highwaterTimer.unref();
+    }
+  }
+
+  /** 把脏水位落盘（tmp+rename 原子）；优雅关闭时由 AppContext 调用。 */
+  async flushHighwaters(): Promise<void> {
+    if (!this.highwaters || !this.highwaterDirty) return;
+    this.highwaterDirty = false;
+    const body = `${JSON.stringify(Object.fromEntries(this.highwaters))}\n`;
+    await mkdir(this.transcripts.dataDir, { recursive: true });
+    const fp = this.highwaterPath();
+    const tmp = `${fp}.${process.pid}.tmp`;
+    await writeFile(tmp, body, "utf8");
+    await rename(tmp, fp);
+  }
+
   nextSseId(threadId: string): string {
     const n = (this.seq.get(threadId) ?? 0) + 1;
     this.seq.set(threadId, n);
+    this.markHighwater(threadId, n);
     return String(n);
   }
 
@@ -114,11 +176,15 @@ export class EventHub {
     if (this.seq.has(threadId)) return Promise.resolve();
     let pending = this.seqLoading.get(threadId);
     if (!pending) {
-      pending = this.transcripts
-        .readRuntimeSince(threadId, undefined)
+      pending = this.loadHighwaters()
+        .then(() => this.transcripts.readRuntimeSince(threadId, undefined))
         .then((rows) => {
           this.hydrateSeqFromStore(threadId, rows);
-          if (!this.seq.has(threadId)) this.seq.set(threadId, 0);
+          // 持久化水位兜底：transcript 清空/压缩后扫描结果可能归零，
+          // 序号只增不减，避免重连客户端持旧 Last-Event-ID 漏事件。
+          const high = this.highwaters?.get(threadId) ?? 0;
+          const cur = this.seq.get(threadId) ?? 0;
+          this.seq.set(threadId, Math.max(cur, high));
         })
         .finally(() => {
           this.seqLoading.delete(threadId);
@@ -142,16 +208,32 @@ export class EventHub {
     const enriched: RuntimeEvent =
       dedupKey !== undefined ? { ...event, dedupKey } : event;
     const outbound: RuntimeOutbound = { ...enriched, sseId };
-    await this.transcripts.append(threadId, {
-      kind: "runtime",
-      sseId,
-      event: enriched,
-    });
-    const set = this.subs.get(threadId);
-    if (set) {
-      for (const fn of set) fn(outbound);
+    const emit = (): void => {
+      const set = this.subs.get(threadId);
+      if (set) {
+        for (const fn of set) fn(outbound);
+      }
+      for (const fn of this.taps) fn(outbound);
+    };
+    // message.delta 先推送后落盘：delta 行最多缓冲 100ms 才 flush，
+    // 等落盘再推会让 SSE/relay 的打字输出成批卡顿；delta 不是恢复关键数据
+    // （重放以 message.completed 等骨架事件为准），崩溃丢尾段可接受。
+    // 其余事件保持先落盘后推送的口径不变。
+    if (event.type === "message.delta") {
+      emit();
+      await this.transcripts.append(threadId, {
+        kind: "runtime",
+        sseId,
+        event: enriched,
+      });
+    } else {
+      await this.transcripts.append(threadId, {
+        kind: "runtime",
+        sseId,
+        event: enriched,
+      });
+      emit();
     }
-    for (const fn of this.taps) fn(outbound);
     return outbound;
   }
 }

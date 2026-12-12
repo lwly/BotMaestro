@@ -122,4 +122,52 @@ describe("transcript 冷数据压缩", () => {
     await expect(stat(`${fp}.gz`)).rejects.toThrow();
     expect(await store.readAll("gone")).toEqual([]);
   });
+  it("压缩与并发 append 串行化：读后追加的行不丢", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "bm-tgzrace-"));
+    const store = new TranscriptStore(dir);
+    const fp = join(dir, "threads", "race.ndjson");
+    await mkdir(join(dir, "threads"), { recursive: true });
+    const big = Array.from({ length: 100 }, (_, i) =>
+      JSON.stringify({ kind: "message", role: "user", text: `旧${i}${"z".repeat(500)}`, ts: "2020-01-01T00:00:00Z" }),
+    ).join("\n") + "\n";
+    await writeFile(fp, big);
+    const past = new Date(Date.now() - 8 * 24 * 3600 * 1000);
+    await utimes(fp, past, past);
+
+    // 压缩进行中复活该 thread：append 与 compress 走同一串行队列，
+    // 无论先后顺序，全部 101 行都必须可读（gz 旧 / 明文新分段合并）。
+    const compressing = store.compressInactiveThreads();
+    await store.append("race", msg("复活后的新行"));
+    await compressing;
+    const lines = await store.readAll("race");
+    expect(lines.length).toBe(101);
+    expect(lines.some((l) => l.kind === "message" && l.text === "复活后的新行")).toBe(true);
+    await store.drain();
+  });
+
+  it("readTurnEvents 明文索引未命中时回落 gz 归档；跨边界回合合并", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "bm-tgzturn-"));
+    const store = new TranscriptStore(dir);
+    const fp = join(dir, "threads", "revive.ndjson");
+    await mkdir(join(dir, "threads"), { recursive: true });
+    const old = Array.from({ length: 100 }, (_, i) =>
+      JSON.stringify({
+        kind: "runtime",
+        sseId: String(i + 1),
+        event: { v: 1, type: "message.delta", threadId: "revive", turnId: "archived-turn", delta: `d${i}${"q".repeat(500)}` },
+      }),
+    ).join("\n") + "\n";
+    await writeFile(fp, old);
+    const past = new Date(Date.now() - 8 * 24 * 3600 * 1000);
+    await utimes(fp, past, past);
+    await store.compressInactiveThreads();
+
+    // thread 复活：写入新明文后，旧 turn 的事件只在 gz 里——索引未命中须回落归档
+    await store.append("revive", msg("复活"));
+    const events = await store.readTurnEvents("revive", "archived-turn");
+    expect(events.length).toBe(100);
+    expect(events[0]?.event.type).toBe("message.delta");
+    await store.drain();
+  });
 });
+

@@ -59,6 +59,24 @@ const PAIRING_TTL_MS = 5 * 60 * 1000;
  * 断线指数退避重连（1s→2s→…→30s 封顶），心跳保活。
  * 职责：desktop.hello 鉴权、RPC 分发（RpcHandlers）、RuntimeEvent 透传（EventForwarder）、配对码生成。
  */
+/** 旧版共用密钥 operate 宽限截止：此后降为 view（手机端重新配对即迁回 per-phone 密钥）。 */
+const LEGACY_SHARED_KEY_OPERATE_UNTIL = Date.UTC(2027, 2, 1); // 2027-03-01
+let legacyWarnedAt = 0;
+
+function legacySharedKeyPerm(): "operate" | "view" {
+  if (Date.now() < LEGACY_SHARED_KEY_OPERATE_UNTIL) {
+    if (Date.now() - legacyWarnedAt > 24 * 3600 * 1000) {
+      legacyWarnedAt = Date.now();
+      console.warn(
+        "检测到旧版共用配对密钥（v0.6），宽限期后（2027-03-01）将降为 view 权限；" +
+          "请在手机端解绑后重新配对以迁移到 per-phone 密钥",
+      );
+    }
+    return "operate";
+  }
+  return "view";
+}
+
 export class RelayClient {
   private ws: WebSocket | null = null;
   private credentials: RelayCredentials | null = null;
@@ -367,7 +385,11 @@ export class RelayClient {
       // sealed-box 打开后按密钥定位设备：per-phone 密钥查设备表（无记录默认 view，
       // 新增端点默认不在白名单）；旧版共用密钥（无 mobileId）保持 v0.6 行为放行。
       const mobileId = this.mobileIdForKey(opened.key);
-      const perm = mobileId ? mobilePermFor(await loadMobileDevices(), mobileId) : "operate";
+      // 旧版共用密钥（v0.6，无 mobileId 无从分级）：迁移宽限期内维持 operate，
+      // 过期后降为 view——宽限期内每 24h 提醒一次重新配对换 per-phone 密钥。
+      const perm = mobileId
+        ? mobilePermFor(await loadMobileDevices(), mobileId)
+        : legacySharedKeyPerm();
       if (!mobileMethodAllowed(frame.method, perm)) {
         throw new AppError("MOBILE_DENIED", "当前设备权限档位不允许该操作", 403);
       }
@@ -646,7 +668,7 @@ function httpOrigin(wsUrl: string): string {
 async function readEnrollToken(relayUrl: string): Promise<string> {
   const fromEnv = process.env.BOTMAESTRO_RELAY_ENROLL_TOKEN?.trim();
   if (fromEnv) return fromEnv;
-  let loopback = false;
+  let loopback: boolean;
   try {
     const url = new URL(relayUrl);
     loopback =

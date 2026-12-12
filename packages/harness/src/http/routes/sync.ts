@@ -22,7 +22,7 @@ export function createSyncRoutes(ctx: AppContext): Hono {
   });
 
   app.post("/sync/run", async (c) => {
-    let body: unknown = {};
+    let body: unknown;
     try {
       body = await c.req.json();
     } catch {
@@ -33,7 +33,7 @@ export function createSyncRoutes(ctx: AppContext): Hono {
   });
 
   app.post("/sync/cloud-data/delete", async (c) => {
-    let body: unknown = {};
+    let body: unknown;
     try {
       body = await c.req.json();
     } catch {

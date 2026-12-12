@@ -98,7 +98,7 @@ export class TranscriptStore {
     indexMisses: 0,
   };
 
-  constructor(private readonly dataDir: string) {}
+  constructor(readonly dataDir: string) {}
 
   private filePath(threadId: string): string {
     return join(this.dataDir, "threads", `${threadIdToFileStem(threadId)}.ndjson`);
@@ -130,10 +130,16 @@ export class TranscriptStore {
     }
   }
 
+  /**
+   * 串行化键统一用文件 stem（而非原始 threadId）：写入与压缩都按文件名寻址，
+   * 旧式含 `:` 的 threadId 与压缩任务的 stem 因此落进同一条串行队列，
+   * append/flush 与 compress 不可能交叠（交叠会把读后追加的行随 unlink 删掉）。
+   */
   private enqueue(threadId: string, task: () => Promise<void>): Promise<void> {
-    const prev = queues.get(threadId) ?? Promise.resolve();
+    const key = threadIdToFileStem(threadId);
+    const prev = queues.get(key) ?? Promise.resolve();
     const next = prev.then(task, task);
-    queues.set(threadId, next.catch(() => {}));
+    queues.set(key, next.catch(() => {}));
     return next;
   }
 
@@ -308,7 +314,9 @@ export class TranscriptStore {
     const ranges = idx.turns.get(turnId);
     if (!ranges || ranges.length === 0) {
       this.turnIndexStats.indexMisses += 1;
-      return [];
+      // 行号索引只覆盖明文：旧会话复活后，压缩进 gz 的旧回合事件
+      // 不在索引内——明文未命中时回落扫归档（冷路径，查询稀少）。
+      return this.readTurnEventsFromGz(threadId, turnId);
     }
     this.turnIndexStats.indexHits += 1;
 
@@ -331,6 +339,51 @@ export class TranscriptStore {
         if (parsed.event.turnId !== turnId) continue;
         out.push({ sseId: parsed.sseId, event: parsed.event });
       }
+    }
+    // 跨归档边界的回合（压缩前开始、复活后收尾）：gz 部分是更旧的前缀，前置合并
+    const gzPart = await this.readTurnEventsFromGz(threadId, turnId);
+    return gzPart.length > 0 ? [...gzPart, ...out] : out;
+  }
+
+  /** gz 归档解析缓存：threadId → 按文件签名缓存的解析行（归档不可变，签名变即失效）。 */
+  private readonly gzCache = new Map<
+    string,
+    { sig: string; lines: TranscriptLine[] }
+  >();
+
+  private async gzLines(threadId: string): Promise<TranscriptLine[]> {
+    let st: Awaited<ReturnType<typeof stat>>;
+    try {
+      st = await stat(this.gzPath(threadId));
+    } catch {
+      this.gzCache.delete(threadId);
+      return [];
+    }
+    const sig = `${st.size}:${st.mtimeMs}`;
+    const hit = this.gzCache.get(threadId);
+    if (hit && hit.sig === sig) return hit.lines;
+    const gzRaw = await this.readGzRaw(threadId);
+    const lines = gzRaw ? parseTranscriptLines(gzRaw) : [];
+    this.gzCache.delete(threadId);
+    this.gzCache.set(threadId, { sig, lines });
+    while (this.gzCache.size > 8) {
+      const oldest = this.gzCache.keys().next().value;
+      if (oldest === undefined) break;
+      this.gzCache.delete(oldest);
+    }
+    return lines;
+  }
+
+  /** 只扫 gzip 归档中的 turn 事件（明文索引未命中时的冷数据回落）。 */
+  private async readTurnEventsFromGz(
+    threadId: string,
+    turnId: string,
+  ): Promise<{ sseId: string; event: RuntimeEvent }[]> {
+    const out: { sseId: string; event: RuntimeEvent }[] = [];
+    for (const parsed of await this.gzLines(threadId)) {
+      if (parsed.kind !== "runtime") continue;
+      if (parsed.event.turnId !== turnId) continue;
+      out.push({ sseId: parsed.sseId, event: parsed.event });
     }
     return out;
   }
@@ -423,24 +476,42 @@ export class TranscriptStore {
         continue;
       }
       if (st.size < minBytes || now - st.mtimeMs < maxAgeMs) continue;
+      // 压缩排进该 stem 的写入串行队列：追加/flush 要么整体在压缩前落盘
+      // （被并入 gz），要么整体在压缩后写入新明文，不存在「读后追加被 unlink」的窗口。
+      const stem = name.slice(0, -".ndjson".length);
       try {
-        const plain = await readFile(fp, "utf8");
-        // 与既有归档合并：归档是更旧的前缀，前旧后新拼接后重新压缩
-        const gzfp = `${fp}.gz`;
-        let prior = "";
-        try {
-          prior = (await gunzipAsync(await readFile(gzfp))).toString("utf8");
-        } catch {
-          /* 无既有归档或损坏：以明文为准 */
-        }
-        const merged = prior + plain;
-        const packed = await gzipAsync(Buffer.from(merged, "utf8"));
-        const tmp = `${gzfp}.${process.pid}.tmp`;
-        await writeFile(tmp, packed);
-        await rename(tmp, gzfp);
-        await unlink(fp);
-        compressed.push(name);
-        bytesSaved += st.size - packed.length;
+        await this.enqueue(stem, async () => {
+          // 进队列后重查：排队期间 thread 可能复活写入，mtime 翻新则放弃本次压缩
+          let cur: Awaited<ReturnType<typeof stat>>;
+          try {
+            cur = await stat(fp);
+          } catch {
+            return;
+          }
+          if (cur.size < minBytes || now - cur.mtimeMs < maxAgeMs) return;
+          const plain = await readFile(fp, "utf8");
+          // 与既有归档合并：归档是更旧的前缀，前旧后新拼接后重新压缩
+          const gzfp = `${fp}.gz`;
+          let prior = "";
+          try {
+            prior = (await gunzipAsync(await readFile(gzfp))).toString("utf8");
+          } catch (gzErr) {
+            if ((gzErr as NodeJS.ErrnoException).code !== "ENOENT") {
+              // 归档损坏：改名保留而不是静默丢弃旧历史
+              const corruptPath = `${gzfp}.corrupt-${Date.now()}`;
+              await rename(gzfp, corruptPath).catch(() => {});
+              console.warn(`transcript 归档损坏，已保留为 ${corruptPath}`, gzErr);
+            }
+          }
+          const merged = prior + plain;
+          const packed = await gzipAsync(Buffer.from(merged, "utf8"));
+          const tmp = `${gzfp}.${process.pid}.tmp`;
+          await writeFile(tmp, packed);
+          await rename(tmp, gzfp);
+          await unlink(fp);
+          compressed.push(name);
+          bytesSaved += cur.size - packed.length;
+        });
       } catch (err) {
         console.warn(`transcript 压缩失败（${name}）`, err);
       }

@@ -26,11 +26,6 @@ async function pollUntil(
   return false;
 }
 
-type RuntimeLine = {
-  kind: string;
-  event?: { type?: string; approvalId?: string; decision?: string; code?: string };
-};
-
 /** 边界探测 1：审批 deadline 已过才 load —— 应立即 deny（APPROVAL_TIMEOUT）而非悬挂。 */
 describe("边界探测：重启间隙审批超时到期", () => {
   it("deadline 已过的 pending 行 load 后立即超时拒绝，不悬挂", async () => {

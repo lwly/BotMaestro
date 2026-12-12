@@ -5,7 +5,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { describe, expect, it, vi } from "vitest";
-import { AppError } from "../src/http/middleware/error-handler.js";
 import { Registry } from "../src/domain/registry.js";
 import { buildBotSessionTurnContext } from "../src/domain/turn-context.js";
 import { TranscriptStore } from "../src/persistence/transcript-store.js";
@@ -386,7 +385,7 @@ describe("M5-1 · 依赖分支继承与 revise 重建", () => {
 describe("M5-1 · 宿主会话解耦守卫", () => {
   it("删除/更换未终结任务宿主会话 → 409 REFERENCED；任务终结后放行", async () => {
     const baseDir = await mkdtemp(join(tmpdir(), "bm-m5qa-"));
-    const repoDir = await initMainRepo(baseDir);
+    await initMainRepo(baseDir);
     const dataDir = join(baseDir, "data");
     const { reg, sessions, tasks } = await bootServices(dataDir);
 

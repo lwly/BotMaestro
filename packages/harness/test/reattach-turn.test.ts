@@ -306,12 +306,15 @@ describe("排队队列（M4-1 R7，TurnManager 层）", () => {
     );
 
     const pending = turns.startBotTurn(ctx("s1"), bot);
+    // 等槽位真正释放（activeCount 归零）：getActive 在启动窗口内
+    // 本就返回 null（turnId 未回填），不能用来判断释放。
     await vi.waitFor(() => {
-      expect(turns.getActive("s1")).toBeNull();
+      expect(turns.activeCount).toBe(0);
     });
     finishStart!();
     await expect(pending).resolves.toMatchObject({ turnId: "t-early" });
     expect(turns.getActive("s1")).toBeNull();
+    expect(turns.activeCount).toBe(0);
   });
 
   it("排队轮次启动失败时补发 turn.failed", async () => {

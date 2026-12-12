@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { StallWatch } from "../src/runtime/stall-watch.js";
 
 function fakeHub() {

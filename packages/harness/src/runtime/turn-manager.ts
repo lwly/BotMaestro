@@ -413,7 +413,9 @@ export class TurnManager {
         rec.cancelled = true;
         const cancellingQueuedLaunch = rec.queuedId === turnId && rec.turnId === "";
         await rec.interrupt();
-        this.releaseSlot(rec.threadId);
+        // 槽位身份守卫：await interrupt 期间旧回合的终结事件可能已释放槽位并
+        // 泵出队首占住同一 threadId，不带身份校验会误删新回合的槽位。
+        this.releaseSlot(rec.threadId, rec);
         if (cancellingQueuedLaunch) {
           await this.hub
             .publish(rec.threadId, {
@@ -449,10 +451,15 @@ export class TurnManager {
     throw new AppError("NOT_FOUND", `Turn ${turnId} 不存在或已结束`, 404);
   }
 
-  /** 活跃回合查询（steering L2 前置校验）。 */
+  /**
+   * 活跃回合查询（steering L2 前置校验）。
+   * 槽位已登记但 driver 尚未回填 turnId 的启动窗口内返回 null——
+   * 空 turnId 对 steer / interrupt 等调用方无意义，且会被误当成新回合 id。
+   */
   getActive(threadId: string): { turnId: string } | null {
     const rec = this.activeByThread.get(threadId);
-    return rec ? { turnId: rec.turnId } : null;
+    if (!rec || rec.turnId === "") return null;
+    return { turnId: rec.turnId };
   }
 
   /**
@@ -485,7 +492,7 @@ export class TurnManager {
         }
         this.steerWindows.delete(turnId);
         unsub();
-        this.releaseSlot(threadId);
+        this.releaseSlot(threadId, slot);
       }
     });
     this.reattachListeners.set(threadId, unsub);
@@ -522,7 +529,7 @@ export class TurnManager {
       this.steerWindows.delete(turnId);
       // 槽位身份守卫：宽限期间若槽位已被替换（interrupt + 出队），不误删新槽位
       if (this.activeByThread.get(threadId) === slot) {
-        this.releaseSlot(threadId);
+        this.releaseSlot(threadId, slot);
       }
     }, STEER_SETTLE_GRACE_MS);
     timer.unref();

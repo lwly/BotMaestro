@@ -71,7 +71,7 @@ describe("startParentWatch", () => {
   });
 
   it("ppid 不变：不触发退出回调", () => {
-    let ppid = 100;
+    const ppid = 100;
     const onParentGone = vi.fn();
     const opts = makeOptions({ getInitialPpid: () => 100, getPpid: () => ppid, onParentGone });
     const handle = startParentWatch(opts);
