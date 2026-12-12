@@ -274,6 +274,17 @@ export class AppContext {
     } else {
       recoverQueued();
     }
+    // GAP-6：冷 transcript gzip 归档（读取透明，sync/relay 无感知）；失败不影响启动
+    void transcripts
+      .compressInactiveThreads()
+      .then(({ compressed, bytesSaved }) => {
+        if (compressed.length > 0) {
+          console.info(
+            `transcript 冷数据压缩：${compressed.length} 个会话归档，释放 ${(bytesSaved / 1024 / 1024).toFixed(1)} MiB`,
+          );
+        }
+      })
+      .catch((err) => console.warn("transcript 冷数据压缩失败", err));
     stallWatch.start();
     scheduler.start();
 

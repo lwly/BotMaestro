@@ -494,12 +494,11 @@ export class SyncClient {
           lines = Array.isArray(payload.lines) ? payload.lines : [];
         }
         await this.transcripts.clear(entity.id);
-        for (const line of lines) {
-          await this.transcripts.append(
-            entity.id,
-            line as Parameters<TranscriptStore["append"]>[1],
-          );
-        }
+        // 批量灌入：逐行 await 会每行各等一个 flush 窗口（N×100ms 级卡住）
+        await this.transcripts.appendBatch(
+          entity.id,
+          lines as Parameters<TranscriptStore["append"]>[1][],
+        );
         break;
       }
       default:

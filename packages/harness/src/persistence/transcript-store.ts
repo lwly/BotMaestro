@@ -1,6 +1,19 @@
-import { appendFile, mkdir, readFile, stat, unlink } from "node:fs/promises";
+import { appendFile, mkdir, readFile, readdir, rename, stat, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { gunzip, gzip } from "node:zlib";
+import { promisify } from "node:util";
 import { threadIdToFileStem, type RuntimeEvent } from "@botmaestro/protocol";
+
+const gzipAsync = promisify(gzip);
+const gunzipAsync = promisify(gunzip);
+
+/** 批量写入：缓冲超过该字节数立即 flush。 */
+const FLUSH_BYTES = 64 * 1024;
+/** 批量写入：delta 行最长缓冲毫秒数（非 delta 行随到随写并带走缓冲）。 */
+const FLUSH_MS = 100;
+/** 冷数据压缩：超过该天数无写入且大于该字节数的 transcript  gzip 归档。 */
+const COMPRESS_AGE_MS = 7 * 24 * 3600 * 1000;
+const COMPRESS_MIN_BYTES = 64 * 1024;
 
 export type TranscriptLine =
   | {
@@ -67,6 +80,16 @@ export class TranscriptStore {
   /** threadId → turn 行号索引（LRU，容量 TURN_INDEX_MAX_THREADS）。 */
   private readonly turnIndexes = new Map<string, ThreadTurnIndex>();
 
+  /** 批量写入缓冲：threadId → 待落盘行（含各自的 promise 兑现回调）。 */
+  private readonly buffers = new Map<
+    string,
+    {
+      lines: { serialized: string; resolve: () => void; reject: (err: Error) => void }[];
+      bytes: number;
+      timer?: NodeJS.Timeout;
+    }
+  >();
+
   /** 索引统计，供测试断言「不再全量扫描」。 */
   readonly turnIndexStats: TurnIndexStats = {
     rebuilds: 0,
@@ -81,6 +104,32 @@ export class TranscriptStore {
     return join(this.dataDir, "threads", `${threadIdToFileStem(threadId)}.ndjson`);
   }
 
+  private gzPath(threadId: string): string {
+    return `${this.filePath(threadId)}.gz`;
+  }
+
+  /** 读取 gzip 归档内容（不存在返回空串）。 */
+  private async readGzRaw(threadId: string): Promise<string> {
+    try {
+      const buf = await gunzipAsync(await readFile(this.gzPath(threadId)));
+      return buf.toString("utf8");
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code === "ENOENT") return "";
+      throw err;
+    }
+  }
+
+  /** 是否存在归档（压缩过的冷数据）。 */
+  private async hasGz(threadId: string): Promise<boolean> {
+    try {
+      await stat(this.gzPath(threadId));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   private enqueue(threadId: string, task: () => Promise<void>): Promise<void> {
     const prev = queues.get(threadId) ?? Promise.resolve();
     const next = prev.then(task, task);
@@ -88,22 +137,94 @@ export class TranscriptStore {
     return next;
   }
 
+  /**
+   * 批量写入（GAP-6）：行先进内存缓冲，promise 仍在落盘后兑现（口径不变）。
+   * flush 触发：非 delta 行随到随写（带走全部缓冲）；delta 缓冲满 64KB；
+   * 或 100ms 定时兜底。message.delta 是写放大主源（每 token 一行），
+   * 批量合并后写次数与数据量解耦；崩溃窗口 ≤100ms 的 delta 尾段，
+   * 由 drain() 在优雅关闭时排空。
+   */
   append(threadId: string, line: TranscriptLine): Promise<void> {
-    return this.enqueue(threadId, async () => {
-      await mkdir(join(this.dataDir, "threads"), { recursive: true });
-      await appendFile(this.filePath(threadId), `${JSON.stringify(line)}\n`, "utf8");
+    const serialized = `${JSON.stringify(line)}\n`;
+    const important = line.kind !== "runtime" || line.event.type !== "message.delta";
+    return new Promise<void>((resolve, reject) => {
+      let buf = this.buffers.get(threadId);
+      if (!buf) {
+        buf = { lines: [], bytes: 0 };
+        this.buffers.set(threadId, buf);
+      }
+      buf.lines.push({ serialized, resolve, reject });
+      buf.bytes += serialized.length;
+      if (important || buf.bytes >= FLUSH_BYTES) {
+        void this.flush(threadId);
+      } else if (!buf.timer) {
+        buf.timer = setTimeout(() => void this.flush(threadId), FLUSH_MS);
+        buf.timer.unref();
+      }
     });
   }
 
+  /**
+   * 批量灌入（sync 拉取回放）：先 flush 现有缓冲保序，再一次落盘。
+   * 逐行 await append 会每行各等一个 flush 窗口（N×100ms），批量场景必须用此。
+   */
+  async appendBatch(threadId: string, lines: TranscriptLine[]): Promise<void> {
+    if (lines.length === 0) return;
+    await this.flush(threadId);
+    await this.enqueue(threadId, async () => {
+      await mkdir(join(this.dataDir, "threads"), { recursive: true });
+      await appendFile(
+        this.filePath(threadId),
+        lines.map((l) => `${JSON.stringify(l)}\n`).join(""),
+        "utf8",
+      );
+    });
+  }
+
+  /** 把该 thread 的缓冲合并为一次 appendFile；多代缓冲经 enqueue 串行保序。 */
+  private flush(threadId: string): Promise<void> {
+    const buf = this.buffers.get(threadId);
+    if (!buf || buf.lines.length === 0) return Promise.resolve();
+    this.buffers.delete(threadId);
+    if (buf.timer) clearTimeout(buf.timer);
+    const batch = buf.lines;
+    return this.enqueue(threadId, async () => {
+      try {
+        await mkdir(join(this.dataDir, "threads"), { recursive: true });
+        await appendFile(
+          this.filePath(threadId),
+          batch.map((l) => l.serialized).join(""),
+          "utf8",
+        );
+        for (const l of batch) l.resolve();
+      } catch (err) {
+        for (const l of batch) l.reject(err instanceof Error ? err : new Error(String(err)));
+      }
+    });
+  }
+
+  /** 等该 thread 缓冲落盘（读取前调用，保证读到刚写入的行）。 */
+  private flushQuiet(threadId: string): Promise<void> {
+    return this.flush(threadId).catch(() => {});
+  }
+
+  /**
+   * 读取全部行。压缩归档（.ndjson.gz）与现用明文共存时合并读取：
+   * 归档内容必然更旧（压缩后才产生新明文），gz 前、明文后即为时间序。
+   * 读取前先 flush 本 thread 缓冲，保证写到读的一致性不受批量写入影响。
+   */
   async readAll(threadId: string): Promise<TranscriptLine[]> {
+    await this.flushQuiet(threadId);
+    let raw = "";
     try {
-      const raw = await readFile(this.filePath(threadId), "utf8");
-      return parseTranscriptLines(raw);
+      raw = await readFile(this.filePath(threadId), "utf8");
     } catch (err) {
       const code = (err as NodeJS.ErrnoException).code;
-      if (code === "ENOENT") return [];
-      throw err;
+      if (code !== "ENOENT") throw err;
     }
+    if (!raw && !(await this.hasGz(threadId))) return [];
+    const gzRaw = await this.readGzRaw(threadId);
+    return parseTranscriptLines(gzRaw + raw);
   }
 
   /**
@@ -122,6 +243,7 @@ export class TranscriptStore {
     threadId: string,
     turnId: string,
   ): Promise<{ sseId: string; event: RuntimeEvent }[]> {
+    await this.flushQuiet(threadId);
     const fp = this.filePath(threadId);
     let st: Awaited<ReturnType<typeof stat>>;
     try {
@@ -130,6 +252,17 @@ export class TranscriptStore {
       const code = (err as NodeJS.ErrnoException).code;
       if (code === "ENOENT") {
         this.turnIndexes.delete(threadId);
+        // 冷数据回落：明文不存在但 gzip 归档在——冷 thread 全量解析过滤，
+        // 不建行号索引（冷数据查询稀少，索引收益无意义）
+        if (await this.hasGz(threadId)) {
+          const lines = await this.readAll(threadId);
+          return lines
+            .filter(
+              (line): line is Extract<TranscriptLine, { kind: "runtime" }> =>
+                line.kind === "runtime" && line.event.turnId === turnId,
+            )
+            .map((line) => ({ sseId: line.sseId, event: line.event }));
+        }
         return [];
       }
       throw err;
@@ -236,20 +369,82 @@ export class TranscriptStore {
   }
 
   async clear(threadId: string): Promise<void> {
+    this.buffers.delete(threadId);
     await this.enqueue(threadId, async () => {
       // 文件删除后行号全部失效，索引一并重置
       this.turnIndexes.delete(threadId);
-      try {
-        await unlink(this.filePath(threadId));
-      } catch (err) {
-        const code = (err as NodeJS.ErrnoException).code;
-        if (code !== "ENOENT") throw err;
+      for (const fp of [this.filePath(threadId), this.gzPath(threadId)]) {
+        try {
+          await unlink(fp);
+        } catch (err) {
+          const code = (err as NodeJS.ErrnoException).code;
+          if (code !== "ENOENT") throw err;
+        }
       }
     });
   }
 
-  /** 等待各 thread 追加队列排空（优雅关闭）。 */
+  /** 优雅关闭：先把全部缓冲 flush 入队，再等各 thread 写队列排空。 */
   async drain(): Promise<void> {
+    await Promise.all([...this.buffers.keys()].map((threadId) => this.flush(threadId)));
     await Promise.all([...queues.values()]);
+  }
+
+  /**
+   * 冷数据压缩（GAP-6 轮转策略）：超龄（默认 7 天未写入）且够大的
+   * transcript 压缩为 <stem>.ndjson.gz 并删除明文。
+   *
+   * 与同步管道无耦合：sync/relay/HTTP 全部经 TranscriptStore 读取，
+   * 归档对读取方透明。明文再现（thread 复活）时新旧自然分段：
+   * gz 存旧、明文存新，合并读取保序；下次压缩把两段重新合并进单个 gz。
+   * 有内存缓冲或刚写入的 thread 跳过（mtime 新，天然不命中）。
+   */
+  async compressInactiveThreads(
+    maxAgeMs = COMPRESS_AGE_MS,
+    minBytes = COMPRESS_MIN_BYTES,
+    now = Date.now(),
+  ): Promise<{ compressed: string[]; bytesSaved: number }> {
+    const dir = join(this.dataDir, "threads");
+    let names: string[];
+    try {
+      names = await readdir(dir);
+    } catch {
+      return { compressed: [], bytesSaved: 0 };
+    }
+    const compressed: string[] = [];
+    let bytesSaved = 0;
+    for (const name of names) {
+      if (!name.endsWith(".ndjson")) continue;
+      const fp = join(dir, name);
+      let st: Awaited<ReturnType<typeof stat>>;
+      try {
+        st = await stat(fp);
+      } catch {
+        continue;
+      }
+      if (st.size < minBytes || now - st.mtimeMs < maxAgeMs) continue;
+      try {
+        const plain = await readFile(fp, "utf8");
+        // 与既有归档合并：归档是更旧的前缀，前旧后新拼接后重新压缩
+        const gzfp = `${fp}.gz`;
+        let prior = "";
+        try {
+          prior = (await gunzipAsync(await readFile(gzfp))).toString("utf8");
+        } catch {
+          /* 无既有归档或损坏：以明文为准 */
+        }
+        const merged = prior + plain;
+        const packed = await gzipAsync(Buffer.from(merged, "utf8"));
+        const tmp = `${gzfp}.${process.pid}.tmp`;
+        await writeFile(tmp, packed);
+        await rename(tmp, gzfp);
+        await unlink(fp);
+        compressed.push(name);
+        bytesSaved += st.size - packed.length;
+      } catch (err) {
+        console.warn(`transcript 压缩失败（${name}）`, err);
+      }
+    }
+    return { compressed, bytesSaved };
   }
 }
