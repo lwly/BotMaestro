@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { Project, Task, TaskSetupState } from "@botmaestro/protocol";
+import type { BotMeta, Project, Task, TaskSetupState, TeamMeta } from "@botmaestro/protocol";
 import {
   computeTaskChange,
   createSchedule,
@@ -12,7 +12,13 @@ import {
 } from "../api.js";
 import { useDialogEscape } from "../hooks/useDialogEscape.js";
 
-type Props = { open: boolean; onClose: () => void; projects: Project[] };
+type Props = {
+  open: boolean;
+  onClose: () => void;
+  projects: Project[];
+  bots: BotMeta[];
+  teams: TeamMeta[];
+};
 
 const COLUMNS: Array<{ key: Task["status"]; label: string }> = [
   { key: "pending", label: "待办" },
@@ -38,7 +44,7 @@ const SETUP_STATE_LABEL: Record<TaskSetupState, string> = {
  * 状态流转/依赖校验在 harness（protocol 单点规则），UI 只发起动作。
  * 页面下方是定时任务（TECH §8）：创建时明确提示无人值守沿用会话当前权限模式。
  */
-export function TaskBoardModal({ open, onClose, projects }: Props) {
+export function TaskBoardModal({ open, onClose, projects, bots, teams }: Props) {
   const [tasks, setTasks] = useState<Task[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -46,7 +52,8 @@ export function TaskBoardModal({ open, onClose, projects }: Props) {
   const [projectId, setProjectId] = useState(projects[0]?.id ?? "");
   const [title, setTitle] = useState("");
   const [detail, setDetail] = useState("");
-  const [targetId, setTargetId] = useState("");
+  /** 执行对象：`bot:<id>` / `team:<id>`，下拉框单值编码类型与 id。 */
+  const [target, setTarget] = useState("");
   const [schedules, setSchedules] = useState<Awaited<ReturnType<typeof listSchedules>>>([]);
   const [schedFormOpen, setSchedFormOpen] = useState(false);
   const [schedSessionId, setSchedSessionId] = useState("");
@@ -86,14 +93,16 @@ export function TaskBoardModal({ open, onClose, projects }: Props) {
   };
 
   const submitCreate = (): void => {
-    if (!projectId || !title.trim() || !targetId.trim()) return;
+    const sep = target.indexOf(":");
+    const targetType = target.slice(0, sep) as "bot" | "team";
+    const targetId = target.slice(sep + 1);
+    if (!projectId || !title.trim() || !targetId) return;
     setError(null);
-    void createTask({ projectId, title: title.trim(), detail: detail.trim() || undefined, targetId: targetId.trim() })
+    void createTask({ projectId, title: title.trim(), detail: detail.trim() || undefined, targetType, targetId })
       .then((task) => {
         setMessage(`已创建任务「${task.title}」（宿主会话 ${task.sessionId}）`);
         setTitle("");
         setDetail("");
-        setTargetId("");
         setCreating(false);
         reload();
       })
@@ -224,8 +233,30 @@ export function TaskBoardModal({ open, onClose, projects }: Props) {
                   </select>
                 </label>
                 <label className="field">
-                  <span className="field-label">执行 Bot（id）</span>
-                  <input value={targetId} onChange={(e) => setTargetId(e.target.value)} placeholder="bot-id" />
+                  <span className="field-label">执行对象</span>
+                  <select value={target} onChange={(e) => setTarget(e.target.value)}>
+                    <option value="" disabled>
+                      选择 Bot 或小队
+                    </option>
+                    {bots.length > 0 && (
+                      <optgroup label="Bot">
+                        {bots.map((b) => (
+                          <option key={b.id} value={`bot:${b.id}`}>
+                            {b.name}
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
+                    {teams.length > 0 && (
+                      <optgroup label="小队">
+                        {teams.map((t) => (
+                          <option key={t.id} value={`team:${t.id}`}>
+                            {t.name}
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
+                  </select>
                 </label>
               </div>
               <label className="field">
@@ -240,7 +271,7 @@ export function TaskBoardModal({ open, onClose, projects }: Props) {
                 <button type="button" className="secondary" onClick={() => setCreating(false)}>
                   取消
                 </button>
-                <button type="button" disabled={!projectId || !title.trim() || !targetId.trim()} onClick={submitCreate}>
+                <button type="button" disabled={!projectId || !title.trim() || !target} onClick={submitCreate}>
                   创建任务
                 </button>
               </div>

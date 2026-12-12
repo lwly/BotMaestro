@@ -456,6 +456,12 @@ export function useWorkspace() {
     [loadSessions],
   );
 
+  /** 重新拉取当前项目会话（首条消息后服务端自动改标题，立即同步侧栏）。 */
+  const refreshSessions = useCallback(async () => {
+    const pid = activeProjectIdRef.current;
+    if (pid) await loadSessions(pid).catch(() => {});
+  }, [loadSessions]);
+
   /** P1 仅露出重命名（F-SS-01）。 */
   const renameSession = useCallback(async (sessionId: string, name: string) => {
     setError(null);
@@ -698,6 +704,7 @@ export function useWorkspace() {
     deleteProject,
     createSession,
     renameSession,
+    refreshSessions,
     patchSession,
     deleteSession,
     saveBot,

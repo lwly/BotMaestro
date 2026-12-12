@@ -12,45 +12,35 @@ const props = defineProps<Props>();
 const theme = useTheme();
 
 const isUser = computed(() => props.item.kind === "user");
-/** V7 气泡半径：用户 18/18/6/18，助手 18/18/18/6（对话方向尖角）。 */
-const bubbleRadius = computed(() =>
-  isUser.value ? "18px 18px 6px 18px" : "18px 18px 18px 6px",
-);
 const mdHtml = computed(() =>
   props.item.kind === "assistant" ? mdToHtml(props.item.text, theme.value.text) : "",
 );
 </script>
 
 <template>
-  <view
-    class="row"
-    :style="{ justifyContent: isUser ? 'flex-end' : 'flex-start' }"
-  >
+  <!-- V8：用户为右侧中性灰胶囊；助手无气泡，正文铺满阅读宽度 -->
+  <view class="row" :class="isUser ? 'rowUser' : 'rowBot'">
     <view
+      v-if="isUser"
       class="bubble"
-      :style="{
-        backgroundColor: isUser ? theme.userBubble : theme.botBubble,
-        borderWidth: isUser ? 0 : 1,
-        borderColor: isUser ? 'transparent' : theme.mbBorder,
-        borderRadius: bubbleRadius,
-      }"
+      :style="{ backgroundColor: theme.userBubble }"
     >
-      <text v-if="isUser" class="userText">{{ item.text }}</text>
-      <template v-else>
-        <rich-text class="md" :nodes="mdHtml" />
-        <text
-          v-if="item.kind === 'assistant' && item.streaming"
-          class="cursor"
-          :style="{ color: theme.textDim }"
-        >▍</text>
-        <text
-          v-if="item.kind === 'assistant' && item.failedMessage"
-          class="failed"
-          :style="{ color: theme.danger }"
-        >
-          ⚠ {{ item.failedMessage }}
-        </text>
-      </template>
+      <text class="userText" :style="{ color: theme.text }">{{ item.text }}</text>
+    </view>
+    <view v-else class="bot">
+      <rich-text class="md" :nodes="mdHtml" />
+      <text
+        v-if="item.kind === 'assistant' && item.streaming"
+        class="cursor"
+        :style="{ color: theme.textSub }"
+      >▍</text>
+      <text
+        v-if="item.kind === 'assistant' && item.failedMessage"
+        class="failed"
+        :style="{ color: theme.dangerText }"
+      >
+        {{ item.failedMessage }}
+      </text>
     </view>
   </view>
 </template>
@@ -59,27 +49,38 @@ const mdHtml = computed(() =>
 .row {
   display: flex;
   flex-direction: row;
-  padding: 0 14px;
-  margin-top: 8px;
+  padding: 0 16px;
+  margin-top: 18px;
+}
+.rowUser {
+  justify-content: flex-end;
+}
+.rowBot {
+  justify-content: flex-start;
 }
 .bubble {
   max-width: 82%;
-  padding: 10px 14px;
+  padding: 10px 16px;
+  border-radius: 20px;
+}
+.bot {
+  flex: 1;
+  min-width: 0;
 }
 .userText {
-  color: #ffffff;
   font-size: 15px;
-  line-height: 21px;
+  line-height: 22px;
 }
 .md {
   font-size: 15px;
+  line-height: 1.65;
 }
 .cursor {
-  color: #636b82;
   font-size: 13px;
 }
 .failed {
+  display: block;
   font-size: 13px;
-  margin-top: 4px;
+  margin-top: 6px;
 }
 </style>

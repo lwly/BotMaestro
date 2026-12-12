@@ -46,7 +46,8 @@ export function httpPost(
   });
 }
 
-async function bootstrapAfterReady(): Promise<void> {
+/** 重新拉取项目/会话列表（如首条消息后服务端自动改了会话标题）。 */
+export async function refreshBootstrap(): Promise<void> {
   const c = client;
   if (!c) return;
   try {
@@ -61,6 +62,12 @@ async function bootstrapAfterReady(): Promise<void> {
   } catch {
     /* bootstrap 失败不阻塞：会话页进入时再拉 */
   }
+}
+
+async function bootstrapAfterReady(): Promise<void> {
+  const c = client;
+  if (!c) return;
+  await refreshBootstrap();
   try {
     await c.rpc("events.subscribe", { since: currentSinceMap() });
   } catch {

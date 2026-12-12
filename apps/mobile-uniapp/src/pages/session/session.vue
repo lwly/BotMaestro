@@ -9,7 +9,7 @@ import ToolChip from "../../components/ToolChip.vue";
 import ApprovalCard from "../../components/ApprovalCard.vue";
 import { useMobileStore, type ChatItem } from "../../lib/store";
 import { showAppToast } from "../../lib/toast";
-import { getRelayClient } from "../../lib/connection";
+import { getRelayClient, refreshBootstrap } from "../../lib/connection";
 import type { HistoryLine } from "@botmaestro/protocol";
 
 /**
@@ -72,6 +72,8 @@ async function send(): Promise<void> {
   }
   busy.value = true;
   notice.value = null;
+  // 仍是默认名（= 对象名）时，电脑端会以首句摘要改名；发完拉一次列表同步标题
+  const untitled = session.value?.session.name === session.value?.target.name;
   try {
     store.markSent(sessionId.value, text);
     input.value = "";
@@ -80,6 +82,7 @@ async function send(): Promise<void> {
       text,
     })) as { turnId: string };
     store.markBusyTurn(sessionId.value, result.turnId);
+    if (untitled) void refreshBootstrap();
   } catch (err) {
     notice.value = err instanceof Error ? err.message : "发送失败";
   } finally {
@@ -139,14 +142,14 @@ function goBack(): void {
   <view class="page" :style="{ backgroundColor: theme.bg }">
     <view
       class="topBar"
-      :style="{ backgroundColor: theme.panel, borderBottomColor: theme.border }"
+      :style="{ backgroundColor: theme.bg, borderBottomColor: theme.border }"
     >
-      <view class="backBtn" @click="goBack">
-        <text :style="{ color: theme.primary, fontSize: '15px' }">‹ 返回</text>
+      <view class="backBtn" aria-label="返回" @click="goBack">
+        <text class="backIcon" :style="{ color: theme.text }">‹</text>
       </view>
-      <view style="flex: 1">
+      <view class="topCenter">
         <text class="topTitle" :style="{ color: theme.text }">
-          {{ session?.target.name ?? "会话" }}
+          {{ session?.session.name ?? "会话" }}
         </text>
         <text
           v-if="session && session.session.targetType === 'team' && 'memberBotIds' in session.target"
@@ -181,7 +184,7 @@ function goBack(): void {
         scroll-with-animation
       >
         <view v-if="hasMore" class="loadMore" @click="loadMore">
-          <text :style="{ color: theme.primary, fontSize: '13px' }">加载更早的消息</text>
+          <text :style="{ color: theme.textDim, fontSize: '13px' }">加载更早的消息</text>
         </view>
         <view v-if="messages.length === 0" class="empty">
           <text :style="{ color: theme.textDim }">还没有消息，发送第一条指令吧</text>
@@ -206,52 +209,51 @@ function goBack(): void {
         </template>
       </scroll-view>
 
-      <view
-        class="inputBar"
-        :style="{ backgroundColor: theme.panel, borderTopColor: theme.border }"
-      >
-        <!-- V7 胶囊输入：radius 999 + input 底色 -->
-        <textarea
-          class="input"
-          :value="input"
-          :placeholder="busyTurn ? '生成中…' : '输入消息…'"
-          placeholder-style="color:#636b82"
-          :disabled="Boolean(busyTurn) || busy"
-          :maxlength="-1"
-          :style="{
-            color: theme.text,
-            backgroundColor: theme.input,
-            borderColor: theme.border,
-          }"
-          @input="onTextInput"
-        />
-        <!-- 停止：生成中才出现，danger 描边方块（V7 composer 同款） -->
+      <view class="inputBar" :style="{ backgroundColor: theme.bg }">
+        <!-- V8 输入卡：圆角 24 卡片内嵌输入与发送，与桌面端 composer 同构 -->
         <view
-          v-if="busyTurn"
-          class="stopBtn"
-          :style="{ backgroundColor: theme.dangerSoft, borderColor: theme.danger }"
-          @click="stop"
+          class="composer"
+          :style="{ backgroundColor: theme.card, borderColor: theme.borderStrong }"
         >
-          <text class="stopIcon" :style="{ color: theme.dangerText }">■</text>
-        </view>
-        <!-- 发送：44×44 主色圆形 -->
-        <view
-          class="sendBtn"
-          :style="{
-            backgroundColor:
-              input.trim() && !busyTurn && !busy ? theme.primary : theme.input,
-          }"
-          @click="send"
-        >
-          <text
-            class="sendIcon"
-            :style="{
-              color:
-                input.trim() && !busyTurn ? theme.primaryText : theme.textDim,
-            }"
+          <textarea
+            class="input"
+            :value="input"
+            :placeholder="busyTurn ? '生成中…' : '输入消息…'"
+            :placeholder-style="`color:${theme.textSub}`"
+            :disabled="Boolean(busyTurn) || busy"
+            :maxlength="-1"
+            auto-height
+            :style="{ color: theme.text }"
+            @input="onTextInput"
+          />
+          <!-- 停止：生成中才出现，描边圆钮 -->
+          <view
+            v-if="busyTurn"
+            class="stopBtn"
+            :style="{ borderColor: theme.borderStrong }"
+            @click="stop"
           >
-            ↑
-          </text>
+            <view class="stopIcon" :style="{ backgroundColor: theme.text }" />
+          </view>
+          <!-- 发送：单色反相圆钮 -->
+          <view
+            class="sendBtn"
+            :style="{
+              backgroundColor:
+                input.trim() && !busyTurn && !busy ? theme.primary : theme.input,
+            }"
+            @click="send"
+          >
+            <text
+              class="sendIcon"
+              :style="{
+                color:
+                  input.trim() && !busyTurn ? theme.primaryText : theme.textDim,
+              }"
+            >
+              ↑
+            </text>
+          </view>
         </view>
       </view>
     </view>
@@ -260,7 +262,7 @@ function goBack(): void {
 
 <style scoped>
 .page {
-  flex: 1;
+  height: 100vh;
   display: flex;
   flex-direction: column;
   padding-top: var(--status-bar-height);
@@ -270,47 +272,47 @@ function goBack(): void {
   display: flex;
   flex-direction: row;
   align-items: center;
-  padding: 12px 14px;
+  padding: 4px 8px;
+  min-height: 52px;
   border-bottom-width: 1px;
   border-bottom-style: solid;
 }
 .backBtn {
-  padding: 0 6px;
-  margin-right: 4px;
-  min-height: 44px;
+  width: 44px;
+  height: 44px;
   display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.backIcon {
+  font-size: 30px;
+  line-height: 30px;
+  margin-top: -4px;
+}
+.topCenter {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
   align-items: center;
 }
 .topTitle {
   font-weight: 600;
-  font-size: 15px;
+  font-size: 16px;
 }
 .topSub {
   font-size: 11px;
-}
-.stopBtn {
-  border-width: 1px;
-  border-style: solid;
-  border-radius: 12px;
-  width: 44px;
-  height: 44px;
-  margin-left: 8px;
-  align-items: center;
-  justify-content: center;
-  display: flex;
-}
-.stopIcon {
-  font-size: 14px;
+  margin-top: 1px;
 }
 .notice {
   font-size: 12px;
-  padding: 4px 12px;
+  padding: 6px 16px;
 }
 .systemNote {
   display: block;
   text-align: center;
   font-size: 12px;
-  padding: 6px 16px;
+  padding: 10px 24px 0;
 }
 .body {
   flex: 1;
@@ -326,6 +328,7 @@ function goBack(): void {
 }
 .list {
   flex: 1;
+  padding-bottom: 12px;
 }
 .loadMore {
   padding: 12px;
@@ -334,33 +337,52 @@ function goBack(): void {
   justify-content: center;
 }
 .empty {
-  margin-top: 60px;
+  margin-top: 80px;
   display: flex;
   justify-content: center;
 }
 .inputBar {
+  padding: 6px 12px calc(10px + env(safe-area-inset-bottom));
+}
+.composer {
   display: flex;
   flex-direction: row;
   align-items: flex-end;
-  padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
-  border-top-width: 1px;
-  border-top-style: solid;
+  border-width: 1px;
+  border-style: solid;
+  border-radius: 24px;
+  padding: 6px 6px 6px 16px;
 }
 .input {
   flex: 1;
+  min-height: 24px;
+  max-height: 120px;
+  padding: 9px 0;
+  font-size: 15px;
+  line-height: 22px;
+  background-color: transparent;
+}
+.stopBtn {
   border-width: 1px;
   border-style: solid;
-  border-radius: 999px;
-  padding: 10px 16px;
-  max-height: 110px;
-  font-size: 15px;
-  min-height: 44px;
+  border-radius: 20px;
+  width: 40px;
+  height: 40px;
+  margin-left: 6px;
+  align-items: center;
+  justify-content: center;
+  display: flex;
+}
+.stopIcon {
+  width: 11px;
+  height: 11px;
+  border-radius: 2px;
 }
 .sendBtn {
-  width: 44px;
-  height: 44px;
-  border-radius: 22px;
-  margin-left: 8px;
+  width: 40px;
+  height: 40px;
+  border-radius: 20px;
+  margin-left: 6px;
   align-items: center;
   justify-content: center;
   display: flex;

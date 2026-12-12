@@ -2,7 +2,7 @@
   "pages": [
     {
       "path": "pages/index/index",
-      "style": { "navigationStyle": "custom", "backgroundColor": "#12141c" }
+      "style": { "navigationStyle": "custom", "backgroundColor": "#191919" }
     },
     {
       "path": "pages/pair/pair",
@@ -30,9 +30,9 @@
     }
   ],
   "tabBar": {
-    "color": "#636b82",
-    "selectedColor": "#a5b1ff",
-    "backgroundColor": "#181b25",
+    "color": "#707070",
+    "selectedColor": "#ececec",
+    "backgroundColor": "#191919",
     "borderStyle": "black",
     "list": [
       { "pagePath": "pages/sessions/sessions", "text": "会话" },
@@ -45,6 +45,6 @@
     "navigationBarTextStyle": "black",
     "navigationBarTitleText": "BotMaestro",
     "navigationBarBackgroundColor": "#ffffff",
-    "backgroundColor": "#12141c"
+    "backgroundColor": "#191919"
   }
 }

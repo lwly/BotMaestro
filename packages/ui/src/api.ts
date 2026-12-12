@@ -718,6 +718,7 @@ export async function createTask(input: {
   projectId: string;
   title: string;
   detail?: string;
+  targetType: "bot" | "team";
   targetId: string;
 }): Promise<Task> {
   const res = await apiFetch(`${API}/tasks`, {

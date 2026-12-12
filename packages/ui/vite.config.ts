@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { resolveDataDir } from "@botmaestro/protocol";
+import { profileDefaults, resolveDataDir, resolveProfile } from "@botmaestro/protocol";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
 
@@ -42,7 +42,7 @@ export default defineConfig({
     port: 5173,
     proxy: {
       "/api": {
-        target: "http://127.0.0.1:8799",
+        target: `http://127.0.0.1:${process.env.BOTMAESTRO_PORT?.trim() || profileDefaults(resolveProfile()).port}`,
         changeOrigin: true,
         rewrite: (path) => path.replace(/^\/api/, ""),
       },

@@ -67,7 +67,7 @@ function repair(): void {
 
     <view class="actions">
       <view class="btn" :style="{ backgroundColor: theme.primary }" @click="repair">
-        <text class="btnTextPrimary">+ 添加设备（重新配对）</text>
+        <text class="btnTextPrimary" :style="{ color: theme.primaryText }">+ 添加设备（重新配对）</text>
       </view>
       <view
         class="btn"
@@ -148,7 +148,6 @@ function repair(): void {
   margin-bottom: 12px;
 }
 .btnTextPrimary {
-  color: #ffffff;
   font-weight: 600;
 }
 .btnTextDanger {

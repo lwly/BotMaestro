@@ -185,23 +185,24 @@ onShow(() => syncApprovalBadge(hasPendingApproval.value));
 
 <template>
   <view class="page" :style="{ backgroundColor: theme.bg }">
-    <view
-      class="header"
-      :style="{ backgroundColor: theme.panel, borderBottomColor: theme.border }"
-    >
+    <!-- V8 大标题头：标题 + 设备状态副行，右侧单色圆钮新建 -->
+    <view class="header" :style="{ backgroundColor: theme.bg }">
       <view class="headerLeft">
-        <view
-          class="dot"
-          :style="{
-            backgroundColor:
-              store.device?.online && store.connection === 'online'
-                ? theme.ok
-                : theme.textDim,
-          }"
-        />
-        <text class="deviceName" :style="{ color: theme.text }">
-          {{ store.device?.deviceName ?? "未绑定设备" }}
-        </text>
+        <text class="pageTitle" :style="{ color: theme.text }">会话</text>
+        <view class="deviceRow">
+          <view
+            class="dot"
+            :style="{
+              backgroundColor:
+                store.device?.online && store.connection === 'online'
+                  ? theme.ok
+                  : theme.textDim,
+            }"
+          />
+          <text class="deviceName" :style="{ color: theme.textDim }">
+            {{ store.device?.deviceName ?? "未绑定设备" }}
+          </text>
+        </view>
       </view>
       <view
         class="createBtn"
@@ -214,7 +215,7 @@ onShow(() => syncApprovalBadge(hasPendingApproval.value));
         }"
         @click="openCreate"
       >
-        <text class="createBtnText">＋ 新会话</text>
+        <text class="createBtnText" :style="{ color: theme.primaryText }">＋</text>
       </view>
     </view>
     <ConnectionBanner />
@@ -238,12 +239,12 @@ onShow(() => syncApprovalBadge(hasPendingApproval.value));
           <view
             v-if="row.kind === 'project'"
             class="projectRow"
-            :style="{ backgroundColor: theme.bg, borderBottomColor: theme.border }"
+            :style="{ backgroundColor: theme.bg }"
           >
-            <text class="caret" :style="{ color: theme.textDim }">
+            <text class="caret" :style="{ color: theme.textSub }">
               {{ !collapsed[row.project.id] ? "▾" : "▸" }}
             </text>
-            <text class="projectName" :style="{ color: theme.text }">
+            <text class="projectName" :style="{ color: theme.textDim }">
               {{ row.project.name }}
             </text>
             <view
@@ -253,52 +254,35 @@ onShow(() => syncApprovalBadge(hasPendingApproval.value));
             >
               <text class="badgeText">{{ row.unreadTotal }}</text>
             </view>
-            <text :style="{ color: theme.textDim, fontSize: '13px' }">{{ row.count }}</text>
+            <text :style="{ color: theme.textSub, fontSize: '12px' }">{{ row.count }}</text>
           </view>
 
           <!-- 会话叶子 -->
           <view
             v-else
             class="sessionRow"
-            :style="{
-              backgroundColor: theme.card,
-              borderBottomColor: theme.border,
-            }"
+            hover-class="sessionRowHover"
+            :style="{ backgroundColor: theme.bg }"
           >
             <view style="flex: 1">
               <view class="nameRow">
                 <text class="sessionName" :style="{ color: theme.text }">
-                  {{ row.summary.target.name }}
+                  {{ row.summary.session.name }}
                 </text>
                 <view
+                  v-if="row.summary.session.targetType === 'team'"
                   class="typeTag"
-                  :style="{
-                    backgroundColor:
-                      row.summary.session.targetType === 'team' ? theme.card : theme.primary,
-                    borderColor: theme.border,
-                  }"
+                  :style="{ borderColor: theme.borderStrong }"
                 >
-                  <text
-                    :style="{
-                      color:
-                        row.summary.session.targetType === 'team'
-                          ? theme.textDim
-                          : theme.primaryText,
-                      fontSize: '10px',
-                    }"
-                  >
-                    {{ row.summary.session.targetType === "team" ? "小队" : "Bot" }}
-                  </text>
+                  <text :style="{ color: theme.textDim, fontSize: '10px' }">小队</text>
                 </view>
-                <view
+                <text
                   v-if="engineOf(row.summary)"
-                  class="typeTag"
-                  :style="{ backgroundColor: theme.input, borderColor: theme.border }"
+                  class="engineText"
+                  :style="{ color: theme.textSub }"
                 >
-                  <text :style="{ color: theme.textDim, fontSize: '10px' }">
-                    {{ engineOf(row.summary) }}
-                  </text>
-                </view>
+                  {{ engineOf(row.summary) }}
+                </text>
                 <!-- 待审批：warn 圆点（V7 视觉，原生 tabbar 用「!」文字角标兜底） -->
                 <view
                   v-if="row.summary.approvalPending"
@@ -310,7 +294,7 @@ onShow(() => syncApprovalBadge(hasPendingApproval.value));
                 {{ lastMessageOf(row.summary.session.id) ?? row.summary.preview ?? "暂无消息" }}
               </text>
             </view>
-            <text class="time" :style="{ color: theme.textDim }">
+            <text class="time" :style="{ color: theme.textSub }">
               {{ relativeTime(row.summary.session.createdAt) }}
             </text>
             <view
@@ -332,7 +316,7 @@ onShow(() => syncApprovalBadge(hasPendingApproval.value));
     <view v-if="createOpen" class="modalMask" @click="createOpen = false">
       <view
         class="modalCard"
-        :style="{ backgroundColor: theme.panel, borderColor: theme.border }"
+        :style="{ backgroundColor: theme.card, borderColor: theme.border }"
         @click.stop
       >
         <text class="modalTitle" :style="{ color: theme.text }">新建会话</text>
@@ -344,7 +328,7 @@ onShow(() => syncApprovalBadge(hasPendingApproval.value));
             :key="p.id"
             class="chip"
             :style="{
-              backgroundColor: p.id === createProject ? theme.primary : theme.bg,
+              backgroundColor: p.id === createProject ? theme.primary : theme.input,
               borderColor: theme.border,
             }"
             @click="createProject = p.id"
@@ -367,7 +351,7 @@ onShow(() => syncApprovalBadge(hasPendingApproval.value));
             :key="t"
             class="chip"
             :style="{
-              backgroundColor: t === createType ? theme.primary : theme.bg,
+              backgroundColor: t === createType ? theme.primary : theme.input,
               borderColor: theme.border,
             }"
             @click="
@@ -408,7 +392,7 @@ onShow(() => syncApprovalBadge(hasPendingApproval.value));
             @click="createTargetId = t.id"
           >
             <view class="targetAvatar" :style="{ backgroundColor: theme.primary }">
-              <text class="targetAvatarText">{{ t.name.slice(0, 1) }}</text>
+              <text class="targetAvatarText" :style="{ color: theme.primaryText }">{{ t.name.slice(0, 1) }}</text>
             </view>
             <text class="targetName" :style="{ color: theme.text }">{{ t.name }}</text>
             <text v-if="t.id === createTargetId" :style="{ color: theme.primary, fontSize: '14px' }">✓</text>
@@ -422,10 +406,10 @@ onShow(() => syncApprovalBadge(hasPendingApproval.value));
           class="nameInput"
           :value="createName"
           placeholder="如：本周排期讨论"
-          placeholder-style="color:#636b82"
+          :placeholder-style="`color:${theme.textSub}`"
           maxlength="100"
           :style="{
-            backgroundColor: theme.bg,
+            backgroundColor: theme.input,
             borderColor: theme.border,
             color: theme.text,
           }"
@@ -442,7 +426,7 @@ onShow(() => syncApprovalBadge(hasPendingApproval.value));
         <view class="modalActions">
           <view
             class="modalBtn"
-            :style="{ backgroundColor: theme.bg, borderColor: theme.border }"
+            :style="{ backgroundColor: 'transparent', borderColor: theme.borderStrong }"
             @click="createOpen = false"
           >
             <text :style="{ color: theme.text, fontSize: '14px' }">取消</text>
@@ -479,40 +463,47 @@ onShow(() => syncApprovalBadge(hasPendingApproval.value));
 .header {
   display: flex;
   flex-direction: row;
-  align-items: center;
+  align-items: flex-end;
   justify-content: space-between;
-  padding: 14px 16px;
-  border-bottom-width: 1px;
-  border-bottom-style: solid;
+  padding: 18px 20px 10px;
 }
 .headerLeft {
   display: flex;
+  flex-direction: column;
+}
+.pageTitle {
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -0.5px;
+}
+.deviceRow {
+  display: flex;
   flex-direction: row;
   align-items: center;
+  margin-top: 4px;
 }
 .dot {
-  width: 10px;
-  height: 10px;
-  border-radius: 5px;
-  margin-right: 8px;
+  width: 7px;
+  height: 7px;
+  border-radius: 4px;
+  margin-right: 6px;
 }
 .deviceName {
-  font-weight: 600;
-  font-size: 15px;
+  font-size: 13px;
 }
 .createBtn {
-  padding: 8px 12px;
-  min-height: 44px;
-  border-radius: 10px;
+  width: 40px;
+  height: 40px;
+  border-radius: 20px;
   align-items: center;
   display: flex;
   justify-content: center;
   box-sizing: border-box;
 }
 .createBtnText {
-  color: #ffffff;
-  font-size: 13px;
-  font-weight: 600;
+  font-size: 22px;
+  line-height: 22px;
+  font-weight: 400;
 }
 .list {
   flex: 1;
@@ -521,29 +512,34 @@ onShow(() => syncApprovalBadge(hasPendingApproval.value));
   display: flex;
   flex-direction: row;
   align-items: center;
-  padding: 12px 14px;
-  border-bottom-width: 1px;
-  border-bottom-style: solid;
+  padding: 18px 20px 6px;
 }
 .caret {
   font-size: 11px;
   width: 12px;
 }
 .projectName {
-  font-weight: 700;
-  font-size: 15px;
-  margin-left: 6px;
+  font-weight: 500;
+  font-size: 13px;
+  margin-left: 4px;
   flex: 1;
 }
 .sessionRow {
   display: flex;
   flex-direction: row;
   align-items: center;
-  padding: 13px 16px;
-  border-bottom-width: 1px;
-  border-bottom-style: solid;
+  margin: 0 8px;
+  padding: 11px 12px;
+  border-radius: 12px;
   min-height: 56px;
   box-sizing: border-box;
+}
+.sessionRowHover {
+  opacity: 0.6;
+}
+.engineText {
+  font-size: 11px;
+  margin-left: 6px;
 }
 .approveDot {
   width: 9px;
@@ -557,7 +553,7 @@ onShow(() => syncApprovalBadge(hasPendingApproval.value));
   align-items: center;
 }
 .sessionName {
-  font-weight: 600;
+  font-weight: 500;
   font-size: 15px;
 }
 .typeTag {
@@ -608,10 +604,10 @@ onShow(() => syncApprovalBadge(hasPendingApproval.value));
 }
 .modalCard {
   width: 100%;
-  border-radius: 12px;
+  border-radius: 20px;
   border-width: 1px;
   border-style: solid;
-  padding: 18px;
+  padding: 20px;
 }
 .modalTitle {
   font-size: 16px;
@@ -662,7 +658,6 @@ onShow(() => syncApprovalBadge(hasPendingApproval.value));
   margin-right: 8px;
 }
 .targetAvatarText {
-  color: #ffffff;
   font-weight: 700;
   font-size: 13px;
 }
@@ -684,8 +679,8 @@ onShow(() => syncApprovalBadge(hasPendingApproval.value));
   margin-top: 18px;
 }
 .modalBtn {
-  padding: 8px 16px;
-  border-radius: 10px;
+  padding: 10px 18px;
+  border-radius: 999px;
   border-width: 1px;
   border-style: solid;
   margin-left: 10px;

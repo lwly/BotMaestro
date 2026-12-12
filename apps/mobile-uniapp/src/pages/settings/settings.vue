@@ -136,7 +136,7 @@ function goBack(): void {
         class="input"
         v-model="relayUrl"
         placeholder="ws://127.0.0.1:8790/ws"
-        placeholder-style="color:#636b82"
+        :placeholder-style="`color:${theme.textSub}`"
         :style="{
           color: theme.text,
           backgroundColor: theme.input,
@@ -145,7 +145,7 @@ function goBack(): void {
         @input="onRelayInput"
       />
       <view class="saveBtn" :style="{ backgroundColor: theme.primary }" @click="saveRelayUrl">
-        <text class="saveBtnText">保存云端地址</text>
+        <text class="saveBtnText" :style="{ color: theme.primaryText }">保存云端地址</text>
       </view>
       <view
         class="resetBtn"
@@ -257,7 +257,6 @@ function goBack(): void {
   display: flex;
 }
 .saveBtnText {
-  color: #ffffff;
   font-weight: 600;
 }
 .resetBtn {

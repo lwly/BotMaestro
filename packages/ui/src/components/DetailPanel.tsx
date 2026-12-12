@@ -1,3 +1,4 @@
+import { Icon } from "./Icon.js";
 import type {
   BotMeta,
   ProbeResult,
@@ -73,7 +74,7 @@ function SpSec({
           onClick={() => setOpen((v) => !v)}
         >
           <span className={`chev${open ? " open" : ""}`} aria-hidden="true">
-            ▸
+            <Icon name="chevron" size={12} />
           </span>
           {title}
         </button>

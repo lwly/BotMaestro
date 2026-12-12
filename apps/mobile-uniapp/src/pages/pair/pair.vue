@@ -26,13 +26,13 @@ const error = ref<string | null>(null);
 const relayHttpBase = ref(resolveRelayHttpBase());
 const relayHttpQuery = ref(resolveRelayHttpQuery());
 
-// 英雄区渐变：深色径向辉光 / 浅色顶部主色晕染（V7 redesign 同款观感）
+// 英雄区渐变：深色径向辉光 / 浅色顶部主色晕染（V8 中性微光）
 const heroBackground = computed(() => ({
   backgroundColor: theme.value.bg,
   backgroundImage:
     scheme.value === "dark"
-      ? "radial-gradient(120% 90% at 50% -10%, rgba(124, 138, 255, 0.2), transparent 60%)"
-      : "linear-gradient(180deg, rgba(75, 91, 216, 0.1), transparent 70%)",
+      ? "radial-gradient(120% 90% at 50% -10%, rgba(255, 255, 255, 0.06), transparent 60%)"
+      : "linear-gradient(180deg, rgba(0, 0, 0, 0.03), transparent 70%)",
 }));
 
 // 6 格展示：code 按位拆分，空位显示占位点
@@ -47,8 +47,8 @@ function cellStyle(index: number): Record<string, string> {
     status.value === "idle" && codeFocus.value && index === code.value.length;
   const glow =
     scheme.value === "dark"
-      ? "rgba(124, 138, 255, 0.25)"
-      : "rgba(75, 91, 216, 0.25)";
+      ? "rgba(255, 255, 255, 0.12)"
+      : "rgba(0, 0, 0, 0.08)";
   return {
     backgroundColor: isActive ? t.input : t.input,
     borderColor: isActive ? t.primary : t.border,
@@ -200,15 +200,11 @@ function gotoSettings(): void {
 
 <template>
   <view class="container" :style="heroBackground">
-    <!-- V7 英雄区：图标卡 + 标题 + 主色锚点 -->
-    <view
-      class="iconCard"
-      :style="{ backgroundColor: theme.card, borderColor: theme.border }"
-    >
-      <text class="iconGlyph" :style="{ color: theme.accentText }">⌘</text>
+    <!-- V8 英雄区：品牌字标（与桌面侧栏同款）+ 标题 -->
+    <view class="iconCard" :style="{ backgroundColor: theme.primary }">
+      <text class="iconGlyph" :style="{ color: theme.primaryText }">B</text>
     </view>
     <text class="title" :style="{ color: theme.text }">BotMaestro</text>
-    <view class="anchor" :style="{ backgroundColor: theme.primary }" />
     <text class="slogan" :style="{ color: theme.textDim }">
       远程指挥你电脑上的 AI 团队
     </text>
@@ -248,7 +244,7 @@ function gotoSettings(): void {
       <input
         class="keyInput"
         placeholder="加密密钥（扫码自动填入）"
-        placeholder-style="color:#636b82"
+        :placeholder-style="`color:${theme.textSub}`"
         :value="contentKey"
         :disabled="status !== 'idle'"
         :style="{
@@ -305,37 +301,31 @@ function gotoSettings(): void {
      用 min-height + 状态栏安全区 padding 让内容真正垂直居中 */
   min-height: 100vh;
   box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
   padding: calc(var(--status-bar-height) + 24px) 24px
     calc(24px + env(safe-area-inset-bottom));
 }
 .iconCard {
-  width: 64px;
-  height: 64px;
-  border-radius: 18px;
-  border-width: 1px;
-  border-style: solid;
+  width: 56px;
+  height: 56px;
+  border-radius: 16px;
   align-items: center;
   justify-content: center;
   display: flex;
   margin-bottom: 14px;
 }
 .iconGlyph {
-  font-size: 30px;
+  font-size: 26px;
   font-weight: 700;
 }
 .title {
-  font-size: 22px;
+  font-size: 24px;
   font-weight: 700;
   text-align: center;
-  letter-spacing: 0.5px;
-}
-.anchor {
-  width: 48px;
-  height: 4px;
-  border-radius: 2px;
-  margin-top: 8px;
+  letter-spacing: -0.3px;
 }
 .slogan {
   margin-top: 12px;
@@ -345,6 +335,9 @@ function gotoSettings(): void {
 }
 .form {
   width: 100%;
+  max-width: 400px;
+  display: flex;
+  flex-direction: column;
   align-items: center;
 }
 .hint {
@@ -431,7 +424,7 @@ function gotoSettings(): void {
   margin-top: 20px;
   width: 100%;
   min-height: 48px;
-  border-radius: 12px;
+  border-radius: 999px;
   align-items: center;
   display: flex;
   justify-content: center;

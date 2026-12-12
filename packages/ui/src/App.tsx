@@ -35,6 +35,7 @@ import { TaskBoardModal } from "./components/TaskBoardModal.js";
 import { TeamModal } from "./components/TeamModal.js";
 import { Toast, type ToastAction, type ToastState } from "./components/Toast.js";
 import { ToolSteps } from "./components/ToolSteps.js";
+import { Icon } from "./components/Icon.js";
 import {
   engineStatusLabel,
   findEngineProbe,
@@ -54,15 +55,6 @@ type ThemePref = "auto" | "light" | "dark";
 /** 会话菜单视口 clamp 用估宽（min-width 148 + padding/边框余量）。 */
 const SESSION_MENU_WIDTH = 168;
 
-/** 项目彩点（V7 proj-dot）：按项目 id 散列到 5 个身份色。 */
-function projectColorIndex(id: string): number {
-  let hash = 0;
-  for (let i = 0; i < id.length; i += 1) {
-    hash = (hash * 31 + id.charCodeAt(i)) >>> 0;
-  }
-  return hash % 5;
-}
-
 /** 消息流日期分隔（V7 .day-sep）：今天 / 昨天 / YYYY-MM-DD；无时间戳返回 null。 */
 function dayLabel(iso: string | undefined): string | null {
   if (!iso) return null;
@@ -80,6 +72,13 @@ function dayLabel(iso: string | undefined): string | null {
 export function App() {
   const ws = useWorkspace();
   const activeSummary = ws.activeSession;
+  /** 发送；会话仍是默认名时，服务端会以首句摘要改名，发完立即刷新侧栏标题。 */
+  const submitMessage = async () => {
+    const untitled =
+      activeSummary && activeSummary.session.name === activeSummary.target.name;
+    await chat.submit();
+    if (untitled) void ws.refreshSessions();
+  };
   const activeSession = activeSummary?.session ?? null;
   const isTeamSession = activeSession?.targetType === "team";
   const chat = useHarnessChat(ws.activeSessionId, isTeamSession);
@@ -433,19 +432,17 @@ export function App() {
           <span className="name">
             {s.session.pinned && !opts?.archived && (
               <span className="pin-mark" title="已置顶">
-                📌
+                <Icon name="pin" size={12} />
               </span>
             )}
             <span className="session-name-text">{s.session.name}</span>
-            <span
-              className={`badge${s.session.targetType === "team" ? " team" : ""}`}
-            >
-              {opts?.archived
-                ? "已归档"
-                : s.session.targetType === "team"
-                  ? "小队"
-                  : "Bot"}
-            </span>
+            {(opts?.archived || s.session.targetType === "team") && (
+              <span
+                className={`badge${s.session.targetType === "team" ? " team" : ""}`}
+              >
+                {opts?.archived ? "已归档" : "小队"}
+              </span>
+            )}
           </span>
           <span
             className="session-time"
@@ -484,7 +481,7 @@ export function App() {
               });
             }}
           >
-            ⋯
+            <Icon name="more" size={14} />
           </button>
         </span>
         {menuOpen && sessionMenu && (
@@ -631,13 +628,14 @@ export function App() {
       >
         <div className="sidebar-head">
           {!sidebarCollapsed && (
-            <>
+            <span className="brand">
+              <span className="brand-mark" aria-hidden="true">B</span>
               <strong>BotMaestro</strong>
               <span
                 className={`dot ${harnessConnected ? "on" : ""}`}
                 title={harnessConnected ? ws.version || chat.version : "未连接"}
               />
-            </>
+            </span>
           )}
           <button
             type="button"
@@ -646,33 +644,43 @@ export function App() {
             aria-label={sidebarCollapsed ? "展开侧栏" : "收起侧栏"}
             onClick={() => setSidebarCollapsed((v) => !v)}
           >
-            {sidebarCollapsed ? "»" : "«"}
+            <Icon name="sidebar" />
           </button>
         </div>
 
         {!sidebarCollapsed && (
           <>
+            <nav className="side-nav">
+              <button
+                type="button"
+                title="新建会话（当前项目）"
+                disabled={!ws.activeProjectId}
+                onClick={() => setSessionCreateModal(true)}
+              >
+                <Icon name="compose" />
+                <span>新会话</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setTaskBoardOpen(true)}
+                disabled={!harnessConnected}
+              >
+                <Icon name="board" />
+                <span>任务看板</span>
+              </button>
+            </nav>
+
             <div className="section-label row">
               <span>项目</span>
-              <span className="section-actions">
-                <button
-                  type="button"
-                  className="linkish"
-                  title="新建会话（当前项目）"
-                  disabled={!ws.activeProjectId}
-                  onClick={() => setSessionCreateModal(true)}
-                >
-                  ＋ 新会话
-                </button>
-                <button
-                  type="button"
-                  className="linkish"
-                  title="新建项目"
-                  onClick={() => setProjectModal("create")}
-                >
-                  + 项目
-                </button>
-              </span>
+              <button
+                type="button"
+                className="icon-btn section-add"
+                title="新建项目"
+                aria-label="新建项目"
+                onClick={() => setProjectModal("create")}
+              >
+                <Icon name="plus" size={14} />
+              </button>
             </div>
 
             {/* 项目 → 会话 树形导航 */}
@@ -709,7 +717,7 @@ export function App() {
                           className={`group-arrow${expanded ? " open" : ""}`}
                           aria-hidden="true"
                         >
-                          ▸
+                          <Icon name="chevron" size={12} />
                         </span>
                       </button>
                       <button
@@ -718,10 +726,7 @@ export function App() {
                         title={p.name}
                         onClick={() => void ws.selectProject(p.id)}
                       >
-                        <span
-                          className={`proj-dot c${projectColorIndex(p.id)}`}
-                          aria-hidden="true"
-                        />
+                        <Icon name="folder" size={15} />
                         <span className="session-name-text">{p.name}</span>
                       </button>
                       <button
@@ -731,7 +736,7 @@ export function App() {
                         aria-label={`在项目 ${p.name} 新建会话`}
                         onClick={() => setSessionCreateModal(true)}
                       >
-                        ＋
+                        <Icon name="compose" size={13} />
                       </button>
                       {visible.length > 0 && (
                         <span className="tree-count">{visible.length}</span>
@@ -742,7 +747,7 @@ export function App() {
                         {visible.map((s) => renderSessionNode(s))}
                         {visible.length === 0 && archived.length === 0 && (
                           <li className="empty-hint">
-                            暂无会话，点上方「＋ 新会话」开始对话。
+                            暂无会话
                           </li>
                         )}
                         {archived.length > 0 && (
@@ -775,26 +780,18 @@ export function App() {
                 );
               })}
               {ws.projects.length === 0 && (
-                <li className="empty-hint">暂无项目，点上方「+ 项目」新建。</li>
+                <li className="empty-hint">暂无项目，点「项目」右侧的 + 新建。</li>
               )}
             </ul>
 
             <footer className="sidebar-footer">
               <button
                 type="button"
-                className="secondary"
-                onClick={() => setTaskBoardOpen(true)}
-                disabled={!harnessConnected}
-              >
-                📋 任务看板
-              </button>
-              <button
-                type="button"
-                className="secondary"
                 onClick={() => setSettingsModal(true)}
                 disabled={!harnessConnected}
               >
-                ⚙ 设置
+                <Icon name="settings" />
+                <span>设置</span>
               </button>
             </footer>
           </>
@@ -858,7 +855,7 @@ export function App() {
                 disabled={!harnessConnected}
                 onClick={() => setSettingsModal(true)}
               >
-                ⚙
+                <Icon name="settings" />
               </button>
             </div>
           </>
@@ -895,7 +892,7 @@ export function App() {
                   })
                 }
               >
-                {ctxCollapsed ? "▾" : "▴"}
+                <Icon name={ctxCollapsed ? "chevronDown" : "chevron"} size={14} />
               </button>
             </div>
             {!ctxCollapsed && (
@@ -931,21 +928,6 @@ export function App() {
               )}
               </div>
             )}
-            {titleBot && (
-              <span
-                className={`pill engine-${titleBot.engine}${engineUnavailable ? " unavailable" : ""}`}
-                title={
-                  engineUnavailable
-                    ? engineProbe?.detail ?? "引擎不可用"
-                    : engineStatusLabel(engineProbe)
-                }
-              >
-                {isTeamSession
-                  ? `队长 · ${engineLabel(titleBot.engine)}`
-                  : engineLabel(titleBot.engine)}
-                {engineUnavailable ? " · 不可用" : ""}
-              </span>
-            )}
           </div>
           <div className="top-actions">
             <button
@@ -955,7 +937,7 @@ export function App() {
               aria-label={theme === "dark" ? "切换浅色主题" : "切换深色主题"}
               onClick={() => setLockedTheme(theme === "dark" ? "light" : "dark")}
             >
-              {theme === "dark" ? "☀️" : "🌙"}
+              <Icon name={theme === "dark" ? "sun" : "moon"} />
             </button>
             <button
               type="button"
@@ -964,15 +946,17 @@ export function App() {
               aria-label={detailCollapsed ? "展开详情面板" : "收起详情面板"}
               onClick={toggleDetail}
             >
-              {detailCollapsed ? "◧" : "◨"}
+              <Icon name="panel" />
             </button>
             <button
               type="button"
-              className="secondary small"
+              className="icon-btn top-toggle"
+              title="清空会话"
+              aria-label="清空会话"
               disabled={!chat.connected || chat.busy || !activeSession}
               onClick={() => void chat.clearSession()}
             >
-              清空会话
+              <Icon name="eraser" />
             </button>
             <button
               type="button"
@@ -981,20 +965,7 @@ export function App() {
               aria-label="刷新连接"
               onClick={refreshConnection}
             >
-              <svg
-                width="14"
-                height="14"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M21 12a9 9 0 1 1-2.64-6.36" />
-                <polyline points="21 3 21 9 15 9" />
-              </svg>
+              <Icon name="refresh" />
             </button>
             <div
               className={`status ${harnessConnected ? "ok" : "bad"}`}
@@ -1044,25 +1015,16 @@ export function App() {
         <main className="transcript" ref={transcriptRef}>
           {!ws.activeProjectId ? (
             <div className="empty-state">
-              <div className="empty-icon" aria-hidden="true">
-                🗂️
-              </div>
               <h2>欢迎使用 BotMaestro</h2>
-              <p>暂无项目。点左栏「+ 项目」新建一个项目，再在其中创建会话。</p>
+              <p>暂无项目。点左栏「项目」旁的 + 新建一个项目，再在其中创建会话。</p>
             </div>
           ) : !activeSession ? (
             <div className="empty-state">
-              <div className="empty-icon" aria-hidden="true">
-                💬
-              </div>
               <h2>尚无选中会话</h2>
-              <p>点「＋ 新会话」选择一个 Bot 或小队开始对话。</p>
+              <p>点左上角「新会话」选择一个 Bot 或小队开始对话。</p>
             </div>
           ) : chat.items.length === 0 ? (
             <div className="empty-state">
-              <div className="empty-icon" aria-hidden="true">
-                {isTeamSession ? "👥" : "🤖"}
-              </div>
               <h2>
                 {isTeamSession
                   ? "开始与小队协作"
@@ -1264,7 +1226,7 @@ export function App() {
                 if (slashRef.current?.onKeyDown(e)) return;
                 if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
                   e.preventDefault();
-                  void chat.submit();
+                  void submitMessage();
                 }
               }}
             />
@@ -1277,31 +1239,24 @@ export function App() {
                 disabled={!chat.connected || chat.busy || !activeSession}
                 onClick={() => fileInputRef.current?.click()}
               >
-                ＋
+                <Icon name="plus" />
               </button>
-              <span className="tool-divider" aria-hidden="true" />
-              <div className="tool-quick">
-                <button
-                  type="button"
-                  className="tool-btn"
-                  title="添加图片"
-                  disabled={!chat.connected || chat.busy || !activeSession}
-                  onClick={() => fileInputRef.current?.click()}
+              {titleBot && (
+                <span
+                  className={`tool-btn tool-engine${engineUnavailable ? " unavailable" : ""}`}
+                  title={
+                    engineUnavailable
+                      ? engineProbe?.detail ?? "引擎不可用"
+                      : engineStatusLabel(engineProbe)
+                  }
                 >
-                  <span aria-hidden="true">🖼️</span>
-                  <span>图片</span>
-                </button>
-                <button
-                  type="button"
-                  className="tool-btn"
-                  title="新建会话"
-                  disabled={!harnessConnected}
-                  onClick={() => setSessionCreateModal(true)}
-                >
-                  <span aria-hidden="true">💬</span>
-                  <span>新会话</span>
-                </button>
-              </div>
+                  <Icon name="cpu" size={14} />
+                  {isTeamSession
+                    ? `队长 · ${engineLabel(titleBot.engine)}`
+                    : engineLabel(titleBot.engine)}
+                  {engineUnavailable ? "（不可用）" : ""}
+                </span>
+              )}
               <div className="tool-spacer" />
               {(chat.busy || chat.activeTurnId) && (
                 <button
@@ -1311,7 +1266,7 @@ export function App() {
                   disabled={!chat.activeTurnId}
                   onClick={() => void chat.stop()}
                 >
-                  <span aria-hidden="true">■</span>
+                  <Icon name="stop" size={12} />
                   <span>停止</span>
                 </button>
               )}
@@ -1326,9 +1281,9 @@ export function App() {
                   !activeSession ||
                   (!chat.draft.trim() && chat.pendingImages.length === 0)
                 }
-                onClick={() => void chat.submit()}
+                onClick={() => void submitMessage()}
               >
-                ↑
+                <Icon name="arrowUp" size={17} />
               </button>
             </div>
           </div>
@@ -1441,6 +1396,8 @@ export function App() {
         open={taskBoardOpen}
         onClose={() => setTaskBoardOpen(false)}
         projects={ws.projects}
+        bots={ws.allBots}
+        teams={ws.allTeams}
       />
 
       <ProjectModal

@@ -2,9 +2,8 @@ import { computed, reactive } from "vue";
 import { getThemePref, setThemePref, type ThemePref } from "./lib/settings";
 
 /**
- * 深浅色 token（V7 全集，色值与桌面 styles.css / prototype/redesign.html 逐值一致）。
- * 深色「午夜驾驶舱」：accent #7c8aff（deep #5a67e8）；
- * 浅色「晨间工作室」：accent #4b5bd8（deep #3a48bd）。绿色仅语义 ok 色。
+ * 深浅色 token（V8，与桌面 styles.css 同源）：Codex 式中性石墨 / 纯白。
+ * primary 为单色反相（深色下浅底深字、浅色下黑底白字），彩色只留给语义色。
  * 偏好存在 pref.theme：system 跟随系统，light / dark 锁定（机制不动，只换值）。
  */
 export interface ThemeTokens {
@@ -39,9 +38,9 @@ export interface ThemeTokens {
   warn: string;
   warnSoft: string;
   warnText: string;
-  /** 用户气泡（深色靛蓝深底 / 浅色主色实心） */
+  /** 用户气泡（中性灰底，文字用 text） */
   userBubble: string;
-  /** 助手气泡（V7 --card 底） */
+  /** 助手消息底（V8 无气泡：transparent） */
   botBubble: string;
   /** 助手气泡描边（深色透明 / 浅色实边，V7 --mb-border） */
   mbBorder: string;
@@ -49,19 +48,19 @@ export interface ThemeTokens {
 }
 
 export const lightTheme: ThemeTokens = {
-  bg: "#f7f8fb",
+  bg: "#ffffff",
   panel: "#ffffff",
-  card: "#ffffff",
-  input: "#f0f2f8",
-  border: "rgba(28, 38, 74, 0.1)",
-  borderStrong: "rgba(28, 38, 74, 0.18)",
-  text: "#1d2436",
-  textDim: "#5b6478",
-  textSub: "#6b7688",
-  primary: "#4b5bd8",
-  primaryDeep: "#3a48bd",
+  card: "#f7f7f6",
+  input: "#f4f4f4",
+  border: "rgba(0, 0, 0, 0.08)",
+  borderStrong: "rgba(0, 0, 0, 0.14)",
+  text: "#121212",
+  textDim: "#5c5c5c",
+  textSub: "#8c8c8c",
+  primary: "#121212",
+  primaryDeep: "#000000",
   primaryText: "#ffffff",
-  accentText: "#3a48bd",
+  accentText: "#121212",
   danger: "#d94848",
   dangerSoft: "rgba(217, 72, 72, 0.1)",
   dangerText: "#c23b3b",
@@ -71,26 +70,26 @@ export const lightTheme: ThemeTokens = {
   warn: "#d98d0d",
   warnSoft: "rgba(217, 141, 13, 0.1)",
   warnText: "#b45309",
-  userBubble: "#4b5bd8",
-  botBubble: "#ffffff",
-  mbBorder: "rgba(28, 38, 74, 0.1)",
-  shadow: "0 5px 16px rgba(28, 38, 74, 0.1)",
+  userBubble: "#f1f1f1",
+  botBubble: "transparent",
+  mbBorder: "transparent",
+  shadow: "0 4px 18px rgba(0, 0, 0, 0.06)",
 };
 
 export const darkTheme: ThemeTokens = {
-  bg: "#12141c",
-  panel: "#181b25",
-  card: "#232838",
-  input: "#141722",
-  border: "rgba(255, 255, 255, 0.08)",
-  borderStrong: "rgba(255, 255, 255, 0.16)",
-  text: "#eef0f7",
-  textDim: "#9aa2b8",
-  textSub: "#636b82",
-  primary: "#7c8aff",
-  primaryDeep: "#5a67e8",
-  primaryText: "#ffffff",
-  accentText: "#a5b1ff",
+  bg: "#191919",
+  panel: "#191919",
+  card: "#222222",
+  input: "#262626",
+  border: "rgba(255, 255, 255, 0.07)",
+  borderStrong: "rgba(255, 255, 255, 0.13)",
+  text: "#ececec",
+  textDim: "#a3a3a3",
+  textSub: "#707070",
+  primary: "#ececec",
+  primaryDeep: "#ffffff",
+  primaryText: "#161616",
+  accentText: "#ececec",
   danger: "#f06a6a",
   dangerSoft: "rgba(240, 106, 106, 0.12)",
   dangerText: "#f58c8c",
@@ -100,10 +99,10 @@ export const darkTheme: ThemeTokens = {
   warn: "#f2b544",
   warnSoft: "rgba(242, 181, 68, 0.12)",
   warnText: "#f2b544",
-  userBubble: "#3a44a0",
-  botBubble: "#232838",
+  userBubble: "#2a2a2a",
+  botBubble: "transparent",
   mbBorder: "transparent",
-  shadow: "0 6px 20px rgba(0, 0, 0, 0.32)",
+  shadow: "0 6px 24px rgba(0, 0, 0, 0.28)",
 };
 
 const themeState = reactive<{ scheme: "light" | "dark"; pref: ThemePref }>({
@@ -133,10 +132,10 @@ function syncNativeTheme(scheme: "light" | "dark"): void {
     document.documentElement.style.colorScheme = scheme;
   }
   try {
-    // 原生 tabbar：V7 色套（选中 = accent-text，底 = panel）
+    // 原生 tabbar：单色（选中 = text，未选 = textSub，底 = panel）
     uni.setTabBarStyle({
-      color: dark ? "#636b82" : "#6b7688",
-      selectedColor: dark ? "#a5b1ff" : "#3a48bd",
+      color: tokens.textSub,
+      selectedColor: tokens.text,
       backgroundColor: tokens.panel,
       borderStyle: dark ? "black" : "white",
     });
