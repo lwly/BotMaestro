@@ -145,7 +145,6 @@ export class ChatService {
 
     let recovered = 0;
     let dropped = 0;
-    const survivors: PersistedQueuedMessage[] = [];
     for (const entry of entries) {
       const session = this.registry.getSession(entry.sessionId);
       if (!session) {
@@ -159,7 +158,6 @@ export class ChatService {
       }
       try {
         await this.redispatchQueuedEntry(session, entry);
-        survivors.push(entry);
         recovered++;
       } catch (err) {
         console.error(`排队恢复失败（${entry.queueId}）`, err);
@@ -176,10 +174,9 @@ export class ChatService {
         dropped++;
       }
     }
-    // 压实日志：survivor 在重排队时已重复 add，这里重写为仅存活集合
-    await this.queueStore.compact(survivors).catch((err) => {
-      console.error("排队日志压实失败", err);
-    });
+    // 压实日志：以 TurnManager 当前仍在等待的队列为准（出队/终态条目
+    // 不含在内），避免重写抹掉已落盘的 del 行造成僵尸复活
+    await this.turns.compactPersistedQueue();
     return { recovered, dropped };
   }
 

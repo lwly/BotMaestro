@@ -289,8 +289,9 @@ export class TurnManager {
       ...(opts.onStarted ? { onStarted: opts.onStarted } : {}),
       ...(persist ? { persist } : {}),
     };
-    // 先落盘后受理：崩溃窗口内用户消息不丢（op 日志重复 add 按 queueId 去重）
-    if (persist && this.queueStore) {
+    // 先落盘后受理：崩溃窗口内用户消息不丢。恢复重排（带 queueId 覆写）跳过——
+    // 原 add 行仍在日志里，重复写只会与 compact 竞态（见 compactPersistedQueue）
+    if (persist && this.queueStore && !opts.queueId) {
       await this.queueStore.add(persist).catch((err) => {
         console.error("排队消息落盘失败（内存队列仍受理，重启不可恢复）", err);
       });
@@ -388,6 +389,22 @@ export class TurnManager {
       .catch((publishErr) => {
         console.error("排队轮次失败事件落盘失败", publishErr);
       });
+  }
+
+  /**
+   * 恢复结束后的日志压实：以「当前仍在内存队列等待」的条目为准重写。
+   * 出队即脱离 queueOrder（in-flight 不含在内）是安全口径：
+   * in-flight/已终态条目的 del 无论何时落盘，重放结果都一致——
+   * 而「add 被压实重写、del 却被抹掉」的僵尸场景因此不可能出现。
+   */
+  async compactPersistedQueue(): Promise<void> {
+    if (!this.queueStore) return;
+    const live = this.queueOrder
+      .map((entry) => entry.persist)
+      .filter((p): p is PersistedQueuedMessage => p !== undefined);
+    await this.queueStore.compact(live).catch((err) => {
+      console.error("排队日志压实失败", err);
+    });
   }
 
   async interruptTurn(turnId: string): Promise<{ threadId: string }> {

@@ -123,12 +123,13 @@ describe("排队持久化恢复（R7）", () => {
       );
       expect(userLines.length).toBe(1);
 
-      // 日志压实后不再有未终态 add（del 或 compact 生效）
+      // 日志压实（以存活队列为准重写）后，该 queueId 不应残留 add 记录
+      await sleep(150);
       const rawAfter = await readFile(join(dataDir, "queue.jsonl"), "utf8").catch(() => "");
-      if (rawAfter.includes(`"op":"add"`) && !rawAfter.includes(`"op":"del"`)) {
-        // compact 重写后仍含 add 说明条目被重复受理——存活集合应为空
-        throw new Error("queue.jsonl 未压实：仍存在未终态的 add 记录");
-      }
+      const zombieAdd = rawAfter
+        .split("\n")
+        .some((l) => l.includes(`"op":"add"`) && l.includes(queueId));
+      expect(zombieAdd).toBe(false);
     } finally {
       await boot2.ctx.shutdown();
     }
