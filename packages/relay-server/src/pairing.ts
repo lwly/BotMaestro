@@ -11,6 +11,7 @@ export interface PairingRecord {
   /** epoch ms；过期后 claim 拒绝。 */
   expiresAt: number;
   used: boolean;
+  usedAt?: number;
 }
 
 /** 生成 6 位数字配对码（000000-999999，CSPRNG）。 */

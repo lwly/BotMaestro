@@ -93,6 +93,49 @@ describe("team orchestrator (mock)", () => {
     ).toBe(true);
   });
 
+  it("小队生成中的第二条用户消息排队，首轮编排结束后接续执行", async () => {
+    const app = await bootApp();
+    const sessionId = await createTeamSession(app);
+    const first = await app.request(`/sessions/${sessionId}/messages`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ text: "请分派成员审查代码" }),
+    });
+    expect(first.status).toBe(202);
+    const firstBody = (await first.json()) as { status?: string };
+    expect(firstBody.status).toBe("started");
+
+    const second = await app.request(`/sessions/${sessionId}/messages`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ text: "请分派成员做第二轮审查" }),
+    });
+    expect(second.status).toBe(202);
+    const secondBody = (await second.json()) as {
+      status?: string;
+      queuePosition?: number;
+      turnId?: string;
+    };
+    expect(secondBody.status).toBe("queued");
+    expect(secondBody.queuePosition).toBe(1);
+    expect(secondBody.turnId).toMatch(/^queued-/);
+
+    const lines = await waitForTranscript(
+      app,
+      sessionId,
+      (ls) =>
+        ls.filter((l) => l.kind === "runtime" && l.event?.type === "team.orchestration.completed")
+          .length >= 2,
+      8_000,
+    );
+    expect(
+      lines.filter((l) => l.kind === "runtime" && l.event?.type === "team.orchestration.completed"),
+    ).toHaveLength(2);
+    expect(
+      lines.filter((l) => l.kind === "runtime" && l.event?.type === "team.member.assigned"),
+    ).toHaveLength(2);
+  });
+
   it("skips failed member with system note", async () => {
     const app = await bootApp();
     const sessionId = await createTeamSession(app);

@@ -121,11 +121,19 @@ describe("team orchestration errors", () => {
     const hub = new EventHub(store);
     let calls = 0;
     const turns = {
-      startBotTurn: async () => {
+      startBotTurn: async (
+        _ctx: unknown,
+        _bot: unknown,
+        opts?: { onStarted?: (result: { turnId: string; threadId: string; status: "started" }) => void },
+      ) => {
         calls += 1;
         if (calls > 1) throw new Error("THREAD_BUSY");
-        return { turnId: "cap", threadId: "s1" };
+        const result = { turnId: "cap", threadId: "s1", status: "started" as const };
+        opts?.onStarted?.(result);
+        return result;
       },
+      holdThread: () => {},
+      releaseThreadHold: () => {},
     } as unknown as TurnManager;
     const registry = {
       getProject: () => ({ id: "work", cwd: "/tmp", sharedPrompt: "" }),

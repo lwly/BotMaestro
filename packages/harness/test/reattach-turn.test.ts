@@ -188,6 +188,132 @@ describe("排队队列（M4-1 R7，TurnManager 层）", () => {
     });
   });
 
+  it("全局并发满时 queue:true 也入队，释放后启动已排队会话", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "bm-queue-global-"));
+    const store = new TranscriptStore(dir);
+    const hub = new EventHub(store);
+    const driver = hangingDriver([]);
+    const turns = new TurnManager(
+      { getDriver: () => driver } as never,
+      hub,
+      { track() {} } as never,
+      1,
+    );
+
+    const first = await turns.startBotTurn(ctx("s1"), bot);
+    const queued = await turns.startBotTurn(ctx("s2"), bot, { queue: true });
+    expect(queued.status).toBe("queued");
+    expect(queued.turnId).toMatch(/^queued-/);
+
+    await turns.interruptTurn(first.turnId);
+    await vi.waitFor(() => {
+      expect(turns.getActive("s2")?.turnId).toBe("t-2");
+    });
+    expect(turns.getActive("s1")).toBeNull();
+    await turns.interruptTurn("t-2");
+  });
+
+  it("排队上下文工厂在出队启动时才求值", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "bm-queue-factory-"));
+    const store = new TranscriptStore(dir);
+    const hub = new EventHub(store);
+    const driver = hangingDriver([]);
+    const turns = new TurnManager(
+      { getDriver: () => driver } as never,
+      hub,
+      { track() {} } as never,
+      1,
+    );
+
+    let resolves = 0;
+    const input = {
+      threadId: "s1",
+      resolve: () => {
+        resolves += 1;
+        return { ...ctx("s1"), userMessage: "queued" };
+      },
+    };
+    const first = await turns.startBotTurn(ctx("s1"), bot);
+    await turns.startBotTurn(input, bot, { queue: true });
+    expect(resolves).toBe(0);
+
+    await turns.interruptTurn(first.turnId);
+    await vi.waitFor(() => {
+      expect(turns.getActive("s1")?.turnId).toBe("t-2");
+    });
+    expect(resolves).toBe(1);
+    await turns.interruptTurn("t-2");
+  });
+
+  it("排队消息可用排队 turnId 取消并写入终态", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "bm-queue-cancel-"));
+    const store = new TranscriptStore(dir);
+    const hub = new EventHub(store);
+    const turns = new TurnManager(
+      { getDriver: () => hangingDriver([]) } as never,
+      hub,
+      { track() {} } as never,
+      1,
+    );
+
+    const first = await turns.startBotTurn(ctx("s1"), bot);
+    const queued = await turns.startBotTurn(ctx("s2"), bot, { queue: true });
+    await turns.interruptTurn(queued.turnId);
+
+    const lines = await store.readAll("s2");
+    expect(
+      lines.some(
+        (line) =>
+          line.kind === "runtime" &&
+          line.event.type === "turn.failed" &&
+          line.event.turnId === queued.turnId &&
+          line.event.code === "CANCELLED",
+      ),
+    ).toBe(true);
+
+    await turns.interruptTurn(first.turnId);
+    await sleep(30);
+    expect(turns.getActive("s2")).toBeNull();
+  });
+
+  it("startTurn resolve 前收到终结事件也释放槽位", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "bm-early-terminal-"));
+    const store = new TranscriptStore(dir);
+    const hub = new EventHub(store);
+    let finishStart: (() => void) | undefined;
+    const driver = {
+      engine: "codex",
+      capabilities: {},
+      startTurn(ctxParam: TurnContext, sink: (ev: RuntimeEvent) => void): Promise<TurnHandle> {
+        sink({
+          v: 1,
+          type: "turn.completed",
+          threadId: ctxParam.threadId,
+          turnId: "t-early",
+        });
+        return new Promise((resolve) => {
+          finishStart = () => resolve({ turnId: "t-early", interrupt: async () => {} });
+        });
+      },
+      interrupt: async () => {},
+      respondApproval: async () => {},
+    } as unknown as EngineDriver;
+    const turns = new TurnManager(
+      { getDriver: () => driver } as never,
+      hub,
+      { track() {} } as never,
+      1,
+    );
+
+    const pending = turns.startBotTurn(ctx("s1"), bot);
+    await vi.waitFor(() => {
+      expect(turns.getActive("s1")).toBeNull();
+    });
+    finishStart!();
+    await expect(pending).resolves.toMatchObject({ turnId: "t-early" });
+    expect(turns.getActive("s1")).toBeNull();
+  });
+
   it("排队轮次启动失败时补发 turn.failed", async () => {
     const dir = await mkdtemp(join(tmpdir(), "bm-queue-fail-"));
     const store = new TranscriptStore(dir);

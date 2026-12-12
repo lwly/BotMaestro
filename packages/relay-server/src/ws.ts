@@ -1,6 +1,7 @@
 import type { Server } from "node:http";
 import { makeRelayFrame, parseRelayFrame, type RelayEnvelope } from "@botmaestro/protocol";
 import { WebSocketServer, type WebSocket } from "ws";
+import { PAIRING_TTL_MS } from "./pairing.js";
 import type { RelayStore } from "./store.js";
 
 /**
@@ -18,7 +19,20 @@ interface ConnState {
 }
 
 export function attachRelayWs(server: Server, store: RelayStore): void {
-  const wss = new WebSocketServer({ noServer: true });
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 8 * 1024 * 1024 });
+  const heartbeat = setInterval(() => {
+    for (const client of wss.clients) {
+      const conn = client as WebSocket & { isAlive?: boolean };
+      if (conn.isAlive === false) {
+        conn.terminate();
+        continue;
+      }
+      conn.isAlive = false;
+      conn.ping();
+    }
+  }, 30_000);
+  heartbeat.unref();
+  server.on("close", () => clearInterval(heartbeat));
 
   server.on("upgrade", (req, socket, head) => {
     const { pathname } = new URL(req.url ?? "/", "http://localhost");
@@ -41,6 +55,11 @@ export function attachRelayWs(server: Server, store: RelayStore): void {
 
   wss.on("connection", (ws: WebSocket) => {
     const state: ConnState = { role: "pending" };
+    const conn = ws as WebSocket & { isAlive?: boolean };
+    conn.isAlive = true;
+    ws.on("pong", () => {
+      conn.isAlive = true;
+    });
 
     ws.on("message", (data) => {
       const frame = parseRelayFrame(data.toString());
@@ -142,7 +161,7 @@ function handleFrame(
       const accepted = store.acceptPairingCode({
         code: frame.code,
         deviceId,
-        expiresAt: Date.parse(frame.expiresAt),
+        expiresAt: Math.min(Date.parse(frame.expiresAt), Date.now() + PAIRING_TTL_MS),
         used: false,
       });
       if (!accepted) console.warn(`配对码冲突，已忽略 device=${deviceId}`);

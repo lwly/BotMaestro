@@ -156,7 +156,7 @@ export const TurnQueuedEventSchema = z.object({
   v: z.literal(1),
   type: z.literal("turn.queued"),
   threadId: z.string().min(1),
-  /** 受理时尚未生成 turnId，可缺省；出队启动后由 turn.started 接续。 */
+  /** 受理时可携带排队占位 turnId；出队启动后由 turn.started 接续真实 turnId。 */
   turnId: z.string().min(1).optional(),
   /** 排队深度（1 = 队首，当前轮次结束后最先启动）。 */
   position: z.number().int().positive(),

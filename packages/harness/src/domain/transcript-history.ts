@@ -7,6 +7,7 @@ const DEFAULT_MAX_CHARS = 12_000;
 export interface HistoryLimits {
   maxMessages?: number;
   maxChars?: number;
+  excludeMessageId?: string;
 }
 
 /** 从 transcript 抽取 user/assistant 轮次，供 Driver 注入上下文。 */
@@ -23,6 +24,7 @@ export async function buildTranscriptHistory(
 
   for (const line of lines) {
     if (line.kind === "message") {
+      if (line.messageId && line.messageId === limits.excludeMessageId) continue;
       if (line.role === "user") {
         messages.push({ role: "user", content: line.text });
       } else if (line.role === "assistant") {

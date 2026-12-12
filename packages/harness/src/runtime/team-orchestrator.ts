@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { parseAssignmentsFromCaptainText } from "@botmaestro/protocol";
 import type { RuntimeEvent, SessionMeta, TeamMeta } from "@botmaestro/protocol";
 import type { TranscriptLine, TranscriptStore } from "../persistence/transcript-store.js";
@@ -12,10 +13,9 @@ import {
 import { CapabilityStore } from "../persistence/capability-store.js";
 import type { Registry } from "../domain/registry.js";
 import type { EventHub } from "../events/event-hub.js";
-import type { TurnManager } from "./turn-manager.js";
+import type { TurnContextInput, TurnManager } from "./turn-manager.js";
 import { withTranscriptHistory } from "../domain/transcript-history.js";
 import { saveUploads } from "../persistence/uploads.js";
-import type { TurnContext } from "@botmaestro/driver-core";
 import type { BotMeta } from "@botmaestro/protocol";
 
 export class TeamOrchestrator {
@@ -54,7 +54,10 @@ export class TeamOrchestrator {
     userText: string,
     images?: { mime: string; base64: string }[],
     extra?: MessageCapabilities,
-  ): Promise<{ turnId: string; threadId: string; status: "started" }> {
+  ): Promise<
+    | { turnId: string; threadId: string; status: "started" }
+    | { turnId: string; threadId: string; status: "queued"; queuePosition: number }
+  > {
     const team = this.registry.requireTeam(session.targetId);
     const captain = this.registry.requireBot(team.captainBotId);
     const caps = await new CapabilityStore(this.dataDir).snapshot();
@@ -66,19 +69,34 @@ export class TeamOrchestrator {
       ctx.images = images;
       ctx.imagePaths = await saveUploads(this.dataDir, ctx.threadId, images);
     }
-    const rich = await withTranscriptHistory(this.transcripts, ctx);
+    const messageId = randomUUID();
+    const input: TurnContextInput = {
+      threadId: ctx.threadId,
+      resolve: () =>
+        withTranscriptHistory(this.transcripts, ctx, { excludeMessageId: messageId }),
+    };
 
     await this.transcripts.append(ctx.threadId, {
       kind: "message",
       role: "user",
       text: userText,
       ts: new Date().toISOString(),
+      messageId,
       ...(images?.length ? { images } : {}),
     });
 
-    const { turnId, threadId } = await this.startTurn(rich, captain);
-    void this.continueAfterCaptain(session, team, threadId, turnId);
-    return { turnId, threadId, status: "started" };
+    try {
+      return await this.startTurn(input, captain, {
+        queue: true,
+        onStarted: ({ turnId, threadId }) => {
+          this.turns.holdThread(threadId);
+          void this.continueAfterCaptain(session, team, threadId, turnId);
+        },
+      });
+    } catch (err) {
+      await this.publishStartFailure(ctx.threadId, err);
+      throw err;
+    }
   }
 
   private async continueAfterCaptain(
@@ -136,7 +154,7 @@ export class TeamOrchestrator {
           this.dataDir,
         );
         const memberCtx = await withTranscriptHistory(this.transcripts, mctx);
-        const { turnId: memberTurnId } = await this.startTurn(memberCtx, member);
+        const { turnId: memberTurnId } = await this.startTurn(memberCtx, member, { continuation: true });
 
         await this.hub.publish(threadId, {
           v: 1,
@@ -196,7 +214,7 @@ export class TeamOrchestrator {
           this.dataDir,
         );
         const summaryRich = await withTranscriptHistory(this.transcripts, summaryCtx);
-        const { turnId: summaryTurnId } = await this.startTurn(summaryRich, captain);
+        const { turnId: summaryTurnId } = await this.startTurn(summaryRich, captain, { continuation: true });
         await this.waitForTurnEnd(threadId, summaryTurnId, signal);
         if (signal.aborted) return;
       }
@@ -228,8 +246,28 @@ export class TeamOrchestrator {
         console.error("小队编排失败且无法结束编排", endErr);
       }
     } finally {
+      const current = this.abortByThread.get(threadId);
       this.endRun(threadId, signal);
+      if (current?.signal === signal) {
+        this.turns.releaseThreadHold(threadId);
+      }
     }
+  }
+
+  private async publishStartFailure(threadId: string, err: unknown): Promise<void> {
+    const messageZh = err instanceof Error ? err.message : String(err);
+    await this.hub
+      .publish(threadId, {
+        v: 1,
+        type: "turn.failed",
+        threadId,
+        turnId: `failed-${randomUUID()}`,
+        code: "TURN_START_FAILED",
+        messageZh,
+      })
+      .catch((publishErr) => {
+        console.error("小队消息启动失败事件落盘失败", publishErr);
+      });
   }
 
   private async note(threadId: string, turnId: string, text: string): Promise<void> {
@@ -295,8 +333,16 @@ export class TeamOrchestrator {
     return { seen: false, failed: false };
   }
 
-  private async startTurn(ctx: TurnContext, bot: BotMeta) {
-    return this.turns.startBotTurn(ctx, bot);
+  private async startTurn(
+    ctx: TurnContextInput,
+    bot: BotMeta,
+    opts: {
+      queue?: boolean;
+      onStarted?: (result: { turnId: string; threadId: string; status: "started" }) => void;
+      continuation?: boolean;
+    } = {},
+  ) {
+    return this.turns.startBotTurn(ctx, bot, opts);
   }
 
   private async readTurnText(threadId: string, turnId: string): Promise<string> {

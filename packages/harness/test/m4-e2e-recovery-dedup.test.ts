@@ -116,16 +116,20 @@ describe("M4 端到端交叉验证：审批恢复 × 排队出队 × dedupKey", 
     expect(body2.status).toBe("queued");
     expect(body2.queuePosition).toBe(1);
 
-    // turn.queued 事件落盘（无 turnId ⇒ 不强造 dedupKey）
-    const queuedLine = await pollUntil(async () => {
+    // turn.queued 事件落盘（排队占位 turnId 也可生成 dedupKey）
+    const queuedSeen = await pollUntil(async () => {
       const hist = await app1.request(`/transcripts/${threadId}`);
       const { lines } = (await hist.json()) as { lines: RuntimeLine[] };
-      return lines.find(
+      return lines.some(
         (l) => l.kind === "runtime" && l.event?.type === "turn.queued",
       );
     });
-    expect(queuedLine).toBeTruthy();
-    expect(queuedLine?.event?.dedupKey).toBeUndefined();
+    expect(queuedSeen).toBe(true);
+    const queuedHist = await app1.request(`/transcripts/${threadId}`);
+    const queuedLine = ((await queuedHist.json()) as { lines: RuntimeLine[] }).lines.find(
+      (l) => l.kind === "runtime" && l.event?.type === "turn.queued",
+    );
+    expect(queuedLine?.event?.dedupKey).toBeDefined();
 
     // ③ 裁决 → turn1 completed → 队首自动出队启动
     const decide = await app1.request(`/approvals/${approvalId}`, {
@@ -229,7 +233,7 @@ describe("M4 端到端交叉验证：审批恢复 × 排队出队 × dedupKey", 
       { kind: "runtime" }
     >[];
     const keyed = runtime.filter((l) => l.event?.dedupKey !== undefined);
-    // 所有带 turnId 的 runtime 事件均应携带 dedupKey；无 turnId 事件（turn.queued）不强造
+    // 所有带 turnId 的 runtime 事件均应携带 dedupKey
     for (const l of runtime) {
       if (l.event?.turnId) {
         expect(l.event.dedupKey).toBeDefined();

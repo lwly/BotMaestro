@@ -52,6 +52,8 @@ type PresenceListener = (
 
 const CLAIM_WINDOW_MS = 5 * 60 * 1000;
 const CLAIM_PER_IP = 20;
+const CLAIM_IP_MAX_KEYS = 1024;
+const USED_PAIRING_RETENTION_MS = 60_000;
 
 export class RelayStore {
   private readonly devices = new Map<string, DeviceRecord>();
@@ -171,6 +173,7 @@ export class RelayStore {
    * 同一设备的旧码作废；别人还没过期的码不能被覆盖。
    */
   acceptPairingCode(record: PairingRecord): boolean {
+    this.prunePairingCodes(Date.now());
     const stale: string[] = [];
     for (const [code, existing] of this.pairingCodes) {
       if (existing.deviceId === record.deviceId && code !== record.code) stale.push(code);
@@ -195,6 +198,7 @@ export class RelayStore {
    * ponytail: 按来源计数，分布式扫 6 位码要很多地址；要再收紧就改成按配对码失败次数。
    */
   allowClaim(ip: string, now = Date.now()): boolean {
+    this.pruneClaims(now);
     const hits = (this.claimsByIp.get(ip) ?? []).filter((t) => now - t < CLAIM_WINDOW_MS);
     if (hits.length >= CLAIM_PER_IP) {
       this.claimsByIp.set(ip, hits);
@@ -202,7 +206,31 @@ export class RelayStore {
     }
     hits.push(now);
     this.claimsByIp.set(ip, hits);
+    while (this.claimsByIp.size > CLAIM_IP_MAX_KEYS) {
+      const oldest = this.claimsByIp.keys().next().value;
+      if (oldest === undefined) break;
+      this.claimsByIp.delete(oldest);
+    }
     return true;
+  }
+
+  private pruneClaims(now: number): void {
+    for (const [ip, timestamps] of this.claimsByIp) {
+      const live = timestamps.filter((t) => now - t < CLAIM_WINDOW_MS);
+      if (live.length === 0) this.claimsByIp.delete(ip);
+      else if (live.length !== timestamps.length) this.claimsByIp.set(ip, live);
+    }
+  }
+
+  private prunePairingCodes(now: number, exceptCode?: string): void {
+    for (const [code, record] of this.pairingCodes) {
+      const usedStale =
+        record.used &&
+        (record.usedAt === undefined || now - record.usedAt >= USED_PAIRING_RETENTION_MS);
+      if (code !== exceptCode && (isPairingExpired(record, now) || usedStale)) {
+        this.pairingCodes.delete(code);
+      }
+    }
   }
 
   /** 手机 claim：一次性消费；不存在 404 / 过期 410 / 已用 410（TECH §3.4）。 */
@@ -211,6 +239,7 @@ export class RelayStore {
     deviceName: string,
     now: number = Date.now(),
   ): { mobileId: string; mobileToken: string; deviceId: string; deviceName: string } {
+    this.prunePairingCodes(now, code);
     const record = this.pairingCodes.get(code);
     if (!record) {
       throw new RelayError("NOT_FOUND", "配对码不存在，请在电脑端重新生成", 404);
@@ -222,6 +251,7 @@ export class RelayStore {
       throw new RelayError("PAIRING_CODE_EXPIRED", "配对码已过期，请重新生成", 410);
     }
     record.used = true;
+    record.usedAt = now;
 
     const deviceId = record.deviceId;
     const device = this.devices.get(deviceId);

@@ -84,7 +84,7 @@ describe("THREAD_BUSY → 排队受理（M4-1 R7）", () => {
     };
     expect(secondBody.status).toBe("queued");
     expect(secondBody.queuePosition).toBe(1);
-    expect(secondBody.turnId).toBe("");
+    expect(secondBody.turnId).toMatch(/^queued-/);
 
     // 裁决队首审批 → 队首轮次结束 → 自动出队启动队首
     const decide = await app.request(`/approvals/${approvalId}`, {

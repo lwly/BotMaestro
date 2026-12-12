@@ -7,7 +7,7 @@ import {
   type RelayEnvelope,
 } from "@botmaestro/protocol";
 import WebSocket from "ws";
-import { newPairingCode } from "../src/pairing.js";
+import { newPairingCode, PAIRING_TTL_MS } from "../src/pairing.js";
 import { claimClientIp } from "../src/http.js";
 import { createRelayServer, type RelayServerHandle } from "../src/main.js";
 import { RelayStore } from "../src/store.js";
@@ -390,6 +390,64 @@ describe("配对码", () => {
       }),
     ).toBe(false);
     expect(store.claimCode("424242", "手机").deviceId).toBe("dev-a");
+  });
+
+  it("relay 将上报的配对码过期时间截断到服务端 TTL", async () => {
+    const desktop = await openDesktop();
+    const before = Date.now();
+    desktop.send(
+      makeRelayFrame({
+        kind: "pairing.created",
+        code: "777777",
+        expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+        qrPayload: {
+          relayUrl: `ws://127.0.0.1:${port}/ws`,
+          deviceId: DEVICE_ID,
+          code: "777777",
+        },
+      }),
+    );
+    await new Promise((r) => setTimeout(r, 50));
+    const pairingCodes = (handle.store as unknown as {
+      pairingCodes: Map<string, { expiresAt: number }>;
+    }).pairingCodes;
+    const record = pairingCodes.get("777777");
+    expect(record).toBeDefined();
+    expect(record!.expiresAt).toBeLessThanOrEqual(before + PAIRING_TTL_MS + 100);
+    pairingCodes.delete("777777");
+    await desktop.close();
+  });
+
+  it("已用配对码保留重复 claim 语义后会清理", () => {
+    const store = new RelayStore();
+    store.enroll("dev-a", "a".repeat(64));
+    const now = Date.now();
+    store.acceptPairingCode({
+      code: "424242",
+      deviceId: "dev-a",
+      expiresAt: now + 5 * 60_000,
+      used: false,
+    });
+    store.claimCode("424242", "手机", now);
+    expect(() => store.claimCode("424242", "手机", now + 1_000)).toThrow(/已被使用/);
+
+    expect(() => store.claimCode("000000", "手机", now + 61_000)).toThrow(/不存在/);
+    const pairingCodes = (store as unknown as { pairingCodes: Map<string, unknown> }).pairingCodes;
+    expect(pairingCodes.has("424242")).toBe(false);
+  });
+
+  it("claim 限流表按键数封顶并清理过期 IP", () => {
+    const store = new RelayStore();
+    const now = Date.now();
+    for (let i = 0; i < 1100; i += 1) {
+      expect(store.allowClaim(`198.51.100.${i % 255}:${i}`, now)).toBe(true);
+    }
+    const claimsByIp = (store as unknown as { claimsByIp: Map<string, number[]> }).claimsByIp;
+    expect(claimsByIp.size).toBeLessThanOrEqual(1024);
+
+    expect(store.allowClaim("203.0.113.9", now + 6 * 60 * 1000)).toBe(true);
+    expect(claimsByIp.size).toBe(1);
+    expect(claimsByIp.has("203.0.113.9")).toBe(true);
   });
 
   it("claim 超过限额返回 429", async () => {

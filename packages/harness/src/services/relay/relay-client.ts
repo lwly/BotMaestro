@@ -269,6 +269,7 @@ export class RelayClient {
       return;
     }
     this.ws = ws;
+    let connHeartbeat: NodeJS.Timeout | null = null;
 
     ws.on("open", () => {
       this.statusValue = "online";
@@ -280,9 +281,20 @@ export class RelayClient {
         deviceName: this.ctx.config.relayDeviceName,
       });
       ws.send(JSON.stringify(hello));
-      this.heartbeatTimer = setInterval(() => {
-        if (ws.readyState === ws.OPEN) ws.ping();
+      let pongPending = false;
+      ws.on("pong", () => {
+        pongPending = false;
+      });
+      connHeartbeat = setInterval(() => {
+        if (ws.readyState !== ws.OPEN) return;
+        if (pongPending) {
+          ws.terminate();
+          return;
+        }
+        pongPending = true;
+        ws.ping();
       }, HEARTBEAT_MS);
+      this.heartbeatTimer = connHeartbeat;
       console.info(`relay 已连接 ${url}（deviceId=${this.credentials!.deviceId}）`);
     });
 
@@ -292,7 +304,8 @@ export class RelayClient {
     });
 
     ws.on("close", () => {
-      this.clearHeartbeat();
+      if (connHeartbeat) clearInterval(connHeartbeat);
+      if (this.heartbeatTimer === connHeartbeat) this.heartbeatTimer = null;
       if (this.ws === ws) this.ws = null;
       if (!this.stopped) {
         console.warn("relay 连接断开，将指数退避重连");
@@ -315,13 +328,6 @@ export class RelayClient {
       this.connect();
     }, delay);
     this.reconnectTimer.unref();
-  }
-
-  private clearHeartbeat(): void {
-    if (this.heartbeatTimer) {
-      clearInterval(this.heartbeatTimer);
-      this.heartbeatTimer = null;
-    }
   }
 
   private handleFrame(frame: RelayEnvelope): void {

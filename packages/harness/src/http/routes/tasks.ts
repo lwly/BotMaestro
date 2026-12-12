@@ -19,6 +19,7 @@ export function createTaskRoutes(ctx: AppContext): Hono {
       projectId: body.projectId,
       title: body.title,
       ...(typeof body.detail === "string" ? { detail: body.detail } : {}),
+      ...(body.targetType === "team" || body.targetType === "bot" ? { targetType: body.targetType } : {}),
       ...(typeof body.targetId === "string" ? { targetId: body.targetId } : { targetId: "" }),
       ...(Array.isArray(body.deps)
         ? { deps: body.deps as Array<{ taskId: string; branch?: string }> }

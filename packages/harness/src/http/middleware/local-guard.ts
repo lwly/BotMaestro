@@ -29,10 +29,18 @@ export function isLoopbackRequest(hostHeader: string | undefined, url: string): 
 }
 
 function presentedToken(header: string | undefined, query: string | undefined): string {
-  if (query) return query;
-  if (!header) return "";
-  const match = /^Bearer\s+(.+)$/i.exec(header.trim());
-  return match?.[1] ?? header.trim();
+  if (header) {
+    const match = /^Bearer\s+(.+)$/i.exec(header.trim());
+    return match?.[1] ?? header.trim();
+  }
+  return query ?? "";
+}
+
+function allowsQueryToken(method: string, path: string): boolean {
+  return (
+    method === "GET" &&
+    (path === "/engines/usage/stream" || /^\/sessions\/[^/]+\/events$/.test(path))
+  );
 }
 
 function tokenMatches(expected: string, presented: string): boolean {
@@ -62,7 +70,7 @@ export function localGuard(apiToken: string): MiddlewareHandler {
     if (!apiToken) return next();
     const presented = presentedToken(
       c.req.header("authorization") ?? c.req.header("x-botmaestro-token"),
-      c.req.query("token"),
+      allowsQueryToken(c.req.method, path) ? c.req.query("token") : undefined,
     );
     if (!tokenMatches(apiToken, presented)) {
       return c.json(

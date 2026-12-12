@@ -11,12 +11,40 @@ interface ActiveTurn {
   turnId: string;
   threadId: string;
   interrupt: () => Promise<void>;
+  queuedId?: string;
+  cancelled?: boolean;
 }
 
-/** 排队等待的回合（M4-1 R7）：受理时暂存上下文，队首轮次结束后自动启动。 */
+class QueueLaunchCancelled extends Error {}
+
+export type TurnContextInput =
+  | TurnContext
+  | {
+      threadId: string;
+      resolve: () => Promise<TurnContext> | TurnContext;
+    };
+
+/** 排队等待的回合（M4-1 R7）：受理时暂存上下文或上下文工厂，队首轮次结束后自动启动。 */
 interface QueuedTurn {
-  ctx: TurnContext;
+  queueId: string;
+  threadId: string;
+  input: TurnContextInput;
   bot: BotMeta;
+  onStarted?: (result: { turnId: string; threadId: string; status: "started" }) => void;
+}
+
+function inputThreadId(input: TurnContextInput): string {
+  return input.threadId;
+}
+
+function isContextFactory(
+  input: TurnContextInput,
+): input is Exclude<TurnContextInput, TurnContext> {
+  return typeof (input as { resolve?: unknown }).resolve === "function";
+}
+
+async function resolveTurnContext(input: TurnContextInput): Promise<TurnContext> {
+  return isContextFactory(input) ? input.resolve() : input;
 }
 
 export type StartBotTurnResult =
@@ -31,8 +59,10 @@ export class TurnManager {
   private readonly pendingReleases = new Set<string>();
   /** per-session 排队队列（M4-1 R7，第一版内存队列，不持久化）。 */
   private readonly queueByThread = new Map<string, QueuedTurn[]>();
+  private readonly queueOrder: QueuedTurn[] = [];
   /** 排队出队泵的去重守卫。 */
-  private readonly pumpingThreads = new Set<string>();
+  private pumping = false;
+  private readonly heldThreads = new Set<string>();
   /** reattach（M4-1 R6）注册的 hub 终结事件监听取消函数。 */
   private readonly reattachListeners = new Map<string, () => void>();
 
@@ -45,29 +75,70 @@ export class TurnManager {
   ) {}
 
   /**
-   * 启动 Bot 回合。opts.queue 为真（用户消息入口）时，同会话上一轮次仍在
-   * 生成不再抛 THREAD_BUSY，而是入队受理（turn.queued 事件 + queued 返回值），
-   * 当前轮次结束后自动出队启动队首。单会话队列上限与全局并发上限独立；
+   * 启动 Bot 回合。opts.queue 为真（用户消息入口）时，同会话忙、全局并发满
+   * 或已有可启动排队回合都入队受理（turn.queued 事件 + queued 返回值），
+   * 槽位释放后按全局顺序出队启动。单会话队列上限与全局并发上限独立；
    * 超限抛 429。
    */
   async startBotTurn(
-    ctx: TurnContext,
+    input: TurnContextInput,
     bot: BotMeta,
-    opts: { queue?: boolean } = {},
+    opts: {
+      queue?: boolean;
+      onStarted?: (result: { turnId: string; threadId: string; status: "started" }) => void;
+      continuation?: boolean;
+    } = {},
   ): Promise<StartBotTurnResult> {
-    if (this.activeByThread.has(ctx.threadId)) {
+    const threadId = inputThreadId(input);
+    const queuedForThread = this.queueByThread.get(threadId)?.length ?? 0;
+    if (this.activeByThread.has(threadId)) {
       if (!opts.queue) {
         throw new AppError("THREAD_BUSY", "当前会话正在生成中，请稍后再试", 409);
       }
-      return this.enqueue(ctx, bot);
+      return this.enqueue(input, bot, opts.onStarted);
+    }
+    if (
+      !opts.continuation &&
+      (queuedForThread > 0 || this.heldThreads.has(threadId))
+    ) {
+      if (!opts.queue) {
+        throw new AppError("THREAD_BUSY", "当前会话正在生成中，请稍后再试", 409);
+      }
+      return this.enqueue(input, bot, opts.onStarted);
     }
     if (this.activeByThread.size >= this.maxGlobalActiveTurns) {
+      if (opts.queue) return this.enqueue(input, bot, opts.onStarted);
       throw new AppError("TOO_MANY_TURNS", "并发生成过多，请稍后再试", 429);
     }
-    return this.launch(ctx, bot);
+    if (!opts.continuation && this.hasLaunchableQueuedTurn()) {
+      if (opts.queue) return this.enqueue(input, bot, opts.onStarted);
+      throw new AppError("TOO_MANY_TURNS", "并发生成过多，请稍后再试", 429);
+    }
+    return this.launch(input, bot, opts.onStarted);
   }
 
-  private async launch(ctx: TurnContext, bot: BotMeta): Promise<StartBotTurnResult> {
+  private hasLaunchableQueuedTurn(): boolean {
+    return this.queueOrder.some(
+      (entry) => !this.activeByThread.has(entry.threadId) && !this.heldThreads.has(entry.threadId),
+    );
+  }
+
+  holdThread(threadId: string): void {
+    this.heldThreads.add(threadId);
+  }
+
+  releaseThreadHold(threadId: string): void {
+    if (!this.heldThreads.delete(threadId)) return;
+    this.pumpQueues();
+  }
+
+  private async launch(
+    input: TurnContextInput,
+    bot: BotMeta,
+    onStarted?: (result: { turnId: string; threadId: string; status: "started" }) => void,
+    queuedId?: string,
+  ): Promise<StartBotTurnResult> {
+    const threadId = inputThreadId(input);
     const driver = this.driverHost.getDriver(bot.engine);
     if (!driver) {
       throw new AppError(
@@ -79,40 +150,56 @@ export class TurnManager {
 
     const slot: ActiveTurn = {
       turnId: "",
-      threadId: ctx.threadId,
+      threadId,
       interrupt: async () => {},
+      ...(queuedId ? { queuedId } : {}),
     };
-    this.activeByThread.set(ctx.threadId, slot);
+    this.activeByThread.set(threadId, slot);
+
+    let ctx: TurnContext;
+    try {
+      ctx = await resolveTurnContext(input);
+      if (ctx.threadId !== threadId) {
+        throw new AppError("INTERNAL", "排队上下文 threadId 不一致", 500);
+      }
+    } catch (err) {
+      this.releaseSlot(threadId, slot);
+      throw err;
+    }
+
+    if (slot.cancelled) {
+      throw new QueueLaunchCancelled();
+    }
 
     let boundTurnId = "";
 
     const releaseIfTerminal = (ev: RuntimeEvent) => {
-      const tid = boundTurnId || slot.turnId;
       if (
         (ev.type === "turn.completed" || ev.type === "turn.failed") &&
-        ev.turnId === tid
+        ev.threadId === threadId
       ) {
         // 槽位身份守卫：interrupt 后旧回合的终结事件可能晚于排队出队到达，
         // 只允许当初启动该回合的闭包释放自己的槽位，防止误删新槽位。
-        if (this.activeByThread.get(ctx.threadId) !== slot) return;
+        if (this.activeByThread.get(threadId) !== slot) return;
+        const tid = ev.turnId;
         // L1 unsettled 窗口（TECH §7）：插话写出后 ≤30s 未答复、或答复回合结束
         // ≤3s 内均视为仍在工作——窗口内的结束事件延迟宽限后才释放会话槽位。
         const windowUntil = this.steerWindows.get(tid);
         if (windowUntil !== undefined && Date.now() < windowUntil) {
-          this.scheduleDelayedRelease(ctx.threadId, tid, slot);
+          this.scheduleDelayedRelease(threadId, tid, slot);
           return;
         }
         this.steerWindows.delete(tid);
-        this.releaseSlot(ctx.threadId);
+        this.releaseSlot(threadId, slot);
       }
     };
 
     const sink = (ev: RuntimeEvent) => {
-      if (ev.type === "turn.started" && ev.threadId === ctx.threadId) {
+      if (ev.type === "turn.started" && ev.threadId === threadId) {
         boundTurnId = ev.turnId;
         slot.turnId = ev.turnId;
       }
-      void this.hub.publish(ctx.threadId, ev).then(() => {
+      void this.hub.publish(threadId, ev).then(() => {
         if (ev.type === "approval.required") {
           this.broker.track(ev, driver);
         }
@@ -125,14 +212,24 @@ export class TurnManager {
 
     try {
       const handle = await driver.startTurn(ctx, sink);
+      if (slot.cancelled) {
+        await handle.interrupt().catch(() => {});
+        throw new QueueLaunchCancelled();
+      }
       slot.turnId = handle.turnId;
       slot.interrupt = handle.interrupt;
       if (!boundTurnId) {
         boundTurnId = handle.turnId;
       }
-      return { turnId: handle.turnId, threadId: ctx.threadId, status: "started" };
+      const result = { turnId: handle.turnId, threadId: ctx.threadId, status: "started" as const };
+      try {
+        onStarted?.(result);
+      } catch (err) {
+        console.error("回合启动回调失败", err);
+      }
+      return result;
     } catch (err) {
-      this.releaseSlot(ctx.threadId);
+      this.releaseSlot(threadId, slot);
       throw err;
     }
   }
@@ -142,28 +239,39 @@ export class TurnManager {
    * 第一版为内存队列（GAP §4-5 既定口径），harness 崩溃丢队列不自动重发。
    */
   private async enqueue(
-    ctx: TurnContext,
+    input: TurnContextInput,
     bot: BotMeta,
+    onStarted?: (result: { turnId: string; threadId: string; status: "started" }) => void,
   ): Promise<StartBotTurnResult> {
-    const queue = this.queueByThread.get(ctx.threadId) ?? [];
+    const threadId = inputThreadId(input);
+    const queue = this.queueByThread.get(threadId) ?? [];
     if (queue.length >= this.maxQueuedTurnsPerSession) {
       throw new AppError("TOO_MANY_TURNS", "排队轮次过多，请稍后再试", 429);
     }
-    queue.push({ ctx, bot });
-    this.queueByThread.set(ctx.threadId, queue);
+    const entry: QueuedTurn = {
+      queueId: `queued-${randomUUID()}`,
+      threadId,
+      input,
+      bot,
+      ...(onStarted ? { onStarted } : {}),
+    };
+    queue.push(entry);
+    this.queueByThread.set(threadId, queue);
+    this.queueOrder.push(entry);
 
     await this.hub
-      .publish(ctx.threadId, {
+      .publish(threadId, {
         v: 1,
         type: "turn.queued",
-        threadId: ctx.threadId,
+        threadId,
+        turnId: entry.queueId,
         position: queue.length,
       })
       .catch(() => {});
 
     return {
-      turnId: "",
-      threadId: ctx.threadId,
+      turnId: entry.queueId,
+      threadId,
       status: "queued",
       queuePosition: queue.length,
     };
@@ -173,7 +281,8 @@ export class TurnManager {
    * 槽位释放统一出口：清理 reattach 监听、删除活跃槽位、泵出队首。
    * releaseIfTerminal / 延迟宽限 / interruptTurn / 启动失败共用。
    */
-  private releaseSlot(threadId: string): void {
+  private releaseSlot(threadId: string, expectedSlot?: ActiveTurn): void {
+    if (expectedSlot && this.activeByThread.get(threadId) !== expectedSlot) return;
     const unsub = this.reattachListeners.get(threadId);
     if (unsub) {
       unsub();
@@ -183,57 +292,50 @@ export class TurnManager {
     this.pumpQueues();
   }
 
-  /** 任一槽位释放都可能让全局并发额度空出来：扫描所有排队会话。 */
+  /** 任一槽位释放都可能让全局并发额度空出来：按全局 FIFO 扫描可启动的队首。 */
   private pumpQueues(): void {
-    for (const threadId of this.queueByThread.keys()) {
-      this.pumpQueue(threadId);
-    }
-  }
-
-  /** 队首自动出队（M4-1 R7）：逐条尝试启动，单条启动失败跳过继续。 */
-  private pumpQueue(threadId: string): void {
-    void this.pumpQueueInner(threadId);
-  }
-
-  private async pumpQueueInner(threadId: string): Promise<void> {
-    if (this.pumpingThreads.has(threadId)) return;
-    this.pumpingThreads.add(threadId);
+    if (this.pumping) return;
+    this.pumping = true;
     try {
-      const queue = this.queueByThread.get(threadId);
-      if (!queue || queue.length === 0) return;
-      while (queue.length > 0 && !this.activeByThread.has(threadId)) {
-        if (this.activeByThread.size >= this.maxGlobalActiveTurns) return;
-        const next = queue.shift()!;
-        try {
-          await this.launch(next.ctx, next.bot);
-          return;
-        } catch (err) {
+      while (this.activeByThread.size < this.maxGlobalActiveTurns) {
+        const index = this.queueOrder.findIndex(
+          (entry) => !this.activeByThread.has(entry.threadId) && !this.heldThreads.has(entry.threadId),
+        );
+        if (index < 0) break;
+        const [next] = this.queueOrder.splice(index, 1);
+        this.removeFromThreadQueue(next);
+        void this.launch(next.input, next.bot, next.onStarted, next.queueId).catch(async (err) => {
+          if (err instanceof QueueLaunchCancelled) return;
           console.error("排队轮次启动失败", err);
-          await this.publishQueuedLaunchFailure(threadId, err);
-          // 单条启动失败（引擎不可用等）：跳过，继续尝试下一条
-        }
-      }
-      if (queue.length === 0) {
-        this.queueByThread.delete(threadId);
+          await this.publishQueuedLaunchFailure(next, err);
+        });
       }
     } finally {
-      this.pumpingThreads.delete(threadId);
+      this.pumping = false;
     }
+  }
+
+  private removeFromThreadQueue(entry: QueuedTurn): void {
+    const queue = this.queueByThread.get(entry.threadId);
+    if (!queue) return;
+    const index = queue.indexOf(entry);
+    if (index >= 0) queue.splice(index, 1);
+    if (queue.length === 0) this.queueByThread.delete(entry.threadId);
   }
 
   /** 排队受理后启动失败也要给用户终态反馈，避免消息静默丢失。 */
-  private async publishQueuedLaunchFailure(threadId: string, err: unknown): Promise<void> {
+  private async publishQueuedLaunchFailure(entry: QueuedTurn, err: unknown): Promise<void> {
     const messageZh =
       err instanceof AppError
         ? err.message
         : `排队消息启动失败：${err instanceof Error ? err.message : String(err)}`;
     const code = err instanceof AppError ? err.code : "QUEUE_START_FAILED";
     await this.hub
-      .publish(threadId, {
+      .publish(entry.threadId, {
         v: 1,
         type: "turn.failed",
-        threadId,
-        turnId: `queued-${randomUUID()}`,
+        threadId: entry.threadId,
+        turnId: entry.queueId,
         code,
         messageZh,
       })
@@ -244,11 +346,41 @@ export class TurnManager {
 
   async interruptTurn(turnId: string): Promise<{ threadId: string }> {
     for (const rec of this.activeByThread.values()) {
-      if (rec.turnId === turnId) {
+      if (rec.turnId === turnId || rec.queuedId === turnId) {
+        rec.cancelled = true;
+        const cancellingQueuedLaunch = rec.queuedId === turnId && rec.turnId === "";
         await rec.interrupt();
         this.releaseSlot(rec.threadId);
+        if (cancellingQueuedLaunch) {
+          await this.hub
+            .publish(rec.threadId, {
+              v: 1,
+              type: "turn.failed",
+              threadId: rec.threadId,
+              turnId,
+              code: "CANCELLED",
+              messageZh: "排队消息已取消",
+            })
+            .catch(() => {});
+        }
         return { threadId: rec.threadId };
       }
+    }
+    const queuedIndex = this.queueOrder.findIndex((entry) => entry.queueId === turnId);
+    if (queuedIndex >= 0) {
+      const [entry] = this.queueOrder.splice(queuedIndex, 1);
+      this.removeFromThreadQueue(entry);
+      await this.hub
+        .publish(entry.threadId, {
+          v: 1,
+          type: "turn.failed",
+          threadId: entry.threadId,
+          turnId: entry.queueId,
+          code: "CANCELLED",
+          messageZh: "排队消息已取消",
+        })
+        .catch(() => {});
+      return { threadId: entry.threadId };
     }
     throw new AppError("NOT_FOUND", `Turn ${turnId} 不存在或已结束`, 404);
   }
@@ -388,7 +520,8 @@ export class TurnManager {
     this.reattachListeners.clear();
     this.activeByThread.clear();
     this.queueByThread.clear();
-    this.pumpingThreads.clear();
+    this.queueOrder.length = 0;
+    this.heldThreads.clear();
     this.steerWindows.clear();
     this.pendingReleases.clear();
   }

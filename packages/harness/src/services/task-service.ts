@@ -28,7 +28,9 @@ export type TaskCreateInput = {
   projectId: string;
   title: string;
   detail?: string;
-  /** 执行 Bot（宿主会话的对话对象） */
+  /** 执行对象类型：Bot 或小队（缺省 bot，兼容旧调用） */
+  targetType?: "bot" | "team";
+  /** 执行 Bot / 小队 id（宿主会话的对话对象） */
   targetId: string;
   deps?: Array<{ taskId: string; branch?: string }>;
 };
@@ -193,7 +195,7 @@ export class TaskService {
     }
     const taskId = `task-${randomBytes(6).toString("hex")}`;
     const session = await this.sessions.create(input.projectId, {
-      targetType: "bot",
+      targetType: input.targetType ?? "bot",
       targetId: input.targetId,
       name: input.title.trim(),
       taskHostOf: taskId,
@@ -346,7 +348,7 @@ export class TaskService {
     }
     // redo：旧任务 discarded，新建继承任务（依赖旧任务改动；沿用原执行对象）
     const hostSession = await this.sessions.get(task.sessionId);
-    const targetId = hostSession.session.targetId;
+    const { targetType, targetId } = hostSession.session;
     checkMove(task, "review", "discarded");
     task.status = "discarded";
     task.discardReason = note ?? "评审要求重做";
@@ -360,6 +362,7 @@ export class TaskService {
       title: derived.title,
       detail: derived.detail,
       deps: derived.deps.map((d) => ({ taskId: d.taskId, ...(d.branch ? { branch: d.branch } : {}) })),
+      targetType,
       targetId,
     });
     return { task, redoOf: redo };

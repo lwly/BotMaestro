@@ -3,7 +3,13 @@ import { join } from "node:path";
 import { threadIdToFileStem, type RuntimeEvent } from "@botmaestro/protocol";
 
 export type TranscriptLine =
-  | { kind: "message"; role: "user" | "assistant" | "system"; text: string; ts: string }
+  | {
+      kind: "message";
+      role: "user" | "assistant" | "system";
+      text: string;
+      ts: string;
+      messageId?: string;
+    }
   | { kind: "runtime"; sseId: string; event: RuntimeEvent };
 
 const queues = new Map<string, Promise<void>>();

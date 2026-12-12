@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { SendMessageRequestSchema } from "@botmaestro/protocol";
-import type { OutboxEntry } from "@botmaestro/protocol";
+import type { OutboxEntry, SessionMeta } from "@botmaestro/protocol";
 import { OutboxStore } from "../persistence/outbox-store.js";
 import { attachMcpConfigDir, buildBotSessionTurnContext } from "../domain/turn-context.js";
 import { CapabilityStore } from "../persistence/capability-store.js";
 import { withTranscriptHistory } from "../domain/transcript-history.js";
+import { titleFromMessage } from "../domain/session-title.js";
 import type { Registry } from "../domain/registry.js";
 import { saveUploads } from "../persistence/uploads.js";
 import type { TranscriptStore } from "../persistence/transcript-store.js";
@@ -200,7 +201,7 @@ export class ChatService {
     | { turnId: string; threadId: string; status: "started" }
     | { turnId: string; threadId: string; status: "queued"; queuePosition: number }
   > {
-    const session = this.registry.requireSession(sessionId);
+    const session = await this.autoTitle(this.registry.requireSession(sessionId), payload.text);
 
     const extra = {
       skillIds: payload.skillIds,
@@ -208,8 +209,7 @@ export class ChatService {
     };
 
     if (session.targetType === "team") {
-      const teamResult = await this.orchestrator.runTeamTurn(session, payload.text, payload.images, extra);
-      return { ...teamResult, status: "started" as const };
+      return this.orchestrator.runTeamTurn(session, payload.text, payload.images, extra);
     }
 
     const bot = this.registry.requireBot(session.targetId);
@@ -234,18 +234,30 @@ export class ChatService {
       ctx.images = payload.images;
       ctx.imagePaths = await saveUploads(this.dataDir, ctx.threadId, payload.images);
     }
-    const withHistory = await withTranscriptHistory(this.transcripts, ctx);
+    const messageId = randomUUID();
+    const input = {
+      threadId: ctx.threadId,
+      resolve: () =>
+        withTranscriptHistory(this.transcripts, ctx, { excludeMessageId: messageId }),
+    };
 
     await this.transcripts.append(ctx.threadId, {
       kind: "message",
       role: "user",
       text: payload.text,
       ts: new Date().toISOString(),
+      messageId,
       ...(payload.images?.length ? { images: payload.images } : {}),
     });
 
     // M4-1 R7：用户消息入口开启排队——同会话生成中受理入队而非 409 拒绝
-    const result = await this.turns.startBotTurn(withHistory, bot, { queue: true });
+    let result;
+    try {
+      result = await this.turns.startBotTurn(input, bot, { queue: true });
+    } catch (err) {
+      await this.publishStartFailure(ctx.threadId, err);
+      throw err;
+    }
     if (result.status === "queued") {
       return {
         turnId: result.turnId,
@@ -255,6 +267,49 @@ export class ChatService {
       };
     }
     return { turnId: result.turnId, threadId: result.threadId, status: "started" };
+  }
+
+
+  /**
+   * 自动标题：会话仍用默认名（= 对象名）且尚无用户消息时，以首句摘要重命名。
+   * 用户手动改过名、任务宿主会话、无可用文字（纯图片）时保持原名；改名失败不影响发送。
+   */
+  private async autoTitle(session: SessionMeta, text: string): Promise<SessionMeta> {
+    if (session.taskHostOf) return session;
+    const title = titleFromMessage(text);
+    if (!title) return session;
+    try {
+      const target = this.registry.requireTarget(session.targetType, session.targetId);
+      if (session.name !== target.name || title === session.name) return session;
+      const lines = await this.transcripts.readAll(session.id);
+      if (lines.some((l) => l.kind === "message" && l.role === "user")) return session;
+      return await this.registry.patchSession(this.dataDir, session.id, { name: title });
+    } catch (err) {
+      // 改名是锦上添花：失败不阻断发送，对象缺失等错误交给后续派发统一报
+      console.warn("会话自动标题失败", err);
+      return session;
+    }
+  }
+
+  private async publishStartFailure(threadId: string, err: unknown): Promise<void> {
+    if (!this.hub) return;
+    const messageZh =
+      err instanceof AppError
+        ? err.message
+        : `消息启动失败：${err instanceof Error ? err.message : String(err)}`;
+    const code = err instanceof AppError ? err.code : "TURN_START_FAILED";
+    await this.hub
+      .publish(threadId, {
+        v: 1,
+        type: "turn.failed",
+        threadId,
+        turnId: `failed-${randomUUID()}`,
+        code,
+        messageZh,
+      })
+      .catch((publishErr) => {
+        console.error("消息启动失败事件落盘失败", publishErr);
+      });
   }
 
   /**
