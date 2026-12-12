@@ -20,10 +20,12 @@ export type DirectoryDialog = {
  */
 export function registerDirectoryIpc(
   dialog: DirectoryDialog,
+  guard?: (event: IpcMainInvokeEvent) => void,
 ): () => void {
   const onPick = async (
-    _e: IpcMainInvokeEvent,
+    e: IpcMainInvokeEvent,
   ): Promise<string | null> => {
+    guard?.(e);
     const result = await dialog.showOpenDialog({
       properties: ["openDirectory", "createDirectory"],
     });

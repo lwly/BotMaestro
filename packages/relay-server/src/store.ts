@@ -1,4 +1,4 @@
-import { randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { renameSync, writeFileSync } from "node:fs";
 import type { WebSocket } from "ws";
@@ -11,9 +11,17 @@ import type { WebSocket } from "ws";
 
 import { isPairingExpired, type PairingRecord } from "./pairing.js";
 
+/**
+ * token 只存 SHA-256 哈希，不落明文：devices.json 泄露不等于设备/手机
+ * 身份泄露（token 本身是 Bearer 凭证）。旧版明文记录加载时迁移为哈希。
+ */
+export function hashToken(token: string): string {
+  return createHash("sha256").update(token, "utf8").digest("hex");
+}
+
 export interface DeviceRecord {
   deviceId: string;
-  deviceToken: string;
+  deviceTokenHash: string;
   deviceName: string;
   online: boolean;
   lastSeenAt: string;
@@ -22,7 +30,7 @@ export interface DeviceRecord {
 export interface MobileRecord {
   mobileId: string;
   deviceName: string;
-  mobileToken: string;
+  mobileTokenHash: string;
   boundDeviceId: string;
   createdAt: string;
 }
@@ -53,6 +61,8 @@ type PresenceListener = (
 const CLAIM_WINDOW_MS = 5 * 60 * 1000;
 const CLAIM_PER_IP = 20;
 const CLAIM_IP_MAX_KEYS = 1024;
+/** 全局限额：6 位码空间仅 1e6，换 IP 绕过单源限流后全局窗口兜底。 */
+const CLAIM_GLOBAL = 200;
 const USED_PAIRING_RETENTION_MS = 60_000;
 
 export class RelayStore {
@@ -63,7 +73,18 @@ export class RelayStore {
   private readonly mobileSockets = new Map<string, WebSocket>();
   private readonly presenceListeners: PresenceListener[] = [];
   private readonly claimsByIp = new Map<string, number[]>();
+  private readonly claimGlobalLog: number[] = [];
+  /** 限额参数（构造注入，测试可调小验证语义；缺省用模块常量）。 */
+  private readonly claimLimits = {
+    perIp: CLAIM_PER_IP,
+    global: CLAIM_GLOBAL,
+    ipMaxKeys: CLAIM_IP_MAX_KEYS,
+  };
   private persistPath: string | null = null;
+
+  constructor(limits?: { perIp?: number; global?: number; ipMaxKeys?: number }) {
+    Object.assign(this.claimLimits, limits);
+  }
 
   /** 从磁盘恢复已登记设备。文件不存在时返回空表。 */
   static async open(persistPath: string): Promise<RelayStore> {
@@ -71,13 +92,43 @@ export class RelayStore {
     store.persistPath = persistPath;
     try {
       const raw = await readFile(persistPath, "utf8");
-      const parsed = JSON.parse(raw) as { devices?: DeviceRecord[]; mobiles?: MobileRecord[] };
+      type LegacyDevice = Partial<DeviceRecord> & { deviceToken?: string };
+      type LegacyMobile = Partial<MobileRecord> & { mobileToken?: string };
+      const parsed = JSON.parse(raw) as { devices?: LegacyDevice[]; mobiles?: LegacyMobile[] };
+      let migrated = false;
       for (const device of parsed.devices ?? []) {
-        if (device?.deviceId && device.deviceToken) store.devices.set(device.deviceId, device);
+        // 兼容旧版明文 deviceToken：迁移为哈希；新版记录直接读 deviceTokenHash
+        const tokenHash =
+          device.deviceTokenHash ??
+          (device.deviceToken ? hashToken(device.deviceToken) : undefined);
+        if (device.deviceToken) migrated = true;
+        if (device?.deviceId && tokenHash) {
+          store.devices.set(device.deviceId, {
+            deviceId: device.deviceId,
+            deviceTokenHash: tokenHash,
+            deviceName: device.deviceName ?? "电脑端",
+            online: false,
+            lastSeenAt: device.lastSeenAt ?? new Date().toISOString(),
+          });
+        }
       }
       for (const mobile of parsed.mobiles ?? []) {
-        if (mobile?.mobileId && mobile.mobileToken) store.mobiles.set(mobile.mobileId, mobile);
+        const tokenHash =
+          mobile.mobileTokenHash ??
+          (mobile.mobileToken ? hashToken(mobile.mobileToken) : undefined);
+        if (mobile?.mobileId && tokenHash && mobile.boundDeviceId) {
+          if (mobile.mobileToken) migrated = true;
+          store.mobiles.set(mobile.mobileId, {
+            mobileId: mobile.mobileId,
+            deviceName: mobile.deviceName ?? "手机端",
+            mobileTokenHash: tokenHash,
+            boundDeviceId: mobile.boundDeviceId,
+            createdAt: mobile.createdAt ?? new Date().toISOString(),
+          });
+        }
       }
+      // 迁移发生立即重写落盘：明文 token 不在磁盘上多留
+      if (migrated) store.persist();
     } catch (err) {
       const code = (err as NodeJS.ErrnoException).code;
       if (code !== "ENOENT") throw err;
@@ -102,11 +153,12 @@ export class RelayStore {
    * 预先登记。已存在且令牌一致则幂等成功；令牌不同拒绝，避免重启后被抢注。
    */
   enroll(deviceId: string, deviceToken: string, deviceName = "电脑端"): boolean {
+    const tokenHash = hashToken(deviceToken);
     const existing = this.devices.get(deviceId);
-    if (existing) return existing.deviceToken === deviceToken;
+    if (existing) return existing.deviceTokenHash === tokenHash;
     this.devices.set(deviceId, {
       deviceId,
-      deviceToken,
+      deviceTokenHash: tokenHash,
       deviceName,
       online: false,
       lastSeenAt: new Date().toISOString(),
@@ -118,8 +170,10 @@ export class RelayStore {
   /** desktop.hello：只接受已经登记且令牌一致的设备。 */
   authDesktop(deviceId: string, deviceToken: string): boolean {
     const device = this.devices.get(deviceId);
-    if (!device || device.deviceToken.length !== deviceToken.length) return false;
-    return timingSafeEqual(Buffer.from(device.deviceToken), Buffer.from(deviceToken));
+    if (!device) return false;
+    const presented = hashToken(deviceToken);
+    if (device.deviceTokenHash.length !== presented.length) return false;
+    return timingSafeEqual(Buffer.from(device.deviceTokenHash), Buffer.from(presented));
   }
 
   setDeviceName(deviceId: string, deviceName: string): void {
@@ -193,20 +247,26 @@ export class RelayStore {
   }
 
   /**
-   * 配对 claim 限流：每个来源 5 分钟 20 次。
-   * 不再设全局限额：一个客户端就能把共享配额打满，别人都配不上。
-   * ponytail: 按来源计数，分布式扫 6 位码要很多地址；要再收紧就改成按配对码失败次数。
+   * 配对 claim 限流：每个来源 5 分钟 20 次 + 全局 5 分钟 200 次。
+   * 6 位码空间仅 1e6：只按来源限流时换多个 IP 即可线性放大尝试量，
+   * 全局窗口把分布式暴力尝试压回单次猜测量级。代价是攻击者可以耗光
+   * 全局配额短暂阻塞他人配对——拒绝服务远轻于绑定劫持，取此口径。
    */
   allowClaim(ip: string, now = Date.now()): boolean {
     this.pruneClaims(now);
+    const globalHits = this.claimGlobalLog.filter((t) => now - t < CLAIM_WINDOW_MS);
+    this.claimGlobalLog.length = 0;
+    this.claimGlobalLog.push(...globalHits);
+    if (this.claimGlobalLog.length >= this.claimLimits.global) return false;
     const hits = (this.claimsByIp.get(ip) ?? []).filter((t) => now - t < CLAIM_WINDOW_MS);
-    if (hits.length >= CLAIM_PER_IP) {
+    if (hits.length >= this.claimLimits.perIp) {
       this.claimsByIp.set(ip, hits);
       return false;
     }
     hits.push(now);
     this.claimsByIp.set(ip, hits);
-    while (this.claimsByIp.size > CLAIM_IP_MAX_KEYS) {
+    this.claimGlobalLog.push(now);
+    while (this.claimsByIp.size > this.claimLimits.ipMaxKeys) {
       const oldest = this.claimsByIp.keys().next().value;
       if (oldest === undefined) break;
       this.claimsByIp.delete(oldest);
@@ -260,7 +320,7 @@ export class RelayStore {
     this.mobiles.set(mobileId, {
       mobileId,
       deviceName,
-      mobileToken,
+      mobileTokenHash: hashToken(mobileToken),
       boundDeviceId: deviceId,
       createdAt: new Date().toISOString(),
     });
@@ -275,9 +335,21 @@ export class RelayStore {
 
   // ── 手机（mobile） ─────────────────────────────────────────────
 
+  /** 按 token 哈希反查手机记录（哈希索引，避免线性遍历+明文比较）。 */
   mobileByToken(mobileToken: string): MobileRecord | null {
+    const mobileId = this.mobileIdByTokenHash(hashToken(mobileToken));
+    if (!mobileId) return null;
+    return this.mobiles.get(mobileId) ?? null;
+  }
+
+  private mobileIdByTokenHash(tokenHash: string): string | null {
     for (const mobile of this.mobiles.values()) {
-      if (mobile.mobileToken === mobileToken) return mobile;
+      if (
+        mobile.mobileTokenHash.length === tokenHash.length &&
+        timingSafeEqual(Buffer.from(mobile.mobileTokenHash), Buffer.from(tokenHash))
+      ) {
+        return mobile.mobileId;
+      }
     }
     return null;
   }

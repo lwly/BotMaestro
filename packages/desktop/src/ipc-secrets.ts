@@ -16,10 +16,22 @@ export { SECRETS_IPC } from "./secrets-channels.js";
 export type SecretsSetPayload = { id: string; value: string };
 export type SecretsClearPayload = { id: string };
 
-export function registerSecretsIpc(store: SecretStore): () => void {
-  const onAvailable = (): boolean => store.isAvailable();
-  const onStatus = (): SecretStatus => store.status();
-  const onSet = (_e: IpcMainInvokeEvent, payload: SecretsSetPayload): void => {
+export type SenderGuard = (event: IpcMainInvokeEvent) => void;
+
+export function registerSecretsIpc(
+  store: SecretStore,
+  guard?: SenderGuard,
+): () => void {
+  const onAvailable = (e: IpcMainInvokeEvent): boolean => {
+    guard?.(e);
+    return store.isAvailable();
+  };
+  const onStatus = (e: IpcMainInvokeEvent): SecretStatus => {
+    guard?.(e);
+    return store.status();
+  };
+  const onSet = (e: IpcMainInvokeEvent, payload: SecretsSetPayload): void => {
+    guard?.(e);
     const id = requireSecretId(payload?.id);
     if (typeof payload?.value !== "string") {
       throw new Error("value must be a string");
@@ -27,9 +39,10 @@ export function registerSecretsIpc(store: SecretStore): () => void {
     store.set(id, payload.value);
   };
   const onClear = (
-    _e: IpcMainInvokeEvent,
+    e: IpcMainInvokeEvent,
     payload: SecretsClearPayload,
   ): void => {
+    guard?.(e);
     store.clear(requireSecretId(payload?.id));
   };
 

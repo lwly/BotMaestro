@@ -1,4 +1,4 @@
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -437,7 +437,8 @@ describe("配对码", () => {
   });
 
   it("claim 限流表按键数封顶并清理过期 IP", () => {
-    const store = new RelayStore();
+    // 注放大全局限额：本用例验证的是按 IP 键数封顶与过期清理语义
+    const store = new RelayStore({ global: 100_000 });
     const now = Date.now();
     for (let i = 0; i < 1100; i += 1) {
       expect(store.allowClaim(`198.51.100.${i % 255}:${i}`, now)).toBe(true);
@@ -448,6 +449,18 @@ describe("配对码", () => {
     expect(store.allowClaim("203.0.113.9", now + 6 * 60 * 1000)).toBe(true);
     expect(claimsByIp.size).toBe(1);
     expect(claimsByIp.has("203.0.113.9")).toBe(true);
+  });
+
+  it("claim 全局限额：换 IP 也绕不过全局窗口", () => {
+    const store = new RelayStore({ global: 10 });
+    const now = Date.now();
+    for (let i = 0; i < 10; i += 1) {
+      expect(store.allowClaim(`192.0.2.${i}`, now)).toBe(true);
+    }
+    // 第 11 次换全新 IP 仍被全局窗口拦下
+    expect(store.allowClaim("203.0.113.99", now)).toBe(false);
+    // 窗口过后恢复
+    expect(store.allowClaim("203.0.113.99", now + 6 * 60 * 1000)).toBe(true);
   });
 
   it("claim 超过限额返回 429", async () => {
@@ -487,6 +500,39 @@ describe("配对码", () => {
       headers: { "x-forwarded-for": "203.0.113.5" },
     } as never);
     expect(direct).toBe("198.51.100.9");
+  });
+
+  it("旧版明文 token 记录加载时迁移为哈希并重写落盘", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "bm-relay-legacy-"));
+    const path = join(dir, "devices.json");
+    const deviceToken = "f".repeat(64);
+    const mobileToken = "a".repeat(64);
+    // 手写一份旧版明文格式
+    await writeFile(path, `${JSON.stringify({
+      devices: [{
+        deviceId: "dev-legacy",
+        deviceToken,
+        deviceName: "旧设备",
+        online: false,
+        lastSeenAt: new Date().toISOString(),
+      }],
+      mobiles: [{
+        mobileId: "mob-legacy",
+        deviceName: "旧手机",
+        mobileToken,
+        boundDeviceId: "dev-legacy",
+        createdAt: new Date().toISOString(),
+      }],
+    })}\n`, "utf8");
+
+    const store = await RelayStore.open(path);
+    // 明文 token 仍可鉴权（迁移透明），但磁盘上已不再存明文
+    expect(store.authDesktop("dev-legacy", deviceToken)).toBe(true);
+    expect(store.mobileByToken(mobileToken)?.mobileId).toBe("mob-legacy");
+    const raw = await readFile(path, "utf8");
+    expect(raw).not.toContain(deviceToken);
+    expect(raw).not.toContain(mobileToken);
+    expect(raw).toContain("deviceTokenHash");
   });
 
   it("重启后仍拒绝用新令牌抢注已知 deviceId", async () => {

@@ -4,6 +4,7 @@ import {
   dialog,
   ipcMain,
   safeStorage,
+  shell,
   type MessageBoxOptions,
 } from "electron";
 import { randomBytes } from "node:crypto";
@@ -22,6 +23,7 @@ import {
   waitForHealth,
 } from "./harness-process.js";
 import { registerDirectoryIpc } from "./ipc-directory.js";
+import { makeSenderGuard } from "./ipc-guard.js";
 import { registerSecretsIpc } from "./ipc-secrets.js";
 import { buildAppMenu } from "./menu.js";
 import {
@@ -75,7 +77,24 @@ let harnessPortOccupied = false;
 
 const apiToken =
   process.env.BOTMAESTRO_API_TOKEN ?? randomBytes(32).toString("hex");
-ipcMain.handle("botmaestro:api-token", () => apiToken);
+
+/**
+ * 敏感 IPC（apiToken / secrets / 目录选择）只接受 harness 本机回环 origin
+ * 的调用：渲染内容受 Agent 输出影响（Markdown 链接可被提示注入操控），
+ * 外部或跳转后的页面不得触碰这些通道。
+ */
+const trustedHarnessOrigins = (): readonly string[] => {
+  try {
+    return [new URL(defaultHarnessUrl()).origin];
+  } catch {
+    return [];
+  }
+};
+const senderGuard = makeSenderGuard(trustedHarnessOrigins);
+ipcMain.handle("botmaestro:api-token", (event) => {
+  senderGuard(event);
+  return apiToken;
+});
 
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
@@ -102,8 +121,8 @@ if (!gotLock) {
         decryptString: (buf) => safeStorage.decryptString(buf),
       },
     );
-    unregisterSecretsIpc = registerSecretsIpc(secretStore);
-    unregisterDirectoryIpc = registerDirectoryIpc(dialog);
+    unregisterSecretsIpc = registerSecretsIpc(secretStore, senderGuard);
+    unregisterDirectoryIpc = registerDirectoryIpc(dialog, senderGuard);
 
     const { Menu } = await import("electron");
     Menu.setApplicationMenu(buildAppMenu(() => mainWindow));
@@ -509,6 +528,26 @@ async function startHarnessAndWindow(): Promise<void> {
   });
 
   attachWindowCloseToTray(mainWindow);
+
+  // 新开窗口一律拦截：Electron 子窗口默认继承父窗口 preload，外部页面
+  // 若在其中打开就能拿到 botmaestroDesktop（apiToken / secrets）。
+  // http(s) 外链移交系统浏览器，其余协议直接拒绝。
+  mainWindow.webContents.setWindowOpenHandler(({ url: targetUrl }) => {
+    if (/^https?:\/\//i.test(targetUrl)) {
+      void shell.openExternal(targetUrl).catch(() => {});
+    }
+    return { action: "deny" };
+  });
+
+  // 主窗口禁止导航离开 harness origin（页面内链接跳转、注入的 location 改写）
+  mainWindow.webContents.on("will-navigate", (event, navUrl) => {
+    try {
+      if (new URL(navUrl).origin === new URL(url).origin) return;
+    } catch {
+      /* 非法 URL 按不信任处理 */
+    }
+    event.preventDefault();
+  });
 
   mainWindow.once("ready-to-show", () => {
     mainWindow?.show();
