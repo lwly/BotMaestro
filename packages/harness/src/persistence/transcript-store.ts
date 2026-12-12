@@ -63,6 +63,33 @@ const TURN_INDEX_MAX_THREADS = 32;
  */
 const TURN_ID_LINE_RE = /"turnId":"([^"]+)"/;
 
+/**
+ * gz/明文重叠字节数（suffix-prefix 匹配，行对齐）：
+ * 压缩流程「rename gz 成功 → unlink 明文前」崩溃后，gz 尾部与明文头部
+ * 是同一段内容的字节级拷贝；再次压缩直接拼接会把重复行累积进归档。
+ * 重叠必然以明文首行开头、落在行边界——用首行在 prior 中的末次出现
+ * 定位候选起点再逐字节验证，避免 O(n·m) 扫描。
+ */
+export function gzPlainOverlapBytes(prior: string, plain: string): number {
+  if (!prior || !plain) return 0;
+  const firstEnd = plain.indexOf("\n");
+  if (firstEnd < 0) return 0;
+  const firstLine = plain.slice(0, firstEnd + 1);
+  let searchFrom = prior.length - 1;
+  while (searchFrom >= 0) {
+    const idx = prior.lastIndexOf(firstLine, searchFrom);
+    if (idx < 0) return 0;
+    if (idx === 0 || prior[idx - 1] === "\n") {
+      const candidate = prior.length - idx;
+      if (candidate <= plain.length && prior.slice(idx) === plain.slice(0, candidate)) {
+        return candidate;
+      }
+    }
+    searchFrom = idx - 1;
+  }
+  return 0;
+}
+
 function parseTranscriptLines(raw: string): TranscriptLine[] {
   const out: TranscriptLine[] = [];
   for (const line of raw.split("\n")) {
@@ -503,7 +530,9 @@ export class TranscriptStore {
               console.warn(`transcript 归档损坏，已保留为 ${corruptPath}`, gzErr);
             }
           }
-          const merged = prior + plain;
+          // 崩溃重叠去重：prior 尾部与 plain 头部同段时只保留一份
+          const overlap = gzPlainOverlapBytes(prior, plain);
+          const merged = prior + plain.slice(overlap);
           const packed = await gzipAsync(Buffer.from(merged, "utf8"));
           const tmp = `${gzfp}.${process.pid}.tmp`;
           await writeFile(tmp, packed);

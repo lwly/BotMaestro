@@ -518,11 +518,13 @@ async function startHarnessAndWindow(): Promise<void> {
     height: 800,
     show: false,
     webPreferences: {
-      // Electron 要求 ESM preload 使用 .mjs 扩展名（build 脚本会把 dist/preload.js 重命名）
-      preload: join(__dirname, "preload.mjs"),
+      // preload 打包为单个 CJS（scripts/bundle-preload.mjs）：sandboxed preload
+      // 只给受限 require（仅 electron），拆分模块必须内联；沙箱内渲染进程
+      // 没有 Node 环境，workbench 被攻破时拿不到 fs/child_process。
+      preload: join(__dirname, "preload.cjs"),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false,
+      sandbox: true,
       webSecurity: true,
     },
   });

@@ -6,7 +6,7 @@
   "type": "module",
   "main": "./dist/main.js",
   "scripts": {
-    "build": "tsc -p tsconfig.json && node ./scripts/rename-preload.mjs",
+    "build": "tsc -p tsconfig.json && node ./scripts/bundle-preload.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "dev": "pnpm build && electron .",
@@ -22,6 +22,7 @@
     "@types/node": "^22.10.1",
     "electron": "^33.2.1",
     "electron-builder": "^25.1.8",
+    "esbuild": "^0.25.0",
     "typescript": "^5.7.2",
     "vitest": "^2.1.8"
   },
@@ -40,26 +41,38 @@
       {
         "from": "../harness/dist-bundle",
         "to": "harness",
-        "filter": ["**/*"]
+        "filter": [
+          "**/*"
+        ]
       },
       {
         "from": "../ui/dist",
         "to": "ui",
-        "filter": ["**/*"]
+        "filter": [
+          "**/*"
+        ]
       }
     ],
     "mac": {
       "category": "public.app-category.developer-tools",
       "icon": "assets/icon.icns",
-      "target": ["dir", "dmg"]
+      "target": [
+        "dir",
+        "dmg"
+      ]
     },
     "win": {
       "icon": "assets/icon.png",
-      "target": ["dir", "nsis"]
+      "target": [
+        "dir",
+        "nsis"
+      ]
     },
     "linux": {
       "icon": "assets/icon.png",
-      "target": ["dir"]
+      "target": [
+        "dir"
+      ]
     }
   }
 }

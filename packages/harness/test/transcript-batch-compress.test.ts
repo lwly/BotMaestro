@@ -71,7 +71,7 @@ describe("transcript 冷数据压缩", () => {
     await writeFile(fp, "");
     // 造 70KB 的冷数据（mtime 8 天前）
     const old = Array.from({ length: 200 }, (_, i) =>
-      JSON.stringify({ kind: "message", role: "user", text: `旧消息${i}${"x".repeat(300)}`, ts: "2020-01-01T00:00:00Z" }),
+      JSON.stringify({ kind: "message", role: "user", text: `旧消息${i}${"x".repeat(500)}`, ts: "2020-01-01T00:00:00Z" }),
     ).join("\n") + "\n";
     await writeFile(fp, old);
     const past = new Date(Date.now() - 8 * 24 * 3600 * 1000);
@@ -112,7 +112,7 @@ describe("transcript 冷数据压缩", () => {
     const fp = join(dir, "threads", "gone.ndjson");
     await mkdir(join(dir, "threads"), { recursive: true });
     const big = Array.from({ length: 100 }, (_, i) =>
-      JSON.stringify({ kind: "message", role: "user", text: `m${i}${"y".repeat(500)}`, ts: "2020-01-01T00:00:00Z" }),
+      JSON.stringify({ kind: "message", role: "user", text: `m${i}${"y".repeat(800)}`, ts: "2020-01-01T00:00:00Z" }),
     ).join("\n") + "\n";
     await writeFile(fp, big);
     const past = new Date(Date.now() - 8 * 24 * 3600 * 1000);
@@ -128,7 +128,7 @@ describe("transcript 冷数据压缩", () => {
     const fp = join(dir, "threads", "race.ndjson");
     await mkdir(join(dir, "threads"), { recursive: true });
     const big = Array.from({ length: 100 }, (_, i) =>
-      JSON.stringify({ kind: "message", role: "user", text: `旧${i}${"z".repeat(500)}`, ts: "2020-01-01T00:00:00Z" }),
+      JSON.stringify({ kind: "message", role: "user", text: `旧${i}${"z".repeat(800)}`, ts: "2020-01-01T00:00:00Z" }),
     ).join("\n") + "\n";
     await writeFile(fp, big);
     const past = new Date(Date.now() - 8 * 24 * 3600 * 1000);
@@ -145,6 +145,66 @@ describe("transcript 冷数据压缩", () => {
     await store.drain();
   });
 
+  it("unlink 前崩溃造成的 gz/明文重叠，再次压缩不累积重复行", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "bm-tgzoverlap-"));
+    const store = new TranscriptStore(dir);
+    const fp = join(dir, "threads", "ovr.ndjson");
+    await mkdir(join(dir, "threads"), { recursive: true });
+    const oldLines = Array.from({ length: 100 }, (_, i) =>
+      JSON.stringify({ kind: "message", role: "user", text: `旧${i}${"w".repeat(800)}`, ts: "2020-01-01T00:00:00Z" }),
+    );
+    await writeFile(fp, oldLines.join("\n") + "\n");
+    const past = new Date(Date.now() - 8 * 24 * 3600 * 1000);
+    await utimes(fp, past, past);
+    await store.compressInactiveThreads();
+    await expect(stat(fp)).rejects.toThrow();
+
+    // 模拟「rename gz 成功、unlink 明文前崩溃」后明文继续追加：
+    // 明文 = 旧 100 行（与 gz 尾部重叠）+ 2 行新行
+    const newLines = [
+      JSON.stringify({ kind: "message", role: "user", text: "新行1", ts: "2020-01-02T00:00:00Z" }),
+      JSON.stringify({ kind: "message", role: "user", text: "新行2", ts: "2020-01-03T00:00:00Z" }),
+    ];
+    await writeFile(fp, [...oldLines, ...newLines].join("\n") + "\n");
+    await utimes(fp, past, past);
+
+    // 再压缩：合并后旧行只出现一次，总行数 102
+    const result = await store.compressInactiveThreads();
+    expect(result.compressed).toContain("ovr.ndjson");
+    const lines = await store.readAll("ovr");
+    expect(lines.length).toBe(102);
+    expect(lines.filter((l) => l.kind === "message" && l.text.startsWith("旧0")).length).toBe(1);
+    expect(lines[100]).toMatchObject({ kind: "message", text: "新行1" });
+    expect(lines[101]).toMatchObject({ kind: "message", text: "新行2" });
+    await store.drain();
+  });
+
+  it("正常分段（无重叠）合并不受影响", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "bm-tgznormal-"));
+    const store = new TranscriptStore(dir);
+    const fp = join(dir, "threads", "seg.ndjson");
+    await mkdir(join(dir, "threads"), { recursive: true });
+    const oldLines = Array.from({ length: 100 }, (_, i) =>
+      JSON.stringify({ kind: "message", role: "user", text: `旧${i}${"v".repeat(800)}`, ts: "2020-01-01T00:00:00Z" }),
+    );
+    await writeFile(fp, oldLines.join("\n") + "\n");
+    const past = new Date(Date.now() - 8 * 24 * 3600 * 1000);
+    await utimes(fp, past, past);
+    await store.compressInactiveThreads();
+
+    // 正常复活：明文只有新行（与 gz 无重叠），再压缩后总数 100+2
+    await store.append("seg", { kind: "message", role: "user", text: "复活新行1", ts: "2024-01-01T00:00:00Z" });
+    await store.append("seg", { kind: "message", role: "user", text: "复活新行2", ts: "2024-01-01T00:00:01Z" });
+    await store.drain();
+    // 把新明文也伪装成超龄
+    await utimes(fp, past, past);
+    await store.compressInactiveThreads();
+    const lines = await store.readAll("seg");
+    expect(lines.length).toBe(102);
+    expect(lines[100]).toMatchObject({ kind: "message", text: "复活新行1" });
+    await store.drain();
+  });
+
   it("readTurnEvents 明文索引未命中时回落 gz 归档；跨边界回合合并", async () => {
     const dir = await mkdtemp(join(tmpdir(), "bm-tgzturn-"));
     const store = new TranscriptStore(dir);
@@ -154,13 +214,14 @@ describe("transcript 冷数据压缩", () => {
       JSON.stringify({
         kind: "runtime",
         sseId: String(i + 1),
-        event: { v: 1, type: "message.delta", threadId: "revive", turnId: "archived-turn", delta: `d${i}${"q".repeat(500)}` },
+        event: { v: 1, type: "message.delta", threadId: "revive", turnId: "archived-turn", delta: `d${i}${"q".repeat(800)}` },
       }),
     ).join("\n") + "\n";
     await writeFile(fp, old);
     const past = new Date(Date.now() - 8 * 24 * 3600 * 1000);
     await utimes(fp, past, past);
     await store.compressInactiveThreads();
+    await expect(stat(fp)).rejects.toThrow();
 
     // thread 复活：写入新明文后，旧 turn 的事件只在 gz 里——索引未命中须回落归档
     await store.append("revive", msg("复活"));
