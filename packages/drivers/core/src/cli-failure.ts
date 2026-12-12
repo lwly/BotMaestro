@@ -16,6 +16,7 @@ export function cliAuthFailed(output: string): boolean {
 
 /** 取 CLI 输出中第一条有信息量的行（截断到 200 字符），供错误消息附带原文。 */
 export function firstErrorLine(output: string): string | null {
+  // eslint-disable-next-line no-control-regex -- 有意匹配控制字符
   for (const rawLine of output.replace(/\x1b\[[0-9;]*m/g, "").split("\n")) {
     const line = rawLine.trim();
     if (!line) continue;

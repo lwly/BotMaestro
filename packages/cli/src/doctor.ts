@@ -15,7 +15,7 @@ export interface DoctorReport {
 
 export async function runLocalDoctor(): Promise<DoctorReport> {
   const dataDir = resolveDataDir();
-  let dataDirWritable = false;
+  let dataDirWritable: boolean;
   try {
     await access(dataDir, constants.W_OK);
     dataDirWritable = true;

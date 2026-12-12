@@ -105,9 +105,9 @@ function scanClassNames(text, file) {
   const relFile = file.replace(repoRoot + "/", "");
   const re = /className\s*=\s*/g;
   for (const m of text.matchAll(re)) {
-    let idx = m.index + m[0].length;
+    const idx = m.index + m[0].length;
     const line = text.slice(0, m.index).split("\n").length;
-    let raw = "";
+    let raw;
     const q = text[idx];
     if (q === '"' || q === "'") {
       // 纯字符串类名：直接按空白拆 token（内容不含引号字符）

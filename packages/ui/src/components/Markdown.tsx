@@ -69,6 +69,7 @@ function splitTableRow(line: string): string[] {
     .split("\\|")
     .join("\u0000")
     .split("|")
+    // eslint-disable-next-line no-control-regex -- 有意匹配哨兵字符
     .map((cell) => cell.trim().replace(/\u0000/g, "|"));
 }
 

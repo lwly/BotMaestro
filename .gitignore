@@ -17,3 +17,4 @@ docs/articles/
 # AI 生图源文件（图标源稿）
 generated-images/
 dist-bundle/
+.pnpm-store/

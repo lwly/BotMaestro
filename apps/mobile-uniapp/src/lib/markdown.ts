@@ -29,6 +29,7 @@ function inline(s: string): string {
   out = out.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
   out = out.replace(/\*([^*]+)\*/g, "<em>$1</em>");
   // 还原行内代码（已转义）
+  // eslint-disable-next-line no-control-regex -- 有意匹配控制字符
   out = out.replace(/\u0000(\d+)\u0000/g, (_m, i: string) => {
     const code = codes[Number(i)] ?? "";
     return `<code style="background:rgba(127,127,127,0.15);padding:1px 4px;border-radius:4px;font-size:13px;">${escapeHtml(code)}</code>`;

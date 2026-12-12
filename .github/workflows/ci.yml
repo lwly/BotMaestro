@@ -18,7 +18,8 @@ jobs:
           node-version: "20"
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm lint --quiet
+      # 零警告门禁：警告不再是隐形噪声（control-regex 等有意场景须逐行豁免）
+      - run: pnpm lint --max-warnings 0
 
   build-test:
     strategy:

@@ -304,6 +304,7 @@ function isNotFound(err: unknown): boolean {
   );
 }
 
+// eslint-disable-next-line no-control-regex -- 有意匹配控制字符
 const ANSI_RE = /\x1b\[[0-9;]*m/g;
 
 /** 解析 `agent models` 输出：形如 `auto - Auto (current, default)`，也兼容多空格表格列。 */

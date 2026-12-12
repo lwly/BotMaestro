@@ -24,7 +24,6 @@ import {
 } from "../src/api.js";
 import { ApiErrorBodySchema, AppErrorCodeSchema } from "../src/errors.js";
 import {
-  AgentUsageSchema,
   MobileDeviceSchema,
   UsageSnapshotSchema,
   UsageUpdatedEventSchema,

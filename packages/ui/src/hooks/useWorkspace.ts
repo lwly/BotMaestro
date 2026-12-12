@@ -194,7 +194,7 @@ export function useWorkspace() {
         setError("无法连接 Harness");
       }
     })();
-  }, [loadSessions, refreshLists]);
+  }, [loadSessions, loadAllSessions, refreshLists]);
 
   // ── 断线重连：轮询 /health，恢复后重新拉取列表（不阻塞横幅消失） ────────
   useEffect(() => {
@@ -241,7 +241,7 @@ export function useWorkspace() {
       window.removeEventListener("focus", kick);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [connected, refreshLists]);
+  }, [connected, loadAllSessions, refreshLists]);
 
   // ── 定时同步：项目/会话/Bot/小队自动刷新（含其他标签页的改动） ─────────
   const activeProjectIdRef = useRef(activeProjectId);
@@ -315,7 +315,7 @@ export function useWorkspace() {
       window.removeEventListener("focus", kick);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [connected]);
+  }, [connected, loadAllSessions]);
 
   // ── 选择 ──────────────────────────────────────────────────────────────
 

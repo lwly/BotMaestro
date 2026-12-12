@@ -371,6 +371,7 @@ function isNotFound(err: unknown): boolean {
   );
 }
 
+// eslint-disable-next-line no-control-regex -- 有意匹配控制字符
 const ANSI_RE = /\x1b\[[0-9;]*m/g;
 
 /** 从 `codebuddy --help` 的 --model 说明中提取 "Currently supported: (a, b, c)" 列表。 */

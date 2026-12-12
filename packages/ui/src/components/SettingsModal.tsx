@@ -126,7 +126,6 @@ export function SettingsModal({
   const [syncMessage, setSyncMessage] = useState<string | null>(null);
   const [relay, setRelay] = useState<RelayStatusInfo | null>(null);
   const [relayUrlInput, setRelayUrlInput] = useState("");
-  const [relayUrlDirty, setRelayUrlDirty] = useState(false);
   const relayUrlDirtyRef = useRef(false);
   const [relayUrlBusy, setRelayUrlBusy] = useState(false);
   const [relayUrlError, setRelayUrlError] = useState<string | null>(null);
@@ -160,7 +159,6 @@ export function SettingsModal({
     setRelayUrlError(null);
     setRelayUrlMessage(null);
     setRelayUrlBusy(false);
-    setRelayUrlDirty(false);
     void loadEngineSecretsStatus()
       .then(({ engineSecrets, desktopKeychain }) => {
         setConfigured(Boolean(engineSecrets.cursor));
@@ -183,7 +181,6 @@ export function SettingsModal({
         setRelay(info);
         setRelayUrlInput(info.url);
         relayUrlDirtyRef.current = false;
-        setRelayUrlDirty(false);
       })
       .catch(() => setRelay(null));
   }, [open]);
@@ -594,7 +591,6 @@ export function SettingsModal({
                 onChange={(e) => {
                   setRelayUrlInput(e.target.value);
                   relayUrlDirtyRef.current = true;
-                  setRelayUrlDirty(true);
                   setRelayUrlMessage(null);
                 }}
               />
@@ -618,7 +614,6 @@ export function SettingsModal({
                       setRelay(info);
                       setRelayUrlInput(info.url);
                       relayUrlDirtyRef.current = false;
-                      setRelayUrlDirty(false);
                       setRelayUrlMessage(
                         info.enabled
                           ? "已保存，正在按新地址重连云端…"
