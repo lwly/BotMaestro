@@ -6,6 +6,7 @@ import { AppError } from "../http/middleware/error-handler.js";
 import type { EventHub } from "../events/event-hub.js";
 import type { DriverHost } from "./driver-host.js";
 import type { PermissionBroker } from "./permission-broker.js";
+import type { PersistedQueuedMessage, QueueStore } from "../persistence/queue-store.js";
 
 interface ActiveTurn {
   turnId: string;
@@ -31,6 +32,8 @@ interface QueuedTurn {
   input: TurnContextInput;
   bot: BotMeta;
   onStarted?: (result: { turnId: string; threadId: string; status: "started" }) => void;
+  /** 可序列化恢复载荷（用户消息入口携带）；缺失则该条不持久化、重启不可恢复。 */
+  persist?: PersistedQueuedMessage;
 }
 
 function inputThreadId(input: TurnContextInput): string {
@@ -72,6 +75,7 @@ export class TurnManager {
     private readonly broker: PermissionBroker,
     private readonly maxGlobalActiveTurns: number,
     private readonly maxQueuedTurnsPerSession: number = maxGlobalActiveTurns,
+    private readonly queueStore?: QueueStore,
   ) {}
 
   /**
@@ -87,15 +91,30 @@ export class TurnManager {
       queue?: boolean;
       onStarted?: (result: { turnId: string; threadId: string; status: "started" }) => void;
       continuation?: boolean;
+      /** 重启恢复重排队时复用原 queueId（保持 transcript 中 turn.queued 关联不断）。 */
+      queueId?: string;
+      /** 用户消息入口的恢复载荷：受理入队即落盘，重启后可重建上下文重排队。 */
+      persist?: Omit<PersistedQueuedMessage, "queueId" | "enqueuedAt">;
+      /**
+       * 重启恢复专用：强制走「入队 → 泵出」路径而非空闲直启。
+       * 直启没有 queuedId 关联（turn.started 缺queuedId）且 del 不落盘，
+       * 会把恢复消息变成每次重启都复活一次的僵尸。
+       */
+      forceQueue?: boolean;
     } = {},
   ): Promise<StartBotTurnResult> {
     const threadId = inputThreadId(input);
+    if (opts.forceQueue) {
+      const result = await this.enqueue(input, bot, opts);
+      this.pumpQueues();
+      return result;
+    }
     const queuedForThread = this.queueByThread.get(threadId)?.length ?? 0;
     if (this.activeByThread.has(threadId)) {
       if (!opts.queue) {
         throw new AppError("THREAD_BUSY", "当前会话正在生成中，请稍后再试", 409);
       }
-      return this.enqueue(input, bot, opts.onStarted);
+      return this.enqueue(input, bot, opts);
     }
     if (
       !opts.continuation &&
@@ -104,14 +123,14 @@ export class TurnManager {
       if (!opts.queue) {
         throw new AppError("THREAD_BUSY", "当前会话正在生成中，请稍后再试", 409);
       }
-      return this.enqueue(input, bot, opts.onStarted);
+      return this.enqueue(input, bot, opts);
     }
     if (this.activeByThread.size >= this.maxGlobalActiveTurns) {
-      if (opts.queue) return this.enqueue(input, bot, opts.onStarted);
+      if (opts.queue) return this.enqueue(input, bot, opts);
       throw new AppError("TOO_MANY_TURNS", "并发生成过多，请稍后再试", 429);
     }
     if (!opts.continuation && this.hasLaunchableQueuedTurn()) {
-      if (opts.queue) return this.enqueue(input, bot, opts.onStarted);
+      if (opts.queue) return this.enqueue(input, bot, opts);
       throw new AppError("TOO_MANY_TURNS", "并发生成过多，请稍后再试", 429);
     }
     return this.launch(input, bot, opts.onStarted);
@@ -198,6 +217,11 @@ export class TurnManager {
       if (ev.type === "turn.started" && ev.threadId === threadId) {
         boundTurnId = ev.turnId;
         slot.turnId = ev.turnId;
+        // R7 持久化关联：出队启动的回合在 turn.started 上携带原 queueId，
+        // 客户端与重启恢复据此把「排队占位 → 真实 turnId」对上（transcript 可判重）。
+        if (slot.queuedId && !ev.queuedId) {
+          ev = { ...ev, queuedId: slot.queuedId };
+        }
       }
       void this.hub.publish(threadId, ev).then(() => {
         if (ev.type === "approval.required") {
@@ -236,25 +260,41 @@ export class TurnManager {
 
   /**
    * 入队受理（M4-1 R7）。单会话队列独立限长，超限抛 429。
-   * 第一版为内存队列（GAP §4-5 既定口径），harness 崩溃丢队列不自动重发。
+   * 携带 persist 载荷的条目受理即落盘（dataDir/queue.jsonl op 日志），
+   * harness 重启后由 ChatService.recoverQueuedMessages 重建重排队。
    */
   private async enqueue(
     input: TurnContextInput,
     bot: BotMeta,
-    onStarted?: (result: { turnId: string; threadId: string; status: "started" }) => void,
+    opts: {
+      onStarted?: (result: { turnId: string; threadId: string; status: "started" }) => void;
+      queueId?: string;
+      persist?: Omit<PersistedQueuedMessage, "queueId" | "enqueuedAt">;
+    } = {},
   ): Promise<StartBotTurnResult> {
     const threadId = inputThreadId(input);
     const queue = this.queueByThread.get(threadId) ?? [];
     if (queue.length >= this.maxQueuedTurnsPerSession) {
       throw new AppError("TOO_MANY_TURNS", "排队轮次过多，请稍后再试", 429);
     }
+    const queueId = opts.queueId ?? `queued-${randomUUID()}`;
+    const persist: PersistedQueuedMessage | undefined = opts.persist
+      ? { ...opts.persist, queueId, enqueuedAt: new Date().toISOString() }
+      : undefined;
     const entry: QueuedTurn = {
-      queueId: `queued-${randomUUID()}`,
+      queueId,
       threadId,
       input,
       bot,
-      ...(onStarted ? { onStarted } : {}),
+      ...(opts.onStarted ? { onStarted: opts.onStarted } : {}),
+      ...(persist ? { persist } : {}),
     };
+    // 先落盘后受理：崩溃窗口内用户消息不丢（op 日志重复 add 按 queueId 去重）
+    if (persist && this.queueStore) {
+      await this.queueStore.add(persist).catch((err) => {
+        console.error("排队消息落盘失败（内存队列仍受理，重启不可恢复）", err);
+      });
+    }
     queue.push(entry);
     this.queueByThread.set(threadId, queue);
     this.queueOrder.push(entry);
@@ -304,11 +344,17 @@ export class TurnManager {
         if (index < 0) break;
         const [next] = this.queueOrder.splice(index, 1);
         this.removeFromThreadQueue(next);
-        void this.launch(next.input, next.bot, next.onStarted, next.queueId).catch(async (err) => {
-          if (err instanceof QueueLaunchCancelled) return;
-          console.error("排队轮次启动失败", err);
-          await this.publishQueuedLaunchFailure(next, err);
-        });
+        void this.launch(next.input, next.bot, next.onStarted, next.queueId)
+          .catch(async (err) => {
+            if (err instanceof QueueLaunchCancelled) return;
+            console.error("排队轮次启动失败", err);
+            await this.publishQueuedLaunchFailure(next, err);
+          })
+          .finally(() => {
+            // 终态落定（启动成功 / 失败 / 取消）即落 del：op 日志摘除该条，
+            // 崩溃发生在落定前则由恢复逻辑凭 transcript 判重，不会重复执行
+            void this.queueStore?.remove(next.queueId).catch(() => {});
+          });
       }
     } finally {
       this.pumping = false;
@@ -370,6 +416,7 @@ export class TurnManager {
     if (queuedIndex >= 0) {
       const [entry] = this.queueOrder.splice(queuedIndex, 1);
       this.removeFromThreadQueue(entry);
+      void this.queueStore?.remove(entry.queueId).catch(() => {});
       await this.hub
         .publish(entry.threadId, {
           v: 1,

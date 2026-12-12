@@ -48,12 +48,17 @@ export class TeamOrchestrator {
     }
   }
 
-  /** 小队会话回合：用户入口仍是队长（TECH §1.6）；threadId = sessionId。 */
+  /**
+   * 小队会话回合：用户入口仍是队长（TECH §1.6）；threadId = sessionId。
+   * recovery（重启恢复重排队）携带时：沿用原 queueId / messageId，
+   * 跳过 transcript 用户行重写与 uploads 重存，编排续跑钩子不变。
+   */
   async runTeamTurn(
     session: SessionMeta,
     userText: string,
     images?: { mime: string; base64: string }[],
     extra?: MessageCapabilities,
+    recovery?: { queueId: string; messageId: string; imagePaths?: string[] },
   ): Promise<
     | { turnId: string; threadId: string; status: "started" }
     | { turnId: string; threadId: string; status: "queued"; queuePosition: number }
@@ -65,29 +70,42 @@ export class TeamOrchestrator {
       buildTeamSessionTurnContext(this.registry, session, team, userText, caps, extra),
       this.dataDir,
     );
-    if (images?.length) {
+    if (recovery?.imagePaths?.length) {
+      ctx.imagePaths = recovery.imagePaths;
+    } else if (images?.length) {
       ctx.images = images;
       ctx.imagePaths = await saveUploads(this.dataDir, ctx.threadId, images);
     }
-    const messageId = randomUUID();
+    const messageId = recovery?.messageId ?? randomUUID();
     const input: TurnContextInput = {
       threadId: ctx.threadId,
       resolve: () =>
         withTranscriptHistory(this.transcripts, ctx, { excludeMessageId: messageId }),
     };
 
-    await this.transcripts.append(ctx.threadId, {
-      kind: "message",
-      role: "user",
-      text: userText,
-      ts: new Date().toISOString(),
-      messageId,
-      ...(images?.length ? { images } : {}),
-    });
+    if (!recovery) {
+      await this.transcripts.append(ctx.threadId, {
+        kind: "message",
+        role: "user",
+        text: userText,
+        ts: new Date().toISOString(),
+        messageId,
+        ...(images?.length ? { images } : {}),
+      });
+    }
 
     try {
       return await this.startTurn(input, captain, {
         queue: true,
+        ...(recovery ? { queueId: recovery.queueId, forceQueue: true } : {}),
+        persist: {
+          sessionId: ctx.threadId,
+          messageId,
+          text: userText,
+          ...(ctx.imagePaths?.length ? { imagePaths: ctx.imagePaths } : {}),
+          ...(extra?.skillIds?.length ? { skillIds: extra.skillIds } : {}),
+          ...(extra?.mcpServerIds?.length ? { mcpServerIds: extra.mcpServerIds } : {}),
+        },
         onStarted: ({ turnId, threadId }) => {
           this.turns.holdThread(threadId);
           void this.continueAfterCaptain(session, team, threadId, turnId);
@@ -336,11 +354,7 @@ export class TeamOrchestrator {
   private async startTurn(
     ctx: TurnContextInput,
     bot: BotMeta,
-    opts: {
-      queue?: boolean;
-      onStarted?: (result: { turnId: string; threadId: string; status: "started" }) => void;
-      continuation?: boolean;
-    } = {},
+    opts: Parameters<TurnManager["startBotTurn"]>[2] = {},
   ) {
     return this.turns.startBotTurn(ctx, bot, opts);
   }

@@ -7,6 +7,7 @@ import { ApprovalRulesStore } from "./persistence/approval-rules-store.js";
 import { CapabilityStore } from "./persistence/capability-store.js";
 import { PendingApprovalsStore } from "./persistence/pending-approvals-store.js";
 import { TranscriptStore } from "./persistence/transcript-store.js";
+import { QueueStore } from "./persistence/queue-store.js";
 import { DriverHost, type AccountUsageTarget } from "./runtime/driver-host.js";
 import { PermissionBroker } from "./runtime/permission-broker.js";
 import { TeamOrchestrator } from "./runtime/team-orchestrator.js";
@@ -126,12 +127,14 @@ export class AppContext {
       config.approvalTimeoutMs,
       pendingApprovals,
     );
+    const queueStore = new QueueStore(config.dataDir);
     const turns = new TurnManager(
       driverHost,
       hub,
       broker,
       config.maxGlobalActiveTurns,
       config.maxQueuedTurnsPerSession,
+      queueStore,
     );
     const orchestrator = new TeamOrchestrator(
       registry,
@@ -140,7 +143,7 @@ export class AppContext {
       hub,
       config.dataDir,
     );
-    const chat = new ChatService(registry, transcripts, turns, orchestrator, config.dataDir, driverHost, hub);
+    const chat = new ChatService(registry, transcripts, turns, orchestrator, config.dataDir, driverHost, hub, queueStore);
     const settings = new SettingsService(config, approvalRules);
     const sharedUsersDir =
       config.syncMode === "mock"
@@ -221,6 +224,18 @@ export class AppContext {
       tasks,
       scheduler,
     );
+    // R7 持久化：重启恢复未终态的排队消息。daemon 模式下须排在
+    // reattach 之后——存活回合先占回槽位，恢复消息才会正确排队而不是并发抢跑。
+    const recoverQueued = (): void => {
+      void chat
+        .recoverQueuedMessages()
+        .then(({ recovered, dropped }) => {
+          if (recovered > 0 || dropped > 0) {
+            console.info(`排队恢复：重排 ${recovered} 条、丢弃 ${dropped} 条已终态/失效消息`);
+          }
+        })
+        .catch((err) => console.warn("排队消息恢复失败", err));
+    };
     // M3-2：daemon 模式启动对账（无认领 owner 的孤儿进程 kill）；turn.stalled 软提示
     if (ctx.driverHost.daemonHost) {
       void reconcileDaemonProcs(ctx.driverHost.daemonHost, registry)
@@ -254,7 +269,10 @@ export class AppContext {
             }
           }
         })
-        .catch((err) => console.warn("daemon 对账失败（daemon 未就绪时稍后随重连生效）", err));
+        .catch((err) => console.warn("daemon 对账失败（daemon 未就绪时稍后随重连生效）", err))
+        .finally(() => recoverQueued());
+    } else {
+      recoverQueued();
     }
     stallWatch.start();
     scheduler.start();

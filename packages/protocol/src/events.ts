@@ -20,6 +20,8 @@ export const TurnStartedEventSchema = z.object({
   botId: z.string().min(1),
   teamId: z.string().optional(),
   role: z.enum(["captain", "member"]).optional(),
+  /** 出队启动关联（R7 持久化）：本回合由哪个排队占位 queueId 启动，恢复时据此判重。 */
+  queuedId: z.string().min(1).optional(),
 });
 export type TurnStartedEvent = z.infer<typeof TurnStartedEventSchema>;
 

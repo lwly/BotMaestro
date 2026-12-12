@@ -16,6 +16,8 @@ import type { DriverHost } from "../runtime/driver-host.js";
 import type { TurnManager } from "../runtime/turn-manager.js";
 import type { TaskService } from "./task-service.js";
 import { AppError } from "../http/middleware/error-handler.js";
+import { existsSync } from "node:fs";
+import type { PersistedQueuedMessage, QueueStore } from "../persistence/queue-store.js";
 
 export type SendMessageResult =
   | { turnId: string; threadId: string; status: "started"; ref: string }
@@ -43,6 +45,7 @@ export class ChatService {
     private readonly dataDir: string,
     private readonly drivers?: DriverHost,
     private readonly hub?: EventHub,
+    private readonly queueStore?: QueueStore,
   ) {
     this.outbox = new OutboxStore(dataDir);
   }
@@ -123,6 +126,134 @@ export class ChatService {
   async listUndelivered(sessionId: string): Promise<OutboxEntry[]> {
     const latest = await this.outbox.latestByRef(sessionId);
     return latest.filter((e) => e.status === "undelivered");
+  }
+
+  /**
+   * 重启恢复（R7 持久化）：重放 queue.jsonl 中仍未终态的排队消息，
+   * 按 enqueuedAt 顺序重排队（复用原 queueId / messageId，transcript 不重写）。
+   *
+   * 判重口径：transcript 中已存在
+   *   - turn.started 且 queuedId == entry.queueId（崩溃前已出队启动），或
+   *   - turn.failed 且 turnId == entry.queueId（已取消 / 启动失败）
+   * 则视为已终态直接丢弃——op 日志的 del 行可能因崩溃丢失，transcript 是权威。
+   * 会话已删除的条目同样丢弃。恢复结束后 compact 压实日志。
+   */
+  async recoverQueuedMessages(): Promise<{ recovered: number; dropped: number }> {
+    if (!this.queueStore) return { recovered: 0, dropped: 0 };
+    const entries = await this.queueStore.load();
+    if (entries.length === 0) return { recovered: 0, dropped: 0 };
+
+    let recovered = 0;
+    let dropped = 0;
+    const survivors: PersistedQueuedMessage[] = [];
+    for (const entry of entries) {
+      const session = this.registry.getSession(entry.sessionId);
+      if (!session) {
+        console.warn(`排队恢复丢弃：会话 ${entry.sessionId} 已删除（${entry.queueId}）`);
+        dropped++;
+        continue;
+      }
+      if (await this.isQueuedEntrySettled(entry)) {
+        dropped++;
+        continue;
+      }
+      try {
+        await this.redispatchQueuedEntry(session, entry);
+        survivors.push(entry);
+        recovered++;
+      } catch (err) {
+        console.error(`排队恢复失败（${entry.queueId}）`, err);
+        await this.hub
+          ?.publish(entry.sessionId, {
+            v: 1,
+            type: "turn.failed",
+            threadId: entry.sessionId,
+            turnId: entry.queueId,
+            code: "QUEUE_RECOVERY_FAILED",
+            messageZh: `排队消息恢复失败：${err instanceof Error ? err.message : String(err)}`,
+          })
+          .catch(() => {});
+        dropped++;
+      }
+    }
+    // 压实日志：survivor 在重排队时已重复 add，这里重写为仅存活集合
+    await this.queueStore.compact(survivors).catch((err) => {
+      console.error("排队日志压实失败", err);
+    });
+    return { recovered, dropped };
+  }
+
+  /** transcript 判重：queueId 已有启动关联或终态事件。 */
+  private async isQueuedEntrySettled(entry: PersistedQueuedMessage): Promise<boolean> {
+    try {
+      const lines = await this.transcripts.readAll(entry.sessionId);
+      for (const line of lines) {
+        if (line.kind !== "runtime") continue;
+        const ev = line.event;
+        if (ev.type === "turn.started" && ev.queuedId === entry.queueId) return true;
+        if (ev.type === "turn.failed" && ev.turnId === entry.queueId) return true;
+      }
+    } catch (err) {
+      console.warn(`排队恢复判重读取失败（${entry.queueId}），按未终态处理`, err);
+    }
+    return false;
+  }
+
+  /**
+   * 重建排队消息的 turn 输入：与 dispatch 同一构造路径，但
+   * 不重写 transcript 用户行（受理时已落盘）、不重存图片（uploads 已在）、
+   * 复用原 messageId（transcript 历史排除口径一致）与原 queueId（关联不断）。
+   */
+  private async redispatchQueuedEntry(
+    session: SessionMeta,
+    entry: PersistedQueuedMessage,
+  ): Promise<void> {
+    const extra = {
+      ...(entry.skillIds?.length ? { skillIds: entry.skillIds } : {}),
+      ...(entry.mcpServerIds?.length ? { mcpServerIds: entry.mcpServerIds } : {}),
+    };
+    const imagePaths = entry.imagePaths?.filter((p) => existsSync(p));
+
+    if (session.targetType === "team") {
+      await this.orchestrator.runTeamTurn(session, entry.text, undefined, extra, {
+        queueId: entry.queueId,
+        messageId: entry.messageId,
+        ...(imagePaths?.length ? { imagePaths } : {}),
+      });
+      return;
+    }
+
+    const bot = this.registry.requireBot(session.targetId);
+    const caps = await new CapabilityStore(this.dataDir).snapshot();
+    const hostTask = session.taskHostOf ? this.tasks?.find(session.taskHostOf) : undefined;
+    let taskWorkspaceDir: string | undefined;
+    if (
+      hostTask &&
+      hostTask.status !== "done" &&
+      hostTask.status !== "discarded" &&
+      hostTask.workspace?.kind === "worktree"
+    ) {
+      taskWorkspaceDir = hostTask.workspace.dir;
+    }
+    const ctx = attachMcpConfigDir(
+      buildBotSessionTurnContext(this.registry, session, entry.text, caps, extra, taskWorkspaceDir),
+      this.dataDir,
+    );
+    if (imagePaths?.length) {
+      ctx.imagePaths = imagePaths;
+    }
+    const input = {
+      threadId: ctx.threadId,
+      resolve: () =>
+        withTranscriptHistory(this.transcripts, ctx, { excludeMessageId: entry.messageId }),
+    };
+    const { enqueuedAt: _enqueuedAt, queueId, ...persistRest } = entry;
+    await this.turns.startBotTurn(input, bot, {
+      queue: true,
+      queueId,
+      persist: persistRest,
+      forceQueue: true,
+    });
   }
 
   /**
@@ -250,10 +381,21 @@ export class ChatService {
       ...(payload.images?.length ? { images: payload.images } : {}),
     });
 
-    // M4-1 R7：用户消息入口开启排队——同会话生成中受理入队而非 409 拒绝
+    // M4-1 R7：用户消息入口开启排队——同会话生成中受理入队而非 409 拒绝；
+    // persist 载荷随受理落盘，harness 重启后可按 queueId 恢复重排队
     let result;
     try {
-      result = await this.turns.startBotTurn(input, bot, { queue: true });
+      result = await this.turns.startBotTurn(input, bot, {
+        queue: true,
+        persist: {
+          sessionId: ctx.threadId,
+          messageId,
+          text: payload.text,
+          ...(ctx.imagePaths?.length ? { imagePaths: ctx.imagePaths } : {}),
+          ...(payload.skillIds?.length ? { skillIds: payload.skillIds } : {}),
+          ...(payload.mcpServerIds?.length ? { mcpServerIds: payload.mcpServerIds } : {}),
+        },
+      });
     } catch (err) {
       await this.publishStartFailure(ctx.threadId, err);
       throw err;
