@@ -6,7 +6,7 @@
 | 日期 | 2026-12-02 |
 | 状态 | 与 `apps/mobile-uniapp` 对齐 |
 | 客户端 | uni-app（Vue 3 + TypeScript + Pinia）。H5：`pnpm dev:mobile-uniapp` → `http://localhost:5174`。真机用 HBuilderX / 打包 |
-| 电脑端 | 本机 Harness + Relay Client（远程指挥默认开启） |
+| 电脑端 | 本机 Harness + Relay Client（默认不连接，配对时按需启用） |
 | 连接 | 手机 ↔ relay（`:8790`）↔ 电脑端主动连出的 Relay Client。CLI 不在手机上跑 |
 | 语言 | 简体中文。外观默认深色，可改系统 / 浅色 / 深色 |
 

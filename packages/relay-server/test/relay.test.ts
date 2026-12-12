@@ -441,4 +441,27 @@ describe("配对码", () => {
     expect(second.authDesktop("dev-kept", "e".repeat(64))).toBe(false);
     expect(second.enroll("dev-kept", "e".repeat(64))).toBe(false);
   });
+
+  it("手机绑定随设备一起落盘，relay 重启后 token 仍可用；解绑也落盘", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "bm-relay-mobile-"));
+    const path = join(dir, "devices.json");
+    const first = await RelayStore.open(path);
+    first.enroll("dev-kept", "d".repeat(64), "原设备");
+    first.acceptPairingCode({
+      code: "424242",
+      deviceId: "dev-kept",
+      expiresAt: Date.now() + 60_000,
+      used: false,
+    });
+    const claimed = first.claimCode("424242", "手机");
+
+    const second = await RelayStore.open(path);
+    const restored = second.mobileByToken(claimed.mobileToken);
+    expect(restored?.mobileId).toBe(claimed.mobileId);
+    expect(restored?.boundDeviceId).toBe("dev-kept");
+
+    expect(second.unbindMobile(claimed.mobileId)).toBe(true);
+    const third = await RelayStore.open(path);
+    expect(third.mobileByToken(claimed.mobileToken)).toBeNull();
+  });
 });

@@ -59,12 +59,12 @@ pnpm desktop:pack   # 本机平台打包 → packages/desktop/release/
 
 ```bash
 pnpm dev:relay      # 云端中转 relay-server → 0.0.0.0:8790（ws /ws，health /health）
-pnpm dev        # Harness → 127.0.0.1:8799（远程指挥默认开启，连云端 relay）
+pnpm dev        # Harness → 127.0.0.1:8799（远程指挥默认关闭，配对时按需连接 relay）
 pnpm dev:ui         # Web 管理面板（Vite） → 127.0.0.1:5173（API 代理 :8799）
 pnpm dev:mobile-uniapp   # 手机端 uni-app H5 → http://localhost:5174（Vite；5173 被 UI 占用自动顺延）
 ```
 
-> **环境变量全名是 `BOTMAESTRO_RELAY_ENABLED`**（不是 `RELAY_ENABLED`）；默认开启，设为 `false` 可关闭（关闭时「远程指挥」显示未启用）。
+> **环境变量全名是 `BOTMAESTRO_RELAY_ENABLED`**（不是 `RELAY_ENABLED`）；默认关闭，生成配对码时按需启用，设为 `true`/`1` 可启动即连接。
 
 手机端两种打开方式：
 
@@ -120,7 +120,7 @@ node packages/cli/dist/cli.js serve
 | `BOTMAESTRO_SERVE_UI` | `true` | `true` | 由 Harness 静态托管 UI dist |
 | `BOTMAESTRO_UI_DIST` | `packages/ui/dist` | `packages/ui/dist` | UI 产物路径 |
 | `BOTMAESTRO_LOG_LEVEL` | `info` | `info` | 日志级别 |
-| `BOTMAESTRO_RELAY_ENABLED` | `true` | `true` | **默认启用远程指挥；`false` 显式关闭**（未连 relay-server 时静默退避重连） |
+| `BOTMAESTRO_RELAY_ENABLED` | `false` | `false` | **默认关闭远程指挥；`true`/`1` 启动即连接**（配对码入口会按需启用） |
 | `BOTMAESTRO_RELAY_URL` | `ws://127.0.0.1:8790/ws` | `ws://127.0.0.1:8791/ws` | 云端 WSS 地址（生产换 `wss://`） |
 | `BOTMAESTRO_RELAY_DEVICE_NAME` | hostname | hostname | 电脑端在云端注册的设备名 |
 | `BOTMAESTRO_SYNC_MODE` | `mock` | `mock` | `remote` 走远程账号同步 |
@@ -158,7 +158,7 @@ pnpm typecheck && pnpm test                     # 类型检查 + 全仓测试
 
 | 现象 | 原因与处理 |
 |------|-----------|
-| 管理面板「远程指挥：未启用」 | 检查是否设置了 `BOTMAESTRO_RELAY_ENABLED=false`（默认开启） |
+| 管理面板「远程指挥：未启用」 | 这是默认状态；生成配对码会自动启用，或设置 `BOTMAESTRO_RELAY_ENABLED=true` 启动即连接 |
 | 手机配对报「网络异常」 | Web 端跨端口调 relay 被浏览器同源策略拦截——relay-server 已内置 CORS（反射 Origin），自建反代需放行 `OPTIONS` 与 `Access-Control-Allow-Origin` |
 | 配对码报「不存在/已使用/已过期」 | 配对码一次性且 5 分钟过期；relay 重启后内存清空，重新生成即可 |
 | 云端重启后手机全部掉线 | 内存态设计：电脑端自动重连，手机需重新配对（令牌失效 App 会自动回配对页） |

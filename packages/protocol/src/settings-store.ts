@@ -23,6 +23,8 @@ export const UserSettingsSchema = z.object({
     })
     .optional(),
   maxGlobalActiveTurns: z.number().int().positive().optional(),
+  /** 单会话排队轮次上限；与全局并发活跃上限独立。 */
+  maxQueuedTurnsPerSession: z.number().int().positive().optional(),
   approvalTimeoutMs: z.number().int().positive().optional(),
   logLevel: z.enum(["debug", "info", "warn", "error"]).optional(),
   /** 云端中转 WSS 地址覆盖（远程指挥）；未设置时用 env/默认 ws://127.0.0.1:8790/ws。 */

@@ -277,18 +277,27 @@ async function main(): Promise<void> {
     if (shuttingDown) return;
     shuttingDown = true;
     console.info(`Harness 正在关闭（${reason}）…`);
+    const hadActiveTurns = ctx.turns.activeCount > 0;
     try {
       await ctx.shutdown();
     } catch (err) {
       console.error(err);
     }
-    // 只回收本次拉起的 daemon；复用的实例归其原启动方所有
-    if (spawnedDaemon) {
+    // keep 策略下有存活回合时保留本次拉起的 daemon（否则进程随 daemon 停止而被杀）；
+    // 无存活回合仍回收，避免留下空转的常驻进程。复用的实例始终归原启动方所有。
+    const keepDaemonAlive =
+      spawnedDaemon !== undefined &&
+      config.shutdownTurns === "keep" &&
+      hadActiveTurns &&
+      ctx.driverHost.daemonHost !== null;
+    if (spawnedDaemon && !keepDaemonAlive) {
       await stopDaemon(spawnedDaemon).catch(() => {});
       // daemon 被 SIGKILL 兜底强杀时不会自清 socket 文件，这里按需兜底删除
       if (cleanSocketFile && spawnedDaemonSocket) {
         await rm(spawnedDaemonSocket, { force: true }).catch(() => {});
       }
+    } else if (keepDaemonAlive) {
+      console.info("按 shutdownTurns=keep 保留 daemon 与存活引擎进程");
     }
     if (server) {
       server.close(() => process.exit(0));

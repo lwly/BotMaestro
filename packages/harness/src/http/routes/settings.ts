@@ -1,5 +1,4 @@
 import { Hono } from "hono";
-import { ZodError } from "zod";
 import type { AppContext } from "../../app-context.js";
 import { isRelayUrlAllowed } from "../../services/relay/relay-url.js";
 import { AppError } from "../middleware/error-handler.js";
@@ -14,22 +13,15 @@ export function createSettingsRoutes(ctx: AppContext): Hono {
   });
 
   app.patch("/settings", async (c) => {
-    try {
-      const settings = await ctx.settings.patch(await c.req.json());
-      return c.json({ settings });
-    } catch (err) {
-      if (err instanceof ZodError) {
-        throw new AppError("VALIDATION", "设置项无效", 400);
-      }
-      throw err;
-    }
+    const settings = await ctx.settings.patch(await c.req.json());
+    return c.json({ settings });
   });
 
   // ── 远程指挥（relay） ─────────────────────────────────────────────
 
   app.get("/relay/status", async (c) => {
     return c.json({
-      enabled: ctx.config.relayEnabled,
+      enabled: ctx.relay !== null,
       connected: ctx.relay?.status === "online",
       status: ctx.relay?.status ?? "disabled",
       url: await ctx.settings.getRelayUrl(),
@@ -51,7 +43,7 @@ export function createSettingsRoutes(ctx: AppContext): Hono {
       await ctx.relay.applyUrl(effective);
     }
     return c.json({
-      enabled: ctx.config.relayEnabled,
+      enabled: ctx.relay !== null,
       connected: ctx.relay?.status === "online",
       status: ctx.relay?.status ?? "disabled",
       url: effective,
@@ -60,14 +52,9 @@ export function createSettingsRoutes(ctx: AppContext): Hono {
   });
 
   app.post("/relay/pairing-code", async (c) => {
-    if (!ctx.relay) {
-      throw new AppError(
-        "CONFLICT",
-        "远程指挥未启用：请以 BOTMAESTRO_RELAY_ENABLED=true 启动 Harness",
-        409,
-      );
-    }
-    const pairing = await ctx.relay.createPairingCode();
+    const relay = await ctx.ensureRelay();
+    await relay.waitForOnline();
+    const pairing = await relay.createPairingCode();
     return c.json(pairing);
   });
 

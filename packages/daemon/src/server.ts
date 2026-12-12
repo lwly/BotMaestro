@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { createServer, type Server, type Socket } from "node:net";
-import { mkdir, rm } from "node:fs/promises";
+import { chmod, mkdir, rm } from "node:fs/promises";
 import { dirname } from "node:path";
 import {
   DAEMON_PROTOCOL_VERSION,
@@ -53,6 +53,9 @@ export class DaemonServer {
         resolve();
       });
     });
+    if (process.platform !== "win32") {
+      await chmod(this.socketPath, 0o600);
+    }
   }
 
   async close(): Promise<void> {

@@ -44,6 +44,19 @@ const TURN_INDEX_MAX_THREADS = 32;
  */
 const TURN_ID_LINE_RE = /"turnId":"([^"]+)"/;
 
+function parseTranscriptLines(raw: string): TranscriptLine[] {
+  const out: TranscriptLine[] = [];
+  for (const line of raw.split("\n")) {
+    if (!line) continue;
+    try {
+      out.push(JSON.parse(line) as TranscriptLine);
+    } catch {
+      console.warn("跳过损坏的 transcript 行");
+    }
+  }
+  return out;
+}
+
 export class TranscriptStore {
   /** threadId → turn 行号索引（LRU，容量 TURN_INDEX_MAX_THREADS）。 */
   private readonly turnIndexes = new Map<string, ThreadTurnIndex>();
@@ -79,10 +92,7 @@ export class TranscriptStore {
   async readAll(threadId: string): Promise<TranscriptLine[]> {
     try {
       const raw = await readFile(this.filePath(threadId), "utf8");
-      return raw
-        .split("\n")
-        .filter(Boolean)
-        .map((line) => JSON.parse(line) as TranscriptLine);
+      return parseTranscriptLines(raw);
     } catch (err) {
       const code = (err as NodeJS.ErrnoException).code;
       if (code === "ENOENT") return [];
@@ -171,7 +181,12 @@ export class TranscriptStore {
     const out: { sseId: string; event: RuntimeEvent }[] = [];
     for (const range of ranges) {
       for (let i = range.start; i <= range.end && i < lines.length; i++) {
-        const parsed = JSON.parse(lines[i]!) as TranscriptLine;
+        let parsed: TranscriptLine;
+        try {
+          parsed = JSON.parse(lines[i]!) as TranscriptLine;
+        } catch {
+          continue;
+        }
         if (parsed.kind !== "runtime") continue;
         // 行号区间来自廉价正则扫描，归属以解析后的真实 turnId 为准
         if (parsed.event.turnId !== turnId) continue;

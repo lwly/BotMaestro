@@ -180,6 +180,7 @@ export const SettingsSchema = z.object({
   port: z.number().int().positive().default(8799),
   dataDir: z.string().optional(),
   maxGlobalActiveTurns: z.number().int().positive().default(8),
+  maxQueuedTurnsPerSession: z.number().int().positive().default(8),
   approvalTimeoutMs: z.number().int().positive().default(300_000),
   enginePaths: z
     .object({

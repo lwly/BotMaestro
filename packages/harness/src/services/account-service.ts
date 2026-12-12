@@ -24,6 +24,7 @@ import {
   type SessionStatus,
 } from "@botmaestro/protocol";
 import { AppError } from "../http/middleware/error-handler.js";
+import { normalizeRemoteBaseUrl } from "./remote-url.js";
 
 const scryptAsync = promisify(scrypt);
 
@@ -53,6 +54,9 @@ export interface AccountServiceOptions {
    * per-dataDir under `dataDir/account/`.
    */
   sharedUsersDir?: string;
+  /** remote 模式下注册/登录/刷新走 {remoteBaseUrl}/account/*。 */
+  remote?: boolean;
+  remoteBaseUrl?: string;
 }
 
 export class AccountService {
@@ -61,17 +65,21 @@ export class AccountService {
   private vaultKey: Buffer | null = null;
   private readonly accountDir: string;
   private readonly usersDir: string;
+  private readonly remote: boolean;
+  private readonly remoteBaseUrl: string | null;
 
-  private constructor(dataDir: string, sharedUsersDir?: string) {
+  private constructor(dataDir: string, opts: AccountServiceOptions = {}) {
     this.accountDir = join(dataDir, "account");
-    this.usersDir = sharedUsersDir ?? this.accountDir;
+    this.usersDir = opts.sharedUsersDir ?? this.accountDir;
+    this.remote = opts.remote === true;
+    this.remoteBaseUrl = normalizeRemoteBaseUrl(opts.remoteBaseUrl);
   }
 
   static async create(
     dataDir: string,
     opts: AccountServiceOptions = {},
   ): Promise<AccountService> {
-    const svc = new AccountService(dataDir, opts.sharedUsersDir);
+    const svc = new AccountService(dataDir, opts);
     await mkdir(svc.accountDir, { recursive: true });
     await mkdir(svc.usersDir, { recursive: true });
     await svc.loadUsers();
@@ -106,6 +114,9 @@ export class AccountService {
     } catch {
       throw new AppError("VALIDATION", "邮箱或密码格式无效（密码至少 8 位）", 400);
     }
+    if (this.remote) {
+      return this.remoteAuth("register", req);
+    }
     await this.loadUsers();
     const email = normalizeEmail(req.email);
     if (this.users.some((u) => u.email === email)) {
@@ -131,6 +142,9 @@ export class AccountService {
     } catch {
       throw new AppError("VALIDATION", "邮箱或密码格式无效（密码至少 8 位）", 400);
     }
+    if (this.remote) {
+      return this.remoteAuth("login", req);
+    }
     await this.loadUsers();
     const email = normalizeEmail(req.email);
     const user = this.users.find((u) => u.email === email);
@@ -141,6 +155,13 @@ export class AccountService {
   }
 
   async logout(): Promise<{ ok: true }> {
+    if (this.remote && this.remoteBaseUrl && this.session?.refreshToken) {
+      await fetch(`${this.remoteBaseUrl}/account/logout`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ refreshToken: this.session.refreshToken }),
+      }).catch(() => undefined);
+    }
     this.session = null;
     await this.clearSessionFile();
     return { ok: true };
@@ -156,6 +177,9 @@ export class AccountService {
     if (!this.session || this.session.refreshToken !== req.refreshToken) {
       throw new AppError("UNAUTHORIZED", "登录已失效，请重新登录", 401);
     }
+    if (this.remote) {
+      return this.remoteAuth("refresh", req);
+    }
     await this.loadUsers();
     const user = this.users.find((u) => u.userId === this.session!.userId);
     if (!user) {
@@ -163,6 +187,48 @@ export class AccountService {
       throw new AppError("UNAUTHORIZED", "登录已失效，请重新登录", 401);
     }
     return this.issueSession(user);
+  }
+
+  private async remoteAuth(
+    action: "register" | "login" | "refresh",
+    body: unknown,
+  ): Promise<Session> {
+    if (!this.remoteBaseUrl) {
+      throw new AppError("INTERNAL", "remote 账号服务未配置 BOTMAESTRO_SYNC_BASE_URL", 500);
+    }
+    let res: Response;
+    try {
+      res = await fetch(`${this.remoteBaseUrl}/account/${action}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    } catch {
+      throw new AppError("INTERNAL", "无法连接 remote 账号服务", 502);
+    }
+    const payload = await res.json().catch(() => null) as {
+      error?: { message?: unknown };
+      message?: unknown;
+    } | null;
+    if (!res.ok) {
+      const detail = payload?.error?.message ?? payload?.message;
+      const message =
+        typeof detail === "string" && detail.trim()
+          ? detail
+          : `remote 账号服务失败（HTTP ${res.status}）`;
+      if (res.status === 400) throw new AppError("VALIDATION", message, 400);
+      if (res.status === 401) throw new AppError("UNAUTHORIZED", message, 401);
+      if (res.status === 409) throw new AppError("CONFLICT", message, 409);
+      throw new AppError("INTERNAL", message, 502);
+    }
+    try {
+      const session = SessionSchema.parse(payload);
+      this.session = session;
+      await this.saveSession();
+      return session;
+    } catch {
+      throw new AppError("INTERNAL", "remote 账号服务返回了非法 Session", 502);
+    }
   }
 
   private async issueSession(user: StoredUser): Promise<Session> {

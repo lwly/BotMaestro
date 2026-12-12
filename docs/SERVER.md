@@ -337,9 +337,21 @@ sequenceDiagram
 | | POST | `/sync/run` | 触发一次推拉（后台，**不**阻塞发消息） | ✅ 202 |
 | | POST | `/sync/cloud-data/delete` | 删除云端副本（可保留本机） | ✅ |
 
-账号令牌：AES-GCM 加密落在 `account/session.enc`（**不**写入 `settings.json`）；`AccountService.getAccessToken()` 供 Sync Client 注入（remote 预留）。未登录时项目与会话路径仍可用。
+账号令牌：AES-GCM 加密落在 `account/session.enc`（**不**写入 `settings.json`）；`AccountService.getAccessToken()` 供 Sync Client 注入。未登录时项目与会话路径仍可用。
 
 实现落点：Harness 内 **AccountService** + **SyncClient**（`services/sync/`）；默认 `sync.mode=mock`，云端目录 `BOTMAESTRO_SYNC_MOCK_DIR`（默认 `~/.botmaestro-sync-mock`，可跨 dataDir 共享）。mock 模式下账号 `users.json` 亦落在该共享根下的 `account/`，使设备 B 可用同邮箱登录得到同一 `userId`。冲突 **LWW**（实体 `updatedAt` / `revision`）。**禁止**经 Sync 上传引擎密钥、CLI 路径、`cwd`、审批审计（`sanitize` + 单测锁死）。
+
+`BOTMAESTRO_SYNC_MODE=remote` 时使用 `BOTMAESTRO_SYNC_BASE_URL` 指向的 HTTP 服务，不再落 mock 目录。remote 服务契约：
+
+| Method | Path | 说明 |
+|--------|------|------|
+| POST | `/account/register`、`/account/login`、`/account/refresh` | 请求/响应同 Harness account schemas，响应为 `Session` |
+| POST | `/account/logout` | body `{ refreshToken }`；客户端忽略失败，保证本机可退出 |
+| GET | `/sync/workspace` | `Authorization: Bearer <accessToken>`；无数据返回 404，否则返回 `CloudWorkspace` |
+| PUT | `/sync/workspace` | 同鉴权；body `{ entities: SyncEntity[] }`，服务端按 token 归属用户并返回 `CloudWorkspace` |
+| DELETE | `/sync/workspace` | 同鉴权；删除该用户云端 workspace |
+
+非 loopback 的 remote `http://` 会被 Harness 拒绝；生产必须 `https://`。
 
 **传输 / 存储加密（G11 · F-SYNC-06/07）**：
 

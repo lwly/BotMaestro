@@ -131,6 +131,7 @@ export class AppContext {
       hub,
       broker,
       config.maxGlobalActiveTurns,
+      config.maxQueuedTurnsPerSession,
     );
     const orchestrator = new TeamOrchestrator(
       registry,
@@ -147,6 +148,8 @@ export class AppContext {
         : undefined;
     const account = await AccountService.create(config.dataDir, {
       sharedUsersDir,
+      remote: config.syncMode === "remote",
+      remoteBaseUrl: config.syncBaseUrl,
     });
     const sync = await SyncClient.create(
       {
@@ -256,12 +259,21 @@ export class AppContext {
     stallWatch.start();
     scheduler.start();
 
-    // 远程指挥：默认开启（BOTMAESTRO_RELAY_ENABLED=false 显式关闭），
-    // 连接启动由 main.ts 负责
+    // 远程指挥：默认不随启动连接（BOTMAESTRO_RELAY_ENABLED=true 可开启），
+    // 配对入口会按需拉起；启动即连接由 main.ts 负责
     if (config.relayEnabled) {
       ctx.relay = new RelayClient(ctx);
     }
     return ctx;
+  }
+
+  /** 远程指挥默认不启动；设置页首次生成配对码时按需拉起。 */
+  async ensureRelay(): Promise<RelayClient> {
+    if (!this.relay) {
+      this.relay = new RelayClient(this);
+    }
+    await this.relay.start();
+    return this.relay;
   }
 
   async shutdown(): Promise<void> {
@@ -274,7 +286,14 @@ export class AppContext {
     this.broker.dispose();
     // M5-1：释放 task-turn 钩子的 hub 监听
     this.chat.dispose();
-    await this.turns.cancelAll();
+    // 优雅退出策略：daemon 持有时默认保留引擎进程（重启后 reattach）；
+    // terminate 或进程内宿主无法回挂时，维持旧行为退出前中断。
+    if (this.config.shutdownTurns === "keep" && this.driverHost.daemonHost) {
+      this.turns.abandonAll();
+    } else {
+      await this.turns.cancelAll();
+    }
+    await this.driverHost.daemonHost?.disconnect();
     this.hub.closeAll();
     await this.transcripts.drain();
   }

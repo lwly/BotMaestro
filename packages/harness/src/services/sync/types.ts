@@ -24,6 +24,17 @@ export interface CloudWorkspace {
   updatedAt: string;
 }
 
+/** Sync 存储后端；mock 忽略 accessToken，remote 用它做 Bearer 鉴权。 */
+export interface SyncBackend {
+  pull(userId: string, accessToken: string | null): Promise<CloudWorkspace | null>;
+  push(
+    userId: string,
+    entities: SyncEntity[],
+    accessToken: string | null,
+  ): Promise<CloudWorkspace>;
+  delete(userId: string, accessToken: string | null): Promise<void>;
+}
+
 export interface LocalRevision {
   revision: number;
   updatedAt: string;

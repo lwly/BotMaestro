@@ -114,6 +114,17 @@ export class RelayClient {
     this.connect();
   }
 
+  /** 配对按钮按需启动后短暂等待首轮连接，避免用户必须连点两次。 */
+  async waitForOnline(timeoutMs = 3_000): Promise<boolean> {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      if (this.statusValue === "online") return true;
+      if (this.stopped && this.statusValue === "disabled") return false;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    return this.statusValue === "online";
+  }
+
   /** 关闭：停止重连、摘除事件 tap、断开连接。 */
   async stop(): Promise<void> {
     this.stopped = true;

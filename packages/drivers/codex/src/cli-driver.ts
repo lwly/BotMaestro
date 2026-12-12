@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { createInterface } from "node:readline";
-import { defaultProcessHost, formatPromptWithHistory, runCapture, type ProcessHost } from "@botmaestro/driver-core";
+import { cliExitFailure, defaultProcessHost, formatPromptWithHistory, runCapture, type ProcessHost } from "@botmaestro/driver-core";
 import type { EngineDriver, TurnContext, TurnHandle } from "@botmaestro/driver-core";
 import type {
   ApprovalDecision,
@@ -177,32 +177,35 @@ export class CodexCliDriver implements EngineDriver {
 
     const done = new Promise<void>((resolve) => {
       void proc.exit
-        .then(({ code }) => {
+        .then(({ code, signal }) => {
           rl.close();
           if (cancelled) {
             resolve();
             return;
           }
-        if (!sawTerminal) {
-          if (code && code !== 0) {
-            sink({
-              v: 1,
-              type: "turn.failed",
-              threadId: ctx.threadId,
-              turnId,
-              code: `EXIT_${code}`,
-              messageZh: `Codex 进程退出码 ${code}`,
-            });
-          } else {
-            sink({
-              v: 1,
-              type: "turn.completed",
-              threadId: ctx.threadId,
-              turnId,
-            });
+          if (!sawTerminal) {
+            const failure = cliExitFailure({ code, signal });
+            if (failure) {
+              sink({
+                v: 1,
+                type: "turn.failed",
+                threadId: ctx.threadId,
+                turnId,
+                code: failure.code,
+                messageZh: failure.kind === "signal"
+                  ? `Codex 进程被信号 ${failure.signal} 终止`
+                  : `Codex 进程退出码 ${failure.exitCode}`,
+              });
+            } else {
+              sink({
+                v: 1,
+                type: "turn.completed",
+                threadId: ctx.threadId,
+                turnId,
+              });
+            }
           }
-        }
-        resolve();
+          resolve();
         })
         .catch(() => {});
     });

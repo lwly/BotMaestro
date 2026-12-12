@@ -3212,6 +3212,10 @@
             "type": "integer",
             "minimum": 1
           },
+          "maxQueuedTurnsPerSession": {
+            "type": "integer",
+            "minimum": 1
+          },
           "approvalTimeoutMs": {
             "type": "integer",
             "minimum": 1
@@ -3329,6 +3333,10 @@
             }
           },
           "maxGlobalActiveTurns": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "maxQueuedTurnsPerSession": {
             "type": "integer",
             "minimum": 1
           },

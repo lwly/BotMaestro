@@ -1,5 +1,6 @@
 import type { Context } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
+import { ZodError } from "zod";
 import type { AppErrorCode } from "@botmaestro/protocol";
 
 export class AppError extends Error {
@@ -18,6 +19,18 @@ export function errorHandler(err: Error, c: Context) {
     return c.json(
       { error: { code: err.code, message: err.message } },
       err.status as ContentfulStatusCode,
+    );
+  }
+  if (err instanceof ZodError) {
+    return c.json(
+      { error: { code: "VALIDATION", message: "请求参数无效" } },
+      400,
+    );
+  }
+  if (err instanceof SyntaxError) {
+    return c.json(
+      { error: { code: "VALIDATION", message: "请求体不是合法 JSON" } },
+      400,
     );
   }
   console.error(err);

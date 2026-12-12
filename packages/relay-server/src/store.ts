@@ -6,7 +6,7 @@ import type { WebSocket } from "ws";
 /**
  * 云端内存注册表（TECH §1.3）：只维护
  * 设备 / 手机 / 绑定 / 一次性配对码 / 连接句柄 / 在线状态，
- * 不持久化 transcript 明文；绑定元数据可选落 JSON（原型期仅内存，U2）。
+ * 不持久化 transcript 明文；设备与手机绑定元数据落 JSON，配对码仍仅内存。
  */
 
 import { isPairingExpired, type PairingRecord } from "./pairing.js";
@@ -69,9 +69,12 @@ export class RelayStore {
     store.persistPath = persistPath;
     try {
       const raw = await readFile(persistPath, "utf8");
-      const parsed = JSON.parse(raw) as { devices?: DeviceRecord[] };
+      const parsed = JSON.parse(raw) as { devices?: DeviceRecord[]; mobiles?: MobileRecord[] };
       for (const device of parsed.devices ?? []) {
         if (device?.deviceId && device.deviceToken) store.devices.set(device.deviceId, device);
+      }
+      for (const mobile of parsed.mobiles ?? []) {
+        if (mobile?.mobileId && mobile.mobileToken) store.mobiles.set(mobile.mobileId, mobile);
       }
     } catch (err) {
       const code = (err as NodeJS.ErrnoException).code;
@@ -82,7 +85,10 @@ export class RelayStore {
 
   private persist(): void {
     if (!this.persistPath) return;
-    const body = `${JSON.stringify({ devices: [...this.devices.values()] }, null, 2)}\n`;
+    const body = `${JSON.stringify({
+      devices: [...this.devices.values()],
+      mobiles: [...this.mobiles.values()],
+    }, null, 2)}\n`;
     const tmp = `${this.persistPath}.tmp`;
     writeFileSync(tmp, body, { encoding: "utf8", mode: 0o600 });
     renameSync(tmp, this.persistPath);
@@ -228,6 +234,7 @@ export class RelayStore {
       boundDeviceId: deviceId,
       createdAt: new Date().toISOString(),
     });
+    this.persist();
     return {
       mobileId,
       mobileToken,
@@ -253,7 +260,9 @@ export class RelayStore {
   unbindMobile(mobileId: string): boolean {
     this.mobileSockets.get(mobileId)?.close(4000, "unbound");
     this.mobileSockets.delete(mobileId);
-    return this.mobiles.delete(mobileId);
+    const removed = this.mobiles.delete(mobileId);
+    if (removed) this.persist();
+    return removed;
   }
 
   boundDeviceOf(mobileId: string): DeviceRecord | null {

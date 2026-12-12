@@ -1,4 +1,4 @@
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -17,6 +17,18 @@ async function makeDaemon(): Promise<{ server: DaemonServer; host: DaemonProcess
 const ECHO_ARGV = (text: string) => [process.execPath, "-e", `console.log(${JSON.stringify(text)})`];
 
 describe("daemon 骨架（TECH v0.7 §6）", () => {
+  it("Unix socket 仅当前用户可读写", async () => {
+    const { server, host, socketPath } = await makeDaemon();
+    try {
+      if (process.platform !== "win32") {
+        expect((await stat(socketPath)).mode & 0o777).toBe(0o600);
+      }
+    } finally {
+      await host.disconnect();
+      await server.close();
+    }
+  });
+
   it("spawn → stdout 流 → exit；list 含 owner", async () => {
     const { server, host } = await makeDaemon();
     try {

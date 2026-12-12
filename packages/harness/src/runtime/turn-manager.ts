@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { STEER_SETTLE_GRACE_MS, STEER_UNSETTLED_ANSWER_MS, type RuntimeEvent } from "@botmaestro/protocol";
 import type { TurnContext, EngineDriver } from "@botmaestro/driver-core";
 import type { BotMeta } from "@botmaestro/protocol";
@@ -40,12 +41,13 @@ export class TurnManager {
     private readonly hub: EventHub,
     private readonly broker: PermissionBroker,
     private readonly maxGlobalActiveTurns: number,
+    private readonly maxQueuedTurnsPerSession: number = maxGlobalActiveTurns,
   ) {}
 
   /**
    * 启动 Bot 回合。opts.queue 为真（用户消息入口）时，同会话上一轮次仍在
    * 生成不再抛 THREAD_BUSY，而是入队受理（turn.queued 事件 + queued 返回值），
-   * 当前轮次结束后自动出队启动队首。队列上限沿用 TOO_MANY_TURNS 阈值语义：
+   * 当前轮次结束后自动出队启动队首。单会话队列上限与全局并发上限独立；
    * 超限抛 429。
    */
   async startBotTurn(
@@ -136,7 +138,7 @@ export class TurnManager {
   }
 
   /**
-   * 入队受理（M4-1 R7）。队列上限沿用 TOO_MANY_TURNS 阈值语义：超限抛 429。
+   * 入队受理（M4-1 R7）。单会话队列独立限长，超限抛 429。
    * 第一版为内存队列（GAP §4-5 既定口径），harness 崩溃丢队列不自动重发。
    */
   private async enqueue(
@@ -144,7 +146,7 @@ export class TurnManager {
     bot: BotMeta,
   ): Promise<StartBotTurnResult> {
     const queue = this.queueByThread.get(ctx.threadId) ?? [];
-    if (queue.length >= this.maxGlobalActiveTurns) {
+    if (queue.length >= this.maxQueuedTurnsPerSession) {
       throw new AppError("TOO_MANY_TURNS", "排队轮次过多，请稍后再试", 429);
     }
     queue.push({ ctx, bot });
@@ -178,7 +180,14 @@ export class TurnManager {
       this.reattachListeners.delete(threadId);
     }
     this.activeByThread.delete(threadId);
-    this.pumpQueue(threadId);
+    this.pumpQueues();
+  }
+
+  /** 任一槽位释放都可能让全局并发额度空出来：扫描所有排队会话。 */
+  private pumpQueues(): void {
+    for (const threadId of this.queueByThread.keys()) {
+      this.pumpQueue(threadId);
+    }
   }
 
   /** 队首自动出队（M4-1 R7）：逐条尝试启动，单条启动失败跳过继续。 */
@@ -193,12 +202,14 @@ export class TurnManager {
       const queue = this.queueByThread.get(threadId);
       if (!queue || queue.length === 0) return;
       while (queue.length > 0 && !this.activeByThread.has(threadId)) {
+        if (this.activeByThread.size >= this.maxGlobalActiveTurns) return;
         const next = queue.shift()!;
         try {
           await this.launch(next.ctx, next.bot);
           return;
         } catch (err) {
           console.error("排队轮次启动失败", err);
+          await this.publishQueuedLaunchFailure(threadId, err);
           // 单条启动失败（引擎不可用等）：跳过，继续尝试下一条
         }
       }
@@ -208,6 +219,27 @@ export class TurnManager {
     } finally {
       this.pumpingThreads.delete(threadId);
     }
+  }
+
+  /** 排队受理后启动失败也要给用户终态反馈，避免消息静默丢失。 */
+  private async publishQueuedLaunchFailure(threadId: string, err: unknown): Promise<void> {
+    const messageZh =
+      err instanceof AppError
+        ? err.message
+        : `排队消息启动失败：${err instanceof Error ? err.message : String(err)}`;
+    const code = err instanceof AppError ? err.code : "QUEUE_START_FAILED";
+    await this.hub
+      .publish(threadId, {
+        v: 1,
+        type: "turn.failed",
+        threadId,
+        turnId: `queued-${randomUUID()}`,
+        code,
+        messageZh,
+      })
+      .catch((publishErr) => {
+        console.error("排队轮次失败事件落盘失败", publishErr);
+      });
   }
 
   async interruptTurn(turnId: string): Promise<{ threadId: string }> {
@@ -325,6 +357,10 @@ export class TurnManager {
     });
   }
 
+  get activeCount(): number {
+    return this.activeByThread.size;
+  }
+
   async cancelAll(): Promise<void> {
     const jobs = [...this.activeByThread.values()].map(async (rec) => {
       try {
@@ -341,5 +377,19 @@ export class TurnManager {
       this.activeByThread.delete(rec.threadId);
     });
     await Promise.all(jobs);
+  }
+
+  /**
+   * daemon 保活退出：只解开 harness 侧登记，不 interrupt 引擎进程；
+   * 下次启动经 daemon list/replay 对账回挂。
+   */
+  abandonAll(): void {
+    for (const unsub of this.reattachListeners.values()) unsub();
+    this.reattachListeners.clear();
+    this.activeByThread.clear();
+    this.queueByThread.clear();
+    this.pumpingThreads.clear();
+    this.steerWindows.clear();
+    this.pendingReleases.clear();
   }
 }

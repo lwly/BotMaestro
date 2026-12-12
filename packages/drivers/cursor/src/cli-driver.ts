@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { createInterface } from "node:readline";
 import {
   cliAuthFailed,
+  cliExitFailure,
   defaultProcessHost,
   describeCliExit,
   formatPromptWithHistory,
@@ -163,7 +164,7 @@ export class CursorCliDriver implements EngineDriver {
       try {
         row = JSON.parse(line) as CursorJsonlRow;
       } catch {
-        cliOut += `${line}\n`;
+        cliOut = `${cliOut}${line}\n`.slice(-4000);
         return;
       }
       for (const ev of mapCursorRowToRuntime(row, {
@@ -178,47 +179,50 @@ export class CursorCliDriver implements EngineDriver {
       }
     });
     proc.stderr.on("data", (c: Buffer) => {
-      cliOut += c.toString();
+      cliOut = `${cliOut}${c.toString()}`.slice(-4000);
     });
 
     const done = new Promise<void>((resolve) => {
       void proc.exit
-        .then(({ code }) => {
+        .then(({ code, signal }) => {
           rl.close();
           if (cancelled || spawnFailed) {
             resolve();
             return;
           }
-        if (!sawTerminal) {
-          const authFailed = cliAuthFailed(cliOut);
-          if (authFailed) {
-            sink({
-              v: 1,
-              type: "turn.failed",
-              threadId: ctx.threadId,
-              turnId,
-              code: "AUTH_REQUIRED",
-              messageZh: "Cursor 未登录，请先在终端执行 `agent login` 后重试",
-            });
-          } else if (code && code !== 0) {
-            sink({
-              v: 1,
-              type: "turn.failed",
-              threadId: ctx.threadId,
-              turnId,
-              code: `EXIT_${code}`,
-              messageZh: describeCliExit("Cursor Agent ", code, cliOut),
-            });
-          } else {
-            sink({
-              v: 1,
-              type: "turn.completed",
-              threadId: ctx.threadId,
-              turnId,
-            });
+          if (!sawTerminal) {
+            const authFailed = cliAuthFailed(cliOut);
+            const failure = cliExitFailure({ code, signal });
+            if (authFailed) {
+              sink({
+                v: 1,
+                type: "turn.failed",
+                threadId: ctx.threadId,
+                turnId,
+                code: "AUTH_REQUIRED",
+                messageZh: "Cursor 未登录，请先在终端执行 `agent login` 后重试",
+              });
+            } else if (failure) {
+              sink({
+                v: 1,
+                type: "turn.failed",
+                threadId: ctx.threadId,
+                turnId,
+                code: failure.code,
+                messageZh: failure.kind === "signal"
+                  ? `Cursor Agent 进程被信号 ${failure.signal} 终止`
+                  : describeCliExit("Cursor Agent ", failure.exitCode, cliOut),
+              });
+            } else {
+              sink({
+                v: 1,
+                type: "turn.completed",
+                threadId: ctx.threadId,
+                turnId,
+              });
+            }
           }
-        }
-        resolve();
+          resolve();
         })
         .catch(() => {});
     });

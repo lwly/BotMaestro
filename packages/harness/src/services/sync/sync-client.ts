@@ -30,6 +30,8 @@ import {
 } from "../../persistence/json-store.js";
 import type { TranscriptStore } from "../../persistence/transcript-store.js";
 import { MockSyncBackend } from "./mock-backend.js";
+import { RemoteSyncBackend } from "./remote-backend.js";
+import { normalizeRemoteBaseUrl } from "../remote-url.js";
 import {
   assertNoForbiddenSyncPayload,
   sanitizeBot,
@@ -49,6 +51,7 @@ import {
   type SyncEntity,
   type SyncEntityKind,
   type SyncLocalState,
+  type SyncBackend,
 } from "./types.js";
 
 export type SyncMode = "mock" | "remote";
@@ -58,7 +61,7 @@ export interface SyncClientOptions {
   mode: SyncMode;
   /** Shared mock cloud root (two devices = two dataDirs, one mockDir). */
   mockDir: string;
-  /** Reserved for future remote BaaS. */
+  /** remote 账号/同步服务根地址。 */
   baseUrl?: string;
 }
 
@@ -77,7 +80,7 @@ export class SyncClient {
   private state: SyncLocalState;
   private phase: SyncPhase = "logged_out";
   private running = false;
-  private readonly backend: MockSyncBackend;
+  private readonly backend: SyncBackend;
   private readonly mode: SyncMode;
   private readonly baseUrl?: string;
 
@@ -91,7 +94,10 @@ export class SyncClient {
     this.state = state;
     this.mode = opts.mode;
     this.baseUrl = opts.baseUrl;
-    this.backend = new MockSyncBackend(opts.mockDir);
+    this.backend =
+      opts.mode === "remote"
+        ? new RemoteSyncBackend(normalizeRemoteBaseUrl(opts.baseUrl))
+        : new MockSyncBackend(opts.mockDir);
     this.refreshPhase();
   }
 
@@ -178,8 +184,8 @@ export class SyncClient {
   }> {
     const parsed = DeleteCloudDataRequestSchema.parse(body ?? {});
     const keepLocal = parsed.keepLocal;
-    const userId = this.requireUserId();
-    await this.backend.delete(userId);
+    const userId = await this.requireUserId();
+    await this.backend.delete(userId, this.account.getAccessToken());
     // keepLocal=false is reserved; v1.x always retains local Workspace (F-SYNC-08).
     void keepLocal;
     this.state.lastError = null;
@@ -209,7 +215,7 @@ export class SyncClient {
     this.phase = "syncing";
     this.state.lastError = null;
     try {
-      const userId = this.requireUserId();
+      const userId = await this.requireUserId();
       const doPull = direction === "pull" || direction === "both";
       const doPush = direction === "push" || direction === "both";
 
@@ -240,7 +246,7 @@ export class SyncClient {
     if (!this.state.policy.syncWorkspaceMeta && this.state.policy.transcript === "off") {
       return;
     }
-    const cloud = await this.backend.pull(userId);
+    const cloud = await this.backend.pull(userId, this.account.getAccessToken());
     if (!cloud) return;
 
     // forPush:false → never-synced local seed uses epoch so cloud wins (F-SYNC-03).
@@ -285,7 +291,7 @@ export class SyncClient {
     const entities = await this.collectLocalEntities({ forPush: true });
     assertNoForbiddenSyncPayload(entities);
 
-    const cloud = await this.backend.pull(userId);
+    const cloud = await this.backend.pull(userId, this.account.getAccessToken());
     const cloudMap = new Map(
       (cloud?.entities ?? []).map(
         (e) => [entityKey(e.kind, e.id), e] as const,
@@ -307,7 +313,7 @@ export class SyncClient {
     // Preserve remote-only entities we did not intentionally omit.
     const next = [...merged.values()];
     assertNoForbiddenSyncPayload(next);
-    await this.backend.push(userId, next);
+    await this.backend.push(userId, next, this.account.getAccessToken());
   }
 
   private async collectLocalEntities(opts: {
@@ -506,14 +512,22 @@ export class SyncClient {
     return this.registry.listSessions().map((s) => s.id);
   }
 
-  private requireUserId(): string {
-    const status = this.account.getSessionStatus();
+  private async requireUserId(): Promise<string> {
+    let status = this.account.getSessionStatus();
     if (!status.authenticated || !status.session) {
       throw new AppError("UNAUTHORIZED", "请先登录后再同步", 401);
     }
-    // Prefer live access token when present; expired access still allows mock sync
-    // after login (token inject is for future remote).
-    void this.account.getAccessToken();
+    if (!this.account.getAccessToken()) {
+      try {
+        await this.account.refresh({ refreshToken: status.session.refreshToken });
+      } catch {
+        throw new AppError("UNAUTHORIZED", "登录已过期，请重新登录", 401);
+      }
+      status = this.account.getSessionStatus();
+      if (!status.session || !this.account.getAccessToken()) {
+        throw new AppError("UNAUTHORIZED", "登录已过期，请重新登录", 401);
+      }
+    }
     return status.session.userId;
   }
 

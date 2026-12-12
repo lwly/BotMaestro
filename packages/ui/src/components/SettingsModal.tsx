@@ -579,68 +579,67 @@ export function SettingsModal({
             )}
           </div>
           <p className="form-hint">
-            用手机 App 远程查看会话、下发消息与审批。
-            启用方式：以环境变量 <code>BOTMAESTRO_RELAY_ENABLED=true</code>{" "}
-            启动 Harness，并运行云端中转（pnpm dev:relay）。
+            用手机 App 远程查看会话、下发消息与审批。默认不连接云端；
+            生成配对码时会自动启用。需先运行云端中转（pnpm dev:relay）。
           </p>
           <div className="form-grid">
-            {relay?.enabled && (
-              <label className="field">
-                <span className="field-label">云端地址</span>
-                <input
-                  type="text"
-                  value={relayUrlInput}
-                  placeholder="ws://127.0.0.1:8790/ws"
-                  spellCheck={false}
-                  autoComplete="off"
-                  onChange={(e) => {
-                    setRelayUrlInput(e.target.value);
-                    relayUrlDirtyRef.current = true;
-                    setRelayUrlDirty(true);
-                    setRelayUrlMessage(null);
-                  }}
-                />
-              </label>
-            )}
+            <label className="field">
+              <span className="field-label">云端地址</span>
+              <input
+                type="text"
+                value={relayUrlInput}
+                placeholder="ws://127.0.0.1:8790/ws"
+                spellCheck={false}
+                autoComplete="off"
+                onChange={(e) => {
+                  setRelayUrlInput(e.target.value);
+                  relayUrlDirtyRef.current = true;
+                  setRelayUrlDirty(true);
+                  setRelayUrlMessage(null);
+                }}
+              />
+            </label>
             <div className="modal-actions">
-              {relay?.enabled && (
-                <button
-                  type="button"
-                  disabled={relayUrlBusy}
-                  onClick={() => {
-                    if (relayUrlBusy) return;
-                    const url = relayUrlInput.trim();
-                    if (!/^wss?:\/\/.+/.test(url)) {
-                      setRelayUrlError("云端地址必须是 ws:// 或 wss:// 开头");
-                      return;
-                    }
-                    setRelayUrlBusy(true);
-                    setRelayUrlError(null);
-                    setRelayUrlMessage(null);
-                    void saveRelayUrl(url)
-                      .then((info) => {
-                        setRelay(info);
-                        setRelayUrlInput(info.url);
-                        relayUrlDirtyRef.current = false;
-                        setRelayUrlDirty(false);
-                        setRelayUrlMessage("已保存，正在按新地址重连云端…");
-                      })
-                      .catch((err: unknown) => {
-                        setRelayUrlError(
-                          err instanceof Error ? err.message : "保存云端地址失败",
-                        );
-                      })
-                      .finally(() => setRelayUrlBusy(false));
-                  }}
-                >
-                  {relayUrlBusy ? "保存中…" : "保存并重连"}
-                </button>
-              )}
               <button
                 type="button"
-                disabled={!relay?.enabled || pairingBusy}
+                disabled={relayUrlBusy}
                 onClick={() => {
-                  if (!relay?.enabled || pairingBusy) return;
+                  if (relayUrlBusy) return;
+                  const url = relayUrlInput.trim();
+                  if (!/^wss?:\/\/.+/.test(url)) {
+                    setRelayUrlError("云端地址必须是 ws:// 或 wss:// 开头");
+                    return;
+                  }
+                  setRelayUrlBusy(true);
+                  setRelayUrlError(null);
+                  setRelayUrlMessage(null);
+                  void saveRelayUrl(url)
+                    .then((info) => {
+                      setRelay(info);
+                      setRelayUrlInput(info.url);
+                      relayUrlDirtyRef.current = false;
+                      setRelayUrlDirty(false);
+                      setRelayUrlMessage(
+                        info.enabled
+                          ? "已保存，正在按新地址重连云端…"
+                          : "已保存，生成配对码时将按新地址连接",
+                      );
+                    })
+                    .catch((err: unknown) => {
+                      setRelayUrlError(
+                        err instanceof Error ? err.message : "保存云端地址失败",
+                      );
+                    })
+                    .finally(() => setRelayUrlBusy(false));
+                }}
+              >
+                {relayUrlBusy ? "保存中…" : "保存并重连"}
+              </button>
+              <button
+                type="button"
+                disabled={pairingBusy}
+                onClick={() => {
+                  if (pairingBusy) return;
                   setPairingBusy(true);
                   setPairingError(null);
                   void createPairingCode()

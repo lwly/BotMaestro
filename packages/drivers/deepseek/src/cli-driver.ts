@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { createInterface } from "node:readline";
-import { defaultProcessHost, formatPromptWithHistory, runCapture, type ProcessHost } from "@botmaestro/driver-core";
+import { cliExitFailure, defaultProcessHost, formatPromptWithHistory, runCapture, type ProcessHost } from "@botmaestro/driver-core";
 import type { EngineDriver, TurnContext, TurnHandle } from "@botmaestro/driver-core";
 import type {
   ApprovalDecision,
@@ -174,30 +174,33 @@ export class DeepSeekCliDriver implements EngineDriver {
 
     const done = new Promise<void>((resolve) => {
       void proc.exit
-        .then(({ code }) => {
+        .then(({ code, signal }) => {
           rl.close();
           if (cancelled) {
             resolve();
             return;
           }
-        if (!sawTerminal) {
-          if (code && code !== 0) {
-            const tail = stderrTail.trim().split("\n").pop();
-            emit({
-              v: 1,
-              type: "turn.failed",
-              threadId: ctx.threadId,
-              turnId,
-              code: `EXIT_${code}`,
-              messageZh: tail
-                ? `DeepSeek Harness 进程退出码 ${code}：${tail}`
-                : `DeepSeek Harness 进程退出码 ${code}`,
-            });
-          } else {
-            emit({ v: 1, type: "turn.completed", threadId: ctx.threadId, turnId });
+          if (!sawTerminal) {
+            const failure = cliExitFailure({ code, signal });
+            if (failure) {
+              const tail = stderrTail.trim().split("\n").pop();
+              emit({
+                v: 1,
+                type: "turn.failed",
+                threadId: ctx.threadId,
+                turnId,
+                code: failure.code,
+                messageZh: failure.kind === "signal"
+                  ? `DeepSeek Harness 进程被信号 ${failure.signal} 终止`
+                  : tail
+                    ? `DeepSeek Harness 进程退出码 ${failure.exitCode}：${tail}`
+                    : `DeepSeek Harness 进程退出码 ${failure.exitCode}`,
+              });
+            } else {
+              emit({ v: 1, type: "turn.completed", threadId: ctx.threadId, turnId });
+            }
           }
-        }
-        resolve();
+          resolve();
         })
         .catch(() => {});
     });

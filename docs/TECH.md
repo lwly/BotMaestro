@@ -78,7 +78,7 @@
 | 开发 | `pnpm dev` 起 Harness + Vite proxy `/api` → 8799 | `localhost:5173` |
 | Web 生产 | `botmaestro serve`：静态 `dist/` + API 同端口 | `http://127.0.0.1:8799` |
 | Electron | 主进程 spawn Harness；`BrowserWindow` 加载同 URL 或 `file://`+代理 | macOS 13+ / Win10 x64 |
-| 手机 | 电脑端 Relay Client 主动连 relay `:8790`（默认开启） | uni-app，H5 `:5174` |
+| 手机 | 电脑端 Relay Client 主动连 relay `:8790`（默认关闭，配对时启用） | uni-app，H5 `:5174` |
 
 数据根目录：`~/.botmaestro/`（Windows：`%USERPROFILE%\.botmaestro\`）。
 
@@ -340,7 +340,7 @@ v1 采用 **JSON 代码块**，便于 Zod 校验、失败可降级：
 | POST | `/turns/:turnId/interrupt` | 停止 |
 | POST | `/approvals/:id` | `{ decision }`：桌面 `allow_once` / `allow_dir` / `deny`；手机 RPC 只有前两者里的 `allow_once` 与 `deny` |
 | GET/PATCH | `/settings` | 全局设置 |
-| GET/PUT/POST | `/relay/status`、`/relay/url`、`/relay/pairing-code` | 远程指挥。默认开启 |
+| GET/PUT/POST | `/relay/status`、`/relay/url`、`/relay/pairing-code` | 远程指挥。默认关闭，配对时启用 |
 | GET | `/engines/status`、`/engines/:id/models` | 探测与模型目录 |
 | GET/DELETE | `/transcripts/:threadId` | threadId = sessionId |
 

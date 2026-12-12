@@ -15,8 +15,10 @@ const ENV_KEYS = [
   "BOTMAESTRO_DATA_DIR",
   "BOTMAESTRO_PORT",
   "BOTMAESTRO_RELAY_URL",
+  "BOTMAESTRO_RELAY_ENABLED",
   "BOTMAESTRO_SYNC_MOCK_DIR",
   "BOTMAESTRO_PARENT_WATCH",
+  "BOTMAESTRO_SHUTDOWN_TURNS",
 ] as const;
 const saved = new Map<string, string | undefined>();
 afterEach(() => {
@@ -124,5 +126,29 @@ describe("loadConfig 父进程死亡探测开关（BOTMAESTRO_PARENT_WATCH）", 
   it("overrides 注入优先于 env", () => {
     withEnv("BOTMAESTRO_PARENT_WATCH", "false");
     expect(loadConfig({ parentWatchEnabled: true }).parentWatchEnabled).toBe(true);
+  });
+});
+
+describe("loadConfig 远程指挥开关（BOTMAESTRO_RELAY_ENABLED）", () => {
+  it("未设置 env 默认关闭，显式 true/1 开启，overrides 优先", () => {
+    for (const key of ENV_KEYS) withEnv(key, undefined);
+    expect(loadConfig().relayEnabled).toBe(false);
+
+    withEnv("BOTMAESTRO_RELAY_ENABLED", "true");
+    expect(loadConfig().relayEnabled).toBe(true);
+    expect(loadConfig({ relayEnabled: false }).relayEnabled).toBe(false);
+  });
+});
+
+describe("loadConfig 优雅退出回合策略（BOTMAESTRO_SHUTDOWN_TURNS）", () => {
+  it("未设置 env 默认 keep", () => {
+    for (const key of ENV_KEYS) withEnv(key, undefined);
+    expect(loadConfig().shutdownTurns).toBe("keep");
+  });
+
+  it("显式 terminate 时终止回合；overrides 优先于 env", () => {
+    withEnv("BOTMAESTRO_SHUTDOWN_TURNS", "terminate");
+    expect(loadConfig().shutdownTurns).toBe("terminate");
+    expect(loadConfig({ shutdownTurns: "keep" }).shutdownTurns).toBe("keep");
   });
 });

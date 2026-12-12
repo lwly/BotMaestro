@@ -1,7 +1,7 @@
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { RuntimeEvent } from "@botmaestro/protocol";
 import type { BotMeta } from "@botmaestro/protocol";
 import type { EngineDriver, TurnContext, TurnHandle } from "@botmaestro/driver-core";
@@ -10,6 +10,7 @@ import { EventHub } from "../src/events/event-hub.js";
 import { TranscriptStore } from "../src/persistence/transcript-store.js";
 import { TurnManager } from "../src/runtime/turn-manager.js";
 import { findOpenTurnId, reattachKeptTurns } from "../src/services/daemon-reconcile.js";
+import { AppError } from "../src/http/middleware/error-handler.js";
 
 function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
@@ -154,6 +155,81 @@ describe("排队队列（M4-1 R7，TurnManager 层）", () => {
     await turns.interruptTurn("t-3");
     await sleep(30);
     expect(turns.getActive("s1")).toBeNull();
+  });
+
+  it("单会话队列上限与全局并发上限分开配置", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "bm-queue-limit-"));
+    const store = new TranscriptStore(dir);
+    const hub = new EventHub(store);
+    const turns = new TurnManager(
+      { getDriver: () => hangingDriver([]) } as never,
+      hub,
+      { track() {} } as never,
+      1,
+      3,
+    );
+
+    await turns.startBotTurn(ctx("s1"), bot);
+    await expect(turns.startBotTurn(ctx("s1"), bot, { queue: true })).resolves.toMatchObject({
+      status: "queued",
+      queuePosition: 1,
+    });
+    await expect(turns.startBotTurn(ctx("s1"), bot, { queue: true })).resolves.toMatchObject({
+      status: "queued",
+      queuePosition: 2,
+    });
+    await expect(turns.startBotTurn(ctx("s1"), bot, { queue: true })).resolves.toMatchObject({
+      status: "queued",
+      queuePosition: 3,
+    });
+    await expect(turns.startBotTurn(ctx("s1"), bot, { queue: true })).rejects.toMatchObject({
+      code: "TOO_MANY_TURNS",
+      status: 429,
+    });
+  });
+
+  it("排队轮次启动失败时补发 turn.failed", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "bm-queue-fail-"));
+    const store = new TranscriptStore(dir);
+    const hub = new EventHub(store);
+    let calls = 0;
+    const driver = {
+      engine: "codex",
+      capabilities: {},
+      async startTurn(ctxParam: TurnContext, sink: (ev: RuntimeEvent) => void): Promise<TurnHandle> {
+        calls += 1;
+        if (calls > 1) {
+          throw new AppError("ENGINE_UNAVAILABLE", "未检测到 codex Driver", 503);
+        }
+        sink({ v: 1, type: "turn.started", threadId: ctxParam.threadId, turnId: "t-leader", botId: "b" });
+        return { turnId: "t-leader", interrupt: async () => {} };
+      },
+      interrupt: async () => {},
+      respondApproval: async () => {},
+    } as unknown as EngineDriver;
+    const turns = new TurnManager(
+      { getDriver: () => driver } as never,
+      hub,
+      { track() {} } as never,
+      2,
+    );
+
+    const first = await turns.startBotTurn(ctx("s1"), bot);
+    await turns.startBotTurn(ctx("s1"), bot, { queue: true });
+    await turns.interruptTurn(first.turnId);
+
+    await vi.waitFor(async () => {
+      const lines = await store.readAll("s1");
+      expect(
+        lines.some(
+          (line) =>
+            line.kind === "runtime" &&
+            line.event.type === "turn.failed" &&
+            line.event.turnId.startsWith("queued-") &&
+            line.event.code === "ENGINE_UNAVAILABLE",
+        ),
+      ).toBe(true);
+    });
   });
 });
 

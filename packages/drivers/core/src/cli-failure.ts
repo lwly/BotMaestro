@@ -30,3 +30,21 @@ export function describeCliExit(label: string, code: number, output: string): st
   const first = firstErrorLine(output);
   return first ? `${label}进程退出码 ${code}：${first}` : `${label}进程退出码 ${code}`;
 }
+
+export type CliExitFailure =
+  | { kind: "signal"; code: string; signal: string }
+  | { kind: "exit"; code: string; exitCode: number };
+
+/** 判定 CLI 进程是否异常结束；被信号杀死时 code 为 null，不能当成正常完成。 */
+export function cliExitFailure(exit: {
+  code: number | null;
+  signal: string | null;
+}): CliExitFailure | null {
+  if (exit.signal) {
+    return { kind: "signal", code: `SIGNAL_${exit.signal}`, signal: exit.signal };
+  }
+  if ((exit.code ?? 0) !== 0) {
+    return { kind: "exit", code: `EXIT_${exit.code}`, exitCode: exit.code! };
+  }
+  return null;
+}

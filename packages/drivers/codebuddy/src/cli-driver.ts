@@ -5,6 +5,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import {
   cliAuthFailed,
+  cliExitFailure,
   defaultProcessHost,
   describeCliExit,
   formatPromptWithHistory,
@@ -227,7 +228,7 @@ export class CodeBuddyCliDriver implements EngineDriver {
       try {
         row = JSON.parse(line) as CodeBuddyJsonlRow;
       } catch {
-        cliOut += `${line}\n`;
+        cliOut = `${cliOut}${line}\n`.slice(-4000);
         return;
       }
       for (const ev of mapCodeBuddyRowToRuntime(row, {
@@ -242,48 +243,51 @@ export class CodeBuddyCliDriver implements EngineDriver {
       }
     });
     proc.stderr.on("data", (c: Buffer) => {
-      cliOut += c.toString();
+      cliOut = `${cliOut}${c.toString()}`.slice(-4000);
     });
 
     const done = new Promise<void>((resolve) => {
       void proc.exit
-        .then(({ code }) => {
+        .then(({ code, signal }) => {
           rl.close();
           if (cancelled || spawnFailed) {
             resolve();
             return;
           }
-        if (!sawTerminal) {
-          const authFailed = cliAuthFailed(cliOut);
-          if (authFailed) {
-            // 未登录时 codebuddy 退出码为 0：绝不能当成正常完成
-            sink({
-              v: 1,
-              type: "turn.failed",
-              threadId: ctx.threadId,
-              turnId,
-              code: "AUTH_REQUIRED",
-              messageZh: "CodeBuddy 未登录，请先在 CLI 中执行 `/login` 后重试",
-            });
-          } else if (code && code !== 0) {
-            sink({
-              v: 1,
-              type: "turn.failed",
-              threadId: ctx.threadId,
-              turnId,
-              code: `EXIT_${code}`,
-              messageZh: describeCliExit("CodeBuddy ", code, cliOut),
-            });
-          } else {
-            sink({
-              v: 1,
-              type: "turn.completed",
-              threadId: ctx.threadId,
-              turnId,
-            });
+          if (!sawTerminal) {
+            const authFailed = cliAuthFailed(cliOut);
+            const failure = cliExitFailure({ code, signal });
+            if (authFailed) {
+              // 未登录时 codebuddy 退出码为 0：绝不能当成正常完成
+              sink({
+                v: 1,
+                type: "turn.failed",
+                threadId: ctx.threadId,
+                turnId,
+                code: "AUTH_REQUIRED",
+                messageZh: "CodeBuddy 未登录，请先在 CLI 中执行 `/login` 后重试",
+              });
+            } else if (failure) {
+              sink({
+                v: 1,
+                type: "turn.failed",
+                threadId: ctx.threadId,
+                turnId,
+                code: failure.code,
+                messageZh: failure.kind === "signal"
+                  ? `CodeBuddy 进程被信号 ${failure.signal} 终止`
+                  : describeCliExit("CodeBuddy ", failure.exitCode, cliOut),
+              });
+            } else {
+              sink({
+                v: 1,
+                type: "turn.completed",
+                threadId: ctx.threadId,
+                turnId,
+              });
+            }
           }
-        }
-        resolve();
+          resolve();
         })
         .catch(() => {});
     });

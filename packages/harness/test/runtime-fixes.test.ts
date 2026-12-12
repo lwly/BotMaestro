@@ -33,6 +33,43 @@ describe("turn slot", () => {
   });
 });
 
+describe("shutdown keep", () => {
+  it("abandonAll 解开槽位但不 interrupt 引擎进程", async () => {
+    const turns = new TurnManager(
+      {} as never,
+      {} as never,
+      {} as never,
+      8,
+    );
+    let interrupted = false;
+    let listenerRemoved = false;
+    const inner = turns as unknown as {
+      activeByThread: Map<string, {
+        turnId: string;
+        threadId: string;
+        interrupt: () => Promise<void>;
+      }>;
+      reattachListeners: Map<string, () => void>;
+    };
+    inner.activeByThread.set("s1", {
+      turnId: "t1",
+      threadId: "s1",
+      interrupt: async () => {
+        interrupted = true;
+      },
+    });
+    inner.reattachListeners.set("s1", () => {
+      listenerRemoved = true;
+    });
+
+    turns.abandonAll();
+
+    expect(interrupted).toBe(false);
+    expect(listenerRemoved).toBe(true);
+    expect(turns.activeCount).toBe(0);
+  });
+});
+
 describe("sse id", () => {
   it("continues from the transcript on the first publish after restart", async () => {
     const dir = await mkdtemp(join(tmpdir(), "bm-seq-"));

@@ -47,6 +47,8 @@ export class SettingsService {
       port: this.config.port,
       maxGlobalActiveTurns:
         stored.maxGlobalActiveTurns ?? this.config.maxGlobalActiveTurns,
+      maxQueuedTurnsPerSession:
+        stored.maxQueuedTurnsPerSession ?? this.config.maxQueuedTurnsPerSession,
       approvalTimeoutMs:
         stored.approvalTimeoutMs ?? this.config.approvalTimeoutMs,
       logLevel: stored.logLevel ?? this.config.logLevel,
@@ -76,6 +78,8 @@ export class SettingsService {
       port: this.config.port,
       maxGlobalActiveTurns:
         next.maxGlobalActiveTurns ?? this.config.maxGlobalActiveTurns,
+      maxQueuedTurnsPerSession:
+        next.maxQueuedTurnsPerSession ?? this.config.maxQueuedTurnsPerSession,
       approvalTimeoutMs:
         next.approvalTimeoutMs ?? this.config.approvalTimeoutMs,
       logLevel: next.logLevel ?? this.config.logLevel,

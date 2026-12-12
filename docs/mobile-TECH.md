@@ -10,7 +10,7 @@
 当前实现：
 
 1. 手机端是 **uni-app**（Vue 3 + Pinia），目录 `apps/mobile-uniapp`。H5 端口 5174。状态在 Pinia，不使用 Expo / zustand。
-2. 云端中转是 `packages/relay-server`（Node + WSS，默认 `:8790`）。电脑端 Relay Client 在 harness 内，远程指挥默认开启。
+2. 云端中转是 `packages/relay-server`（Node + WSS，默认 `:8790`）。电脑端 Relay Client 在 harness 内；默认不连接，生成配对码时按需启用。
 3. relay **不落 transcript**。有 contentKey 之后，RPC 与运行时事件走密封帧；电脑端拒绝明文指令。密钥在配对二维码或设置页展示，不交给 relay 保存。解绑后更换密钥。
 4. 配对码一次性、约 5 分钟。扫码 JSON 含 `relayUrl`、`code`、`contentKey`。只输 6 位码必须再粘贴密钥。
 5. 不做系统推送。连接条 + 应用内通知开关。
