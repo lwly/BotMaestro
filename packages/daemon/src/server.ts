@@ -67,6 +67,7 @@ export class DaemonServer {
         throw new Error(
           `daemon socket 已被存活实例占用（${this.socketPath}），拒绝抢占；` +
             `请先停掉旧实例或复用其连接`,
+          { cause: err },
         );
       }
       // 陈旧 socket（进程已死）：安全清理后重试一次，二次失败直接抛

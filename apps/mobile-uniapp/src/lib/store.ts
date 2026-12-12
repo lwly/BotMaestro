@@ -1,3 +1,5 @@
+/* eslint-disable react-hooks/rules-of-hooks -- useMobileStore 是 zustand store，
+   可在组件外任意函数中合法调用（非 React hook 语义） */
 import { defineStore } from "pinia";
 import type {
   BotMeta,

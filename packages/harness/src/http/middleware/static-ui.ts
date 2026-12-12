@@ -6,7 +6,11 @@ import { serveStatic } from "@hono/node-server/serve-static";
 import type { HarnessConfig } from "../../config.js";
 import { isApiPath } from "../api-paths.js";
 
-export function mountStaticUi(app: { use: Function }, config: HarnessConfig): void {
+export function mountStaticUi(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- hono use 的 handler 重载签名复杂，结构化最小化即可
+  app: { use: (path: string, ...handlers: any[]) => any },
+  config: HarnessConfig,
+): void {
   if (!config.serveUi || !existsSync(config.uiDistDir)) {
     return;
   }

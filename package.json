@@ -18,10 +18,18 @@
     "test": "pnpm -r run test",
     "typecheck": "pnpm -r run typecheck",
     "m4:internal": "node scripts/m4-internal.mjs",
-    "m5:gate": "node scripts/m5-gate.mjs"
+    "m5:gate": "node scripts/m5-gate.mjs",
+    "lint": "eslint ."
   },
   "devDependencies": {
-    "concurrently": "^9.1.0"
+    "@eslint/js": "^10.0.1",
+    "@typescript-eslint/eslint-plugin": "^8.75.0",
+    "@typescript-eslint/parser": "^8.75.0",
+    "concurrently": "^9.1.0",
+    "eslint": "9",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.15.0",
+    "typescript-eslint": "^8.75.0"
   },
   "engines": {
     "node": ">=20"

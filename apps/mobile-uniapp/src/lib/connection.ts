@@ -1,3 +1,5 @@
+/* eslint-disable react-hooks/rules-of-hooks -- useMobileStore 是 zustand store，
+   可在组件外任意异步函数中合法调用（非 React hook 语义） */
 import type { RelayEnvelope } from "@botmaestro/protocol";
 import { currentSinceMap, useMobileStore } from "./store";
 import { MobileRelayClient } from "./relay-client";
