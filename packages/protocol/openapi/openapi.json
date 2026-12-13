@@ -2273,7 +2273,8 @@
               "cursor",
               "codex",
               "codebuddy",
-              "deepseek"
+              "deepseek",
+              "devin"
             ]
           },
           "installed": {
@@ -2610,7 +2611,8 @@
               "cursor",
               "codex",
               "codebuddy",
-              "deepseek"
+              "deepseek",
+              "devin"
             ]
           },
           "model": {
@@ -2654,7 +2656,8 @@
               "cursor",
               "codex",
               "codebuddy",
-              "deepseek"
+              "deepseek",
+              "devin"
             ]
           },
           "model": {
@@ -3205,6 +3208,12 @@
                   "string",
                   "null"
                 ]
+              },
+              "devin": {
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             }
           },
@@ -3325,6 +3334,12 @@
                 ]
               },
               "deepseek": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "devin": {
                 "type": [
                   "string",
                   "null"
@@ -3785,7 +3800,8 @@
               "cursor",
               "codex",
               "codebuddy",
-              "deepseek"
+              "deepseek",
+              "devin"
             ]
           },
           "account": {
@@ -3824,7 +3840,8 @@
                 "cursor",
                 "codex",
                 "codebuddy",
-                "deepseek"
+                "deepseek",
+                "devin"
               ]
             }
           },
@@ -3862,7 +3879,8 @@
                 "cursor",
                 "codex",
                 "codebuddy",
-                "deepseek"
+                "deepseek",
+                "devin"
               ]
             }
           },
@@ -3931,7 +3949,8 @@
               "cursor",
               "codex",
               "codebuddy",
-              "deepseek"
+              "deepseek",
+              "devin"
             ]
           },
           "label": {

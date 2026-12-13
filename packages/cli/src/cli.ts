@@ -46,7 +46,9 @@ function formatEngineLine(engine: ProbeResult): string {
         ? "CodeBuddy"
         : engine.engine === "deepseek"
           ? "dsh"
-          : "Codex";
+          : engine.engine === "devin"
+            ? "Devin"
+            : "Codex";
   const auth =
     engine.loggedIn === true
       ? "已登录"

@@ -20,6 +20,7 @@ export const UserSettingsSchema = z.object({
       codex: z.string().nullable().optional(),
       codebuddy: z.string().nullable().optional(),
       deepseek: z.string().nullable().optional(),
+      devin: z.string().nullable().optional(),
     })
     .optional(),
   maxGlobalActiveTurns: z.number().int().positive().optional(),

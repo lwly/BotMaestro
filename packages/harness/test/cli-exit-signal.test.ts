@@ -6,6 +6,7 @@ import { CodexCliDriver } from "@botmaestro/driver-codex";
 import { CursorCliDriver } from "@botmaestro/driver-cursor";
 import { CodeBuddyCliDriver } from "@botmaestro/driver-codebuddy";
 import { DeepSeekCliDriver } from "@botmaestro/driver-deepseek";
+import { DevinCliDriver } from "@botmaestro/driver-devin";
 
 function signalKilledHost(): ProcessHost {
   return {
@@ -34,12 +35,13 @@ const ctx: TurnContext = {
 };
 
 describe("CLI 进程被信号终止", () => {
-  it("四个驱动都发 turn.failed，不误报 turn.completed", async () => {
+  it("五个驱动都发 turn.failed，不误报 turn.completed", async () => {
     const drivers: Array<(host: ProcessHost) => EngineDriver> = [
       (host) => new CodexCliDriver({}, host),
       (host) => new CursorCliDriver({}, host),
       (host) => new CodeBuddyCliDriver({}, host),
       (host) => new DeepSeekCliDriver({}, host),
+      (host) => new DevinCliDriver({}, host),
     ];
 
     for (const makeDriver of drivers) {

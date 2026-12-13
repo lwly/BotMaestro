@@ -566,6 +566,7 @@ const ENGINE_LABEL: Record<string, string> = {
   codex: "Codex",
   codebuddy: "CodeBuddy",
   deepseek: "dsh",
+  devin: "Devin",
 };
 
 export function engineLabel(engine: string): string {

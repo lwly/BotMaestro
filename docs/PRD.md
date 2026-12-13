@@ -183,6 +183,7 @@ system = bot.prompt + project.sharedPrompt + session.extraPrompt + Bot 勾选的
 | Cursor Agent | `agent --version`；非交互加 `--trust` | `@botmaestro/driver-cursor` |
 | CodeBuddy | `codebuddy -V`；权限由 `--permission-mode` 控制 | `@botmaestro/driver-codebuddy` |
 | dsh | `dsh -V`；`dsh headless --json`。可用 `BOTMAESTRO_DEEPSEEK_DSH_BIN` 指定可执行文件 | `@botmaestro/driver-deepseek` |
+| Devin | `devin --version` / `devin auth status`；`devin --print` 单轮非交互。可用 `BOTMAESTRO_DEVIN_BIN` 指定可执行文件 | `@botmaestro/driver-devin` |
 
 统一事件包括 `message.delta`、`turn.completed`、`turn.failed`、`engine.unavailable`。`approval.required` 目前来自 mock driver。
 

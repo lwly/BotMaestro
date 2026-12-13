@@ -39,12 +39,12 @@ describe("GET /health", () => {
       engines: { engine: string }[];
     };
     expect(body.ok).toBe(true);
-    expect(body.engines).toHaveLength(4);
+    expect(body.engines).toHaveLength(5);
   });
 });
 
 describe("GET /engines/status", () => {
-  it("returns four-engine probe summary from registered drivers", async () => {
+  it("returns five-engine probe summary from registered drivers", async () => {
     const dataDir = await mkdtemp(join(tmpdir(), "bm-engines-"));
     await ensureDataLayout(dataDir);
     await ensureSeedData(dataDir);
@@ -65,6 +65,7 @@ describe("GET /engines/status", () => {
       "codex",
       "codebuddy",
       "deepseek",
+      "devin",
     ]);
     for (const engine of body.engines) {
       expect(typeof engine.installed).toBe("boolean");

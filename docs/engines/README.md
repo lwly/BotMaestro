@@ -8,6 +8,7 @@
 | Cursor Agent | `agent --version`（兼容 `cursor agent --help`） | `agent -p --output-format stream-json --stream-partial-output "<prompt>"` | `stream-json` | `@botmaestro/driver-cursor` |
 | CodeBuddy | `codebuddy -V` | `codebuddy -p --output-format stream-json --permission-mode default "<prompt>"` | `stream-json` | `@botmaestro/driver-codebuddy` |
 | dsh | `dsh -V` | `dsh headless --json -`（任务文本走 stdin） | stdout NDJSON | `@botmaestro/driver-deepseek` |
+| Devin | `devin --version`、`devin auth status` | `devin --process-model in-process --respect-workspace-trust false --permission-mode smart --print -- "<prompt>"` | 最终回答纯文本 | `@botmaestro/driver-devin` |
 
 登录 / 鉴权：
 
@@ -15,10 +16,11 @@
 - **Cursor**：`CURSOR_API_KEY` 或 `agent login`；`agent status` 本机可能挂起，probe 暂不推断 `loggedIn`。
 - **CodeBuddy**：非交互需 `-p`；权限由 `--permission-mode` 等控制（不默认 `-y`）。
 - **dsh**：只拉起本机 CLI。登录和模型由 dsh 自己管，这里不接大模型 API，也不保存 Key。
+- **Devin**：`devin auth login` 管理凭证；模型列表走 `devin models list --format json`。print 模式无 stream-json，回合结束后提交最终回答。
 
 各引擎详见同目录 `codex.md`、`cursor.md`、`codebuddy.md`、`deepseek.md`；fixture 见 `fixtures/`。
 
-Bot 勾选的技能，加上输入框这一轮引入的技能，对四个引擎都写进提示词。MCP 同样合并后只传给会自己调工具的 CLI，不改用户全局配置：
+Bot 勾选的技能，加上输入框这一轮引入的技能，对五个引擎都写进提示词。MCP 同样合并后只传给会自己调工具的 CLI，不改用户全局配置：
 
 | 引擎 | 本次 MCP |
 |------|----------|
@@ -26,3 +28,4 @@ Bot 勾选的技能，加上输入框这一轮引入的技能，对四个引擎�
 | Codex | `exec -c mcp_servers.<id>....`，不调用 `codex mcp add` |
 | CodeBuddy | `--mcp-config` 指向临时 JSON，不用 `--strict-mcp-config` |
 | dsh | 不传 MCP |
+| Devin | 不传 BotMaestro MCP（Devin 仍可读项目/用户自己的 `.devin/mcp_config*`） |
