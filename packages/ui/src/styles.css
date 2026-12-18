@@ -1081,6 +1081,12 @@ body::before {
   color: var(--warn);
 }
 
+.pill.engine-kiro {
+  border-color: color-mix(in srgb, var(--ok) 40%, transparent);
+  background: color-mix(in srgb, var(--ok) 12%, transparent);
+  color: var(--ok-text);
+}
+
 .pill.unavailable {
   border-color: color-mix(in srgb, var(--danger) 45%, transparent);
   background: var(--danger-soft);

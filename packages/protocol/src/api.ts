@@ -191,6 +191,7 @@ export const SettingsSchema = z.object({
       devin: z.string().nullable().optional(),
       claude: z.string().nullable().optional(),
       opencode: z.string().nullable().optional(),
+      kiro: z.string().nullable().optional(),
     })
     .optional(),
   logLevel: z.enum(["debug", "info", "warn", "error"]).default("info"),

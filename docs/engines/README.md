@@ -11,6 +11,7 @@
 | Devin | `devin --version`、`devin auth status` | `devin --process-model in-process --respect-workspace-trust false --permission-mode smart --print -- "<prompt>"` | 最终回答纯文本 | `@botmaestro/driver-devin` |
 | Claude Code | `claude --version` | `claude -p --output-format stream-json --verbose --permission-mode default "<prompt>"` | `stream-json`（NDJSON，`result` 行收尾） | `@botmaestro/driver-claude` |
 | OpenCode | `opencode --version` | `opencode run "<prompt>" --format json` | `--format json`（NDJSON 事件流，无完成事件、进程退出即结束） | `@botmaestro/driver-opencode` |
+| Kiro | `kiro-cli --version`、`kiro-cli whoami` | `kiro-cli chat --v3 --no-interactive --output-format stream-json "<prompt>"` | `stream-json`（ACP 事件流：runStarted / sessionUpdate / runFinished / runError） | `@botmaestro/driver-kiro` |
 
 登录 / 鉴权：
 
@@ -21,6 +22,7 @@
 - **Devin**：`devin auth login` 管理凭证；模型列表走 `devin models list --format json`。print 模式无 stream-json，回合结束后提交最终回答。
 - **Claude Code**：`claude /login`（交互式）管理凭证；无非交互登录状态命令，probe 的 loggedIn 为「未知」。print 模式 stream-json 必须带 `--verbose`；无模型列表命令，UI 退回手动输入模型。`BOTMAESTRO_CLAUDE_BIN` 可指定可执行文件，`BOTMAESTRO_CLAUDE_PERMISSION_MODE`（default/acceptEdits/plan/bypassPermissions）可覆盖权限模式。
 - **OpenCode**：默认走 OpenCode zen 免登录网关，也可 `opencode auth login` 配置自选 provider；模型列表走 `opencode models`。非交互下权限请求被 CLI 自动拒绝（可用 extraArgs 传 `--dangerously-skip-permissions`）。`BOTMAESTRO_OPENCODE_BIN` 可指定可执行文件。
+- **Kiro**：`kiro-cli login`（交互式）或 `KIRO_API_KEY`（Pro+ 套餐 API key）管理凭证；模型列表走 `kiro-cli chat --list-models --format json`（需登录）。V3 stream-json 为 ACP 事件流，无增量时以 runFinished 的 finalText 收尾。非交互下需审批的工具调用被 CLI 自动拒绝；`BOTMAESTRO_KIRO_TRUST_TOOLS`（`all` 或逗号清单）映射 `--trust-all-tools` / `--trust-tools`。`BOTMAESTRO_KIRO_BIN` 可指定可执行文件。
 
 各引擎详见同目录 `codex.md`、`cursor.md`、`codebuddy.md`、`deepseek.md`；fixture 见 `fixtures/`。
 
@@ -35,3 +37,4 @@ Bot 勾选的技能，加上输入框这一轮引入的技能，对所有引擎�
 | Devin | 不传 BotMaestro MCP（Devin 仍可读项目/用户自己的 `.devin/mcp_config*`） |
 | Claude Code | `--mcp-config` 指向 overlay 目录 `claude/mcp.json`（stdio/http 均支持）；用户自己的 `~/.claude.json` MCP 仍照常加载 |
 | OpenCode | 不传 BotMaestro MCP（OpenCode 的 MCP 只能写进用户自己的 opencode.json，没有单次覆盖参数） |
+| Kiro | 不传 BotMaestro MCP（Kiro 的 MCP 只能写进全局/工作区 mcp.json，经 `kiro-cli mcp add` 管理，没有单次覆盖参数） |

@@ -52,7 +52,9 @@ function formatEngineLine(engine: ProbeResult): string {
               ? "Claude Code"
               : engine.engine === "opencode"
                 ? "OpenCode"
-                : "Codex";
+                : engine.engine === "kiro"
+                  ? "Kiro"
+                  : "Codex";
   const auth =
     engine.loggedIn === true
       ? "已登录"

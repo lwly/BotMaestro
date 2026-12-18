@@ -10,6 +10,7 @@ export const EngineIdSchema = z.enum([
   "devin",
   "claude",
   "opencode",
+  "kiro",
 ]);
 export type EngineId = z.infer<typeof EngineIdSchema>;
 

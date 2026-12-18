@@ -569,6 +569,7 @@ const ENGINE_LABEL: Record<string, string> = {
   devin: "Devin",
   claude: "Claude Code",
   opencode: "OpenCode",
+  kiro: "Kiro",
 };
 
 export function engineLabel(engine: string): string {

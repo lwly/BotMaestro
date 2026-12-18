@@ -2276,7 +2276,8 @@
               "deepseek",
               "devin",
               "claude",
-              "opencode"
+              "opencode",
+              "kiro"
             ]
           },
           "installed": {
@@ -2616,7 +2617,8 @@
               "deepseek",
               "devin",
               "claude",
-              "opencode"
+              "opencode",
+              "kiro"
             ]
           },
           "model": {
@@ -2663,7 +2665,8 @@
               "deepseek",
               "devin",
               "claude",
-              "opencode"
+              "opencode",
+              "kiro"
             ]
           },
           "model": {
@@ -3232,6 +3235,12 @@
                   "string",
                   "null"
                 ]
+              },
+              "kiro": {
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             }
           },
@@ -3370,6 +3379,12 @@
                 ]
               },
               "opencode": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "kiro": {
                 "type": [
                   "string",
                   "null"
@@ -3833,7 +3848,8 @@
               "deepseek",
               "devin",
               "claude",
-              "opencode"
+              "opencode",
+              "kiro"
             ]
           },
           "account": {
@@ -3875,7 +3891,8 @@
                 "deepseek",
                 "devin",
                 "claude",
-                "opencode"
+                "opencode",
+                "kiro"
               ]
             }
           },
@@ -3916,7 +3933,8 @@
                 "deepseek",
                 "devin",
                 "claude",
-                "opencode"
+                "opencode",
+                "kiro"
               ]
             }
           },
@@ -3988,7 +4006,8 @@
               "deepseek",
               "devin",
               "claude",
-              "opencode"
+              "opencode",
+              "kiro"
             ]
           },
           "label": {

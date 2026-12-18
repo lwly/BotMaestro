@@ -48,7 +48,7 @@ describe("DriverHost.usageAll", () => {
     expect(codexUsage).toHaveBeenCalledTimes(1);
     expect(snapshot.usages).toEqual([expect.objectContaining({ engine: "codex" })]);
     // 未注册的引擎同样视为不支持
-    expect(snapshot.unsupported.sort()).toEqual(["claude", "codebuddy", "cursor", "deepseek", "devin", "opencode"]);
+    expect(snapshot.unsupported.sort()).toEqual(["claude", "codebuddy", "cursor", "deepseek", "devin", "kiro", "opencode"]);
   });
 
   it("usage() 返回 null 或抛错时归入 unsupported，不让整次刷新失败", async () => {
@@ -60,7 +60,7 @@ describe("DriverHost.usageAll", () => {
     ]);
     const snapshot = await host.usageAll();
     expect(snapshot.usages).toEqual([]);
-    expect(snapshot.unsupported.sort()).toEqual(["claude", "codebuddy", "codex", "cursor", "deepseek", "devin", "opencode"]);
+    expect(snapshot.unsupported.sort()).toEqual(["claude", "codebuddy", "codex", "cursor", "deepseek", "devin", "kiro", "opencode"]);
     // 缓存已更新
     expect(host.cachedUsage).toBe(snapshot);
   });
@@ -115,7 +115,7 @@ describe("DriverHost.usageAll", () => {
     expect(snapshot.usages[0]).toMatchObject({ engine: "codex", windows: [{ usedPercent: 20 }] });
     expect(snapshot.usages[0]?.account).toBeUndefined();
     expect(snapshot.usages[1]).toMatchObject({ engine: "codex", account: "work", windows: [{ usedPercent: 70 }] });
-    expect(snapshot.unsupported.sort()).toEqual(["claude", "codebuddy", "cursor", "deepseek", "devin", "opencode"]);
+    expect(snapshot.unsupported.sort()).toEqual(["claude", "codebuddy", "cursor", "deepseek", "devin", "kiro", "opencode"]);
   });
 
   it("单账号探测失败不影响其它账号的结果", async () => {
@@ -132,6 +132,6 @@ describe("DriverHost.usageAll", () => {
     const snapshot = await host.usageAll();
     expect(snapshot.usages).toHaveLength(1);
     expect(snapshot.usages[0]?.engine).toBe("codex");
-    expect(snapshot.unsupported.sort()).toEqual(["claude", "codebuddy", "cursor", "deepseek", "devin", "opencode"]);
+    expect(snapshot.unsupported.sort()).toEqual(["claude", "codebuddy", "cursor", "deepseek", "devin", "kiro", "opencode"]);
   });
 });

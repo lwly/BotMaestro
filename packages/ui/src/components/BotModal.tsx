@@ -16,7 +16,7 @@ import {
   findEngineProbe,
 } from "../util/engines.js";
 
-const ENGINES: EngineId[] = ["cursor", "codex", "codebuddy", "deepseek", "devin", "claude", "opencode"];
+const ENGINES: EngineId[] = ["cursor", "codex", "codebuddy", "deepseek", "devin", "claude", "opencode", "kiro"];
 
 function toggleId(ids: string[], id: string): string[] {
   return ids.includes(id) ? ids.filter((item) => item !== id) : [...ids, id];
@@ -145,7 +145,7 @@ export function BotModal({ open, engines, bot, onClose, onSave }: Props) {
               model,
               prompt,
               skillIds,
-              mcpServerIds: engine === "deepseek" || engine === "devin" || engine === "opencode" ? [] : mcpServerIds,
+              mcpServerIds: engine === "deepseek" || engine === "devin" || engine === "opencode" || engine === "kiro" ? [] : mcpServerIds,
             })
               .then(onClose)
               .catch(() => setBusy(false));
@@ -237,7 +237,7 @@ export function BotModal({ open, engines, bot, onClose, onSave }: Props) {
               </div>
             )}
           </div>
-          {engine === "deepseek" || engine === "devin" || engine === "opencode" ? (
+          {engine === "deepseek" || engine === "devin" || engine === "opencode" || engine === "kiro" ? (
             <p className="form-hint">该引擎这一轮不注入 BotMaestro MCP，只使用上面勾选的技能正文。</p>
           ) : (
             <div className="field">

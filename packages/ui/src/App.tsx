@@ -486,13 +486,14 @@ export function App() {
             !activeSession
               ? "先在左栏选择或新建一个会话…"
               : `${isTeamSession ? "发给小队队长" : "输入消息"}…（/ 引入${
-                  titleBot?.engine === "deepseek" || titleBot?.engine === "devin" || titleBot?.engine === "opencode" ? "技能" : "技能或 MCP"
+                  titleBot?.engine === "deepseek" || titleBot?.engine === "devin" || titleBot?.engine === "opencode" || titleBot?.engine === "kiro" ? "技能" : "技能或 MCP"
                 }，可粘贴图片）`
           }
           allowMcp={
             titleBot?.engine !== "deepseek" &&
             titleBot?.engine !== "devin" &&
-            titleBot?.engine !== "opencode"
+            titleBot?.engine !== "opencode" &&
+            titleBot?.engine !== "kiro"
           }
           engineBadge={
             titleBot

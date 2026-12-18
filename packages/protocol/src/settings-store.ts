@@ -23,6 +23,7 @@ export const UserSettingsSchema = z.object({
       devin: z.string().nullable().optional(),
       claude: z.string().nullable().optional(),
       opencode: z.string().nullable().optional(),
+      kiro: z.string().nullable().optional(),
     })
     .optional(),
   maxGlobalActiveTurns: z.number().int().positive().optional(),

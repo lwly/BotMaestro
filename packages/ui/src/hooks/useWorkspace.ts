@@ -536,7 +536,7 @@ export function useWorkspace() {
         prompt: draft.prompt.trim() || undefined,
         skillIds: draft.skillIds,
         mcpServerIds:
-          draft.engine === "deepseek" || draft.engine === "devin" || draft.engine === "opencode"
+          draft.engine === "deepseek" || draft.engine === "devin" || draft.engine === "opencode" || draft.engine === "kiro"
             ? []
             : draft.mcpServerIds,
       });
@@ -560,7 +560,7 @@ export function useWorkspace() {
           prompt: draft.prompt.trim() || null,
           skillIds: draft.skillIds,
           mcpServerIds:
-            draft.engine === "deepseek" || draft.engine === "devin" || draft.engine === "opencode"
+            draft.engine === "deepseek" || draft.engine === "devin" || draft.engine === "opencode" || draft.engine === "kiro"
               ? []
               : draft.mcpServerIds,
         });
