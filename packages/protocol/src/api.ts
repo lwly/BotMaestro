@@ -190,6 +190,7 @@ export const SettingsSchema = z.object({
       deepseek: z.string().nullable().optional(),
       devin: z.string().nullable().optional(),
       claude: z.string().nullable().optional(),
+      opencode: z.string().nullable().optional(),
     })
     .optional(),
   logLevel: z.enum(["debug", "info", "warn", "error"]).default("info"),

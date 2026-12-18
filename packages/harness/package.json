@@ -16,6 +16,7 @@
     "@botmaestro/driver-codebuddy": "workspace:*",
     "@botmaestro/driver-claude": "workspace:*",
     "@botmaestro/driver-codex": "workspace:*",
+    "@botmaestro/driver-opencode": "workspace:*",
     "@botmaestro/driver-core": "workspace:*",
     "@botmaestro/driver-cursor": "workspace:*",
     "@botmaestro/driver-deepseek": "workspace:*",

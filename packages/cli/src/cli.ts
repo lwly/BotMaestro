@@ -50,7 +50,9 @@ function formatEngineLine(engine: ProbeResult): string {
             ? "Devin"
             : engine.engine === "claude"
               ? "Claude Code"
-              : "Codex";
+              : engine.engine === "opencode"
+                ? "OpenCode"
+                : "Codex";
   const auth =
     engine.loggedIn === true
       ? "已登录"

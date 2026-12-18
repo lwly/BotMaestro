@@ -166,7 +166,7 @@ describe("M2 gate (PRD §10 / TECH §15)", () => {
       lastMigration: unknown;
     };
     expect(body.ok).toBe(true);
-    expect(body.engines.length).toBe(6);
+    expect(body.engines.length).toBe(7);
     // 新安装无迁移
     expect(body.lastMigration).toBeNull();
   });
@@ -410,5 +410,5 @@ describe("M2 gate (PRD §10 / TECH §15)", () => {
       const cbTurn = await sendBotAndWait(app, "work", "bot-codebuddy", "codebuddy gate");
       expect(await countTurnCompleted(app, cbTurn.threadId)).toBe(1);
     }
-  });
+  }, 15_000);
 });

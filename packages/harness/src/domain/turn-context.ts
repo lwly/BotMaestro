@@ -214,7 +214,7 @@ function attachBotCapabilities(
   const records = caps.skills.filter((skill) => wanted.has(skill.id));
   const block = renderSkillPrompt(loadSkillBodies(records));
   const mcpIds =
-    bot.engine === "deepseek" || bot.engine === "devin"
+    bot.engine === "deepseek" || bot.engine === "devin" || bot.engine === "opencode"
       ? []
       : unionIds(bot.mcpServerIds, extra?.mcpServerIds);
   const mcpServers = mcpIds

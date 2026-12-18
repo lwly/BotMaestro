@@ -235,7 +235,7 @@ CLI tool 请求
 
 ### 7.1 SPI
 
-定义在 `packages/drivers/core/src/spi.ts`。`EngineDriver.engine` 是 `EngineId`（cursor、codex、codebuddy、deepseek、devin、claude）。每个驱动实现 `probe`、`startTurn`、`interrupt`、`respondApproval`，可选 `listModels`。
+定义在 `packages/drivers/core/src/spi.ts`。`EngineDriver.engine` 是 `EngineId`（cursor、codex、codebuddy、deepseek、devin、claude、opencode）。每个驱动实现 `probe`、`startTurn`、`interrupt`、`respondApproval`，可选 `listModels`。
 
 `TurnContext` 带 `projectId`（不再叫 `channelId`）、`model`、`system`、`userMessage`、`cwd`、`images` / `imagePaths`、`history`、`mcpServers`、`mcpConfigDir`。技能正文由 Harness 拼进 `system`。dsh / Devin 驱动不读 BotMaestro 注入的 `mcpServers`。
 
@@ -248,7 +248,7 @@ CLI tool 请求
 
 ### 7.3 引擎适配
 
-当前六引擎的探测、参数和 MCP 注入以 [engines/README.md](./engines/README.md) 为准。下面是 M1–M2 锁定 Codex / Cursor / CodeBuddy 时的记录。
+当前七引擎的探测、参数和 MCP 注入以 [engines/README.md](./engines/README.md) 为准。下面是 M1–M2 锁定 Codex / Cursor / CodeBuddy 时的记录。
 
 | 引擎 | 探测 | 流协议（调研后固化） | MVP 降级 |
 |------|------|----------------------|----------|
@@ -257,6 +257,7 @@ CLI tool 请求
 | CodeBuddy | `codebuddy -V` | `codebuddy -p --output-format stream-json` | 同左 |
 | Devin | `devin --version` | `devin --print`（最终回答纯文本） | 同左 |
 | Claude Code | `claude --version` | `claude -p --output-format stream-json --verbose`（NDJSON，`result` 行收尾） | 同左 |
+| OpenCode | `opencode --version` | `opencode run --format json`（NDJSON 事件流，进程退出即完成） | 同左 |
 
 **Adapter 输出**：统一映射到 `message.delta` / `tool.invoked` / `approval.required`。引擎特有字段放 `raw`（可选，默认不转发 UI）。
 

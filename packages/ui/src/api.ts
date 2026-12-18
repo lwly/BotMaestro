@@ -568,6 +568,7 @@ const ENGINE_LABEL: Record<string, string> = {
   deepseek: "dsh",
   devin: "Devin",
   claude: "Claude Code",
+  opencode: "OpenCode",
 };
 
 export function engineLabel(engine: string): string {

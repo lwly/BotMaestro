@@ -66,7 +66,7 @@ sequenceDiagram
   Harness->>Harness: loadConfig(env + ~/.botmaestro/settings.json)
   Harness->>Store: open dataDir, migrate if needed
   Store-->>Harness: Registry snapshot
-  Harness->>Drivers: register(cursor, codex, codebuddy, deepseek, devin, claude)
+  Harness->>Drivers: register(cursor, codex, codebuddy, deepseek, devin, claude, opencode)
   Harness->>Drivers: probe() 并行（缓存 60s）
   Harness->>Harness: bind HTTP 127.0.0.1:8799
   Harness->>Harness: mount static(ui/dist) 可选
@@ -477,7 +477,7 @@ class DriverHost {
 | `dataDir` | `~/.botmaestro` | |
 | `maxGlobalActiveTurns` | `8` | |
 | `approvalTimeoutMs` | `300000` | |
-| `enginePaths.cursor/codex/codebuddy/deepseek/devin/claude` | null | 覆盖 PATH |
+| `enginePaths.cursor/codex/codebuddy/deepseek/devin/claude/opencode` | null | 覆盖 PATH |
 | `logLevel` | `info` | |
 | `serveUi` | `true` | `serve` 时托管 `ui/dist` |
 

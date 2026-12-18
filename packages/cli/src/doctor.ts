@@ -6,6 +6,7 @@ import { createCursorDriver } from "@botmaestro/driver-cursor";
 import { createDeepSeekDriver } from "@botmaestro/driver-deepseek";
 import { createDevinDriver } from "@botmaestro/driver-devin";
 import { createClaudeDriver } from "@botmaestro/driver-claude";
+import { createOpencodeDriver } from "@botmaestro/driver-opencode";
 import type { ProbeResult } from "@botmaestro/protocol";
 
 export interface DoctorReport {
@@ -32,6 +33,7 @@ export async function runLocalDoctor(): Promise<DoctorReport> {
     createDeepSeekDriver().probe(),
     createDevinDriver().probe(),
     createClaudeDriver().probe(),
+    createOpencodeDriver().probe(),
   ]);
 
   return {

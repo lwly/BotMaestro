@@ -185,6 +185,7 @@ system = bot.prompt + project.sharedPrompt + session.extraPrompt + Bot 勾选的
 | dsh | `dsh -V`；`dsh headless --json`。可用 `BOTMAESTRO_DEEPSEEK_DSH_BIN` 指定可执行文件 | `@botmaestro/driver-deepseek` |
 | Devin | `devin --version` / `devin auth status`；`devin --print` 单轮非交互。可用 `BOTMAESTRO_DEVIN_BIN` 指定可执行文件 | `@botmaestro/driver-devin` |
 | Claude Code | `claude --version`；`claude -p --output-format stream-json --verbose` 单轮非交互。可用 `BOTMAESTRO_CLAUDE_BIN` 指定可执行文件 | `@botmaestro/driver-claude` |
+| OpenCode | `opencode --version`；`opencode run --format json` 单轮非交互。可用 `BOTMAESTRO_OPENCODE_BIN` 指定可执行文件 | `@botmaestro/driver-opencode` |
 
 统一事件包括 `message.delta`、`turn.completed`、`turn.failed`、`engine.unavailable`。`approval.required` 目前来自 mock driver。
 

@@ -1075,6 +1075,12 @@ body::before {
   color: var(--accent);
 }
 
+.pill.engine-opencode {
+  border-color: color-mix(in srgb, var(--warn) 40%, transparent);
+  background: color-mix(in srgb, var(--warn) 12%, transparent);
+  color: var(--warn);
+}
+
 .pill.unavailable {
   border-color: color-mix(in srgb, var(--danger) 45%, transparent);
   background: var(--danger-soft);

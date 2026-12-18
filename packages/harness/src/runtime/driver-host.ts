@@ -4,6 +4,7 @@ import { createCursorDriver } from "@botmaestro/driver-cursor";
 import { createDeepSeekDriver } from "@botmaestro/driver-deepseek";
 import { createDevinDriver } from "@botmaestro/driver-devin";
 import { createClaudeDriver } from "@botmaestro/driver-claude";
+import { createOpencodeDriver } from "@botmaestro/driver-opencode";
 import type { EngineDriver } from "@botmaestro/driver-core";
 import { createProcessHost, DaemonProcessHost } from "@botmaestro/driver-core";
 import type { AgentUsage, EngineId, ModelCatalog, ProbeResult } from "@botmaestro/protocol";
@@ -15,6 +16,7 @@ const ENGINE_ORDER: EngineId[] = [
   "deepseek",
   "devin",
   "claude",
+  "opencode",
 ];
 
 /** 用量缓存条目：支持探测的引擎带读数，不支持的单独列出（UI 显示「暂不支持」）。 */
@@ -57,6 +59,7 @@ export class DriverHost {
       ["deepseek", createDeepSeekDriver(host)],
       ["devin", createDevinDriver(host)],
       ["claude", createClaudeDriver(host)],
+      ["opencode", createOpencodeDriver(host)],
     ]);
     this.probes = ENGINE_ORDER.map((engine) => ({
       engine,

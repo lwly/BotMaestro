@@ -535,7 +535,10 @@ export function useWorkspace() {
         model: draft.model.trim() || undefined,
         prompt: draft.prompt.trim() || undefined,
         skillIds: draft.skillIds,
-        mcpServerIds: draft.engine === "deepseek" || draft.engine === "devin" ? [] : draft.mcpServerIds,
+        mcpServerIds:
+          draft.engine === "deepseek" || draft.engine === "devin" || draft.engine === "opencode"
+            ? []
+            : draft.mcpServerIds,
       });
       await refreshLists();
       return bot;
@@ -556,7 +559,10 @@ export function useWorkspace() {
           model: draft.model.trim() || null,
           prompt: draft.prompt.trim() || null,
           skillIds: draft.skillIds,
-          mcpServerIds: draft.engine === "deepseek" || draft.engine === "devin" ? [] : draft.mcpServerIds,
+          mcpServerIds:
+            draft.engine === "deepseek" || draft.engine === "devin" || draft.engine === "opencode"
+              ? []
+              : draft.mcpServerIds,
         });
         await refreshLists();
         return bot;

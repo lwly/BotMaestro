@@ -39,7 +39,7 @@ describe("GET /health", () => {
       engines: { engine: string }[];
     };
     expect(body.ok).toBe(true);
-    expect(body.engines).toHaveLength(6);
+    expect(body.engines).toHaveLength(7);
   });
 });
 
@@ -67,6 +67,7 @@ describe("GET /engines/status", () => {
       "deepseek",
       "devin",
       "claude",
+      "opencode",
     ]);
     for (const engine of body.engines) {
       expect(typeof engine.installed).toBe("boolean");
