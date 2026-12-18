@@ -179,6 +179,11 @@ BotMaestro 不自带模型，也不对接大模型 API。它只拉起你已经�
 | Claude Code | `claude --version` | `@botmaestro/driver-claude` |
 | OpenCode | `opencode --version` | `@botmaestro/driver-opencode` |
 | Kiro | `kiro-cli --version` | `@botmaestro/driver-kiro` |
+| GitHub Copilot | `copilot --version` | `@botmaestro/driver-copilot` |
+| Qoder | `qoder --version` | `@botmaestro/driver-qoder` |
+| Qoder CN | `qodercn --version` | `@botmaestro/driver-qodercn` |
+| Grok Build | `grok --version` | `@botmaestro/driver-grok` |
+| Gemini CLI | `gemini --version` | `@botmaestro/driver-gemini` |
 
 登录 / 鉴权：
 
@@ -190,6 +195,11 @@ BotMaestro 不自带模型，也不对接大模型 API。它只拉起你已经�
 - **Claude Code**：`claude /login`；非交互用 `-p --output-format stream-json --verbose`，默认 `default` 权限模式。`BOTMAESTRO_CLAUDE_BIN` 可指定可执行文件，`BOTMAESTRO_CLAUDE_PERMISSION_MODE` 可覆盖权限模式。
 - **OpenCode**：默认 zen 免登录网关，`opencode auth login` 可配自选 provider；非交互用 `opencode run --format json`，权限请求自动拒绝。`BOTMAESTRO_OPENCODE_BIN` 可指定可执行文件。
 - **Kiro**：`kiro-cli login` 或 `KIRO_API_KEY`（headless API key）；非交互用 `kiro-cli chat --v3 --no-interactive --output-format stream-json`。`BOTMAESTRO_KIRO_BIN` 可指定可执行文件，`BOTMAESTRO_KIRO_TRUST_TOOLS`（`all` 或逗号分隔工具清单）控制工具信任，缺省不信任。
+- **GitHub Copilot**：`copilot login` 或 `COPILOT_GITHUB_TOKEN`；非交互用 `copilot -p --output-format json`。`BOTMAESTRO_COPILOT_BIN` 可指定可执行文件，`BOTMAESTRO_COPILOT_ALLOW_TOOLS`（`all` 或逗号分隔工具清单）映射 `--allow-all-tools` / `--allow-tool`，缺省不信任。
+- **Qoder**：`QODER_PERSONAL_ACCESS_TOKEN` / `QODER_SERVICE_ACCOUNT_KEY` 或 `qoder /login`；非交互用 `qoder -p --output-format stream-json`，登录状态走 `qoder status -o json`。`BOTMAESTRO_QODER_BIN` 可指定可执行文件，`BOTMAESTRO_QODER_PERMISSION_MODE` 可覆盖权限模式。
+- **Qoder CN**：国内版独立二进制 `qodercn`，账号与海外版不通；`QODERCN_PERSONAL_ACCESS_TOKEN` / `QODERCN_SERVICE_ACCOUNT_KEY` 或 `qodercn /login`。非交互与权限控制同 Qoder，`BOTMAESTRO_QODERCN_BIN` / `BOTMAESTRO_QODERCN_PERMISSION_MODE` 同名映射。
+- **Grok Build**：`grok login` 或 `XAI_API_KEY`；非交互用 `grok -p --output-format streaming-json`（流式 schema 未公开，进程退出即完成）。`BOTMAESTRO_GROK_BIN` 可指定可执行文件，`BOTMAESTRO_GROK_ALLOW_RULES`（`all`/`yolo` 或逗号分隔规则）映射 `--always-approve` / `--allow=`。
+- **Gemini CLI**：交互式 Google OAuth 或 `GEMINI_API_KEY`；非交互用 `gemini -p --output-format stream-json`。`BOTMAESTRO_GEMINI_BIN` 可指定可执行文件，`BOTMAESTRO_GEMINI_APPROVAL_MODE`（default/auto_edit/yolo/plan）可覆盖审批模式。
 
 未安装或未登录时 UI 友好降级，不会把整个工作区打挂。各引擎探测命令与 fixture 见 [docs/engines/](docs/engines/README.md)。
 

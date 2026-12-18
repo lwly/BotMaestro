@@ -7,7 +7,7 @@
 | 状态 | 与仓库代码对齐。增量提案见 [reviews/PRD-v0.6-projects-sessions.md](./reviews/PRD-v0.6-projects-sessions.md)，以本文与代码为准 |
 | 平台 | Web（连本机 Harness）+ Electron（macOS、Windows）+ 手机 uni-app |
 | 语言 | 简体中文 UI |
-| 引擎 | Codex、Cursor Agent、CodeBuddy、dsh |
+| 引擎 | Codex、Cursor Agent、CodeBuddy、dsh、Devin、Claude Code、OpenCode、Kiro、GitHub Copilot、Qoder、Qoder CN、Grok Build、Gemini CLI |
 | 原型 | [prototype/index.html](../prototype/index.html) |
 
 ---
@@ -144,7 +144,7 @@ system = bot.prompt + project.sharedPrompt + session.extraPrompt + Bot 勾选的
 | Bot 管理 | 列表与新建 / 编辑 / 删除。字段有名称、引擎、模型（能拉到目录就下拉，否则手填）、系统指令、技能、MCP。dsh 不显示 MCP 勾选 |
 | 小队管理 | 队长与成员 |
 | 技能 | 登记含 SKILL.md 的本机目录。Bot 勾选的，和输入框这一轮引入的，正文都写进提示词 |
-| MCP | 登记 stdio 或 http 服务器。Bot 勾选的和输入框这一轮引入的，只在 Cursor、Codex、CodeBuddy 这一轮调用里带上，不改它们的全局配置。dsh 不调用 |
+| MCP | 登记 stdio 或 http 服务器。Bot 勾选的和输入框这一轮引入的，只在 Cursor、Codex、CodeBuddy、Claude Code、GitHub Copilot、Qoder、Qoder CN 这一轮调用里带上，不改它们的全局配置。dsh、Devin、OpenCode、Kiro、Grok、Gemini 不调用 |
 | 引擎密钥 | Cursor 的 Key。Web 只注入当前进程；桌面端进系统钥匙串。不写入 `settings.json`。dsh 不在这里配密钥 |
 
 新建会话弹窗：Bot / 小队两个 Tab、搜索、可选会话名。没有 Bot 或小队时，提示去设置里创建。
@@ -187,6 +187,11 @@ system = bot.prompt + project.sharedPrompt + session.extraPrompt + Bot 勾选的
 | Claude Code | `claude --version`；`claude -p --output-format stream-json --verbose` 单轮非交互。可用 `BOTMAESTRO_CLAUDE_BIN` 指定可执行文件 | `@botmaestro/driver-claude` |
 | OpenCode | `opencode --version`；`opencode run --format json` 单轮非交互。可用 `BOTMAESTRO_OPENCODE_BIN` 指定可执行文件 | `@botmaestro/driver-opencode` |
 | Kiro | `kiro-cli --version` / `kiro-cli whoami`；`kiro-cli chat --v3 --no-interactive --output-format stream-json` 单轮非交互。可用 `BOTMAESTRO_KIRO_BIN` 指定可执行文件 | `@botmaestro/driver-kiro` |
+| GitHub Copilot | `copilot --version`；`copilot -p --output-format json` 单轮非交互。可用 `BOTMAESTRO_COPILOT_BIN` 指定可执行文件 | `@botmaestro/driver-copilot` |
+| Qoder | `qoder --version` / `qoder status -o json`；`qoder -p --output-format stream-json` 单轮非交互。可用 `BOTMAESTRO_QODER_BIN` 指定可执行文件 | `@botmaestro/driver-qoder` |
+| Qoder CN | `qodercn --version` / `qodercn status -o json`；国内版独立账号。可用 `BOTMAESTRO_QODERCN_BIN` 指定可执行文件 | `@botmaestro/driver-qodercn` |
+| Grok Build | `grok --version`；`grok -p --output-format streaming-json` 单轮非交互。可用 `BOTMAESTRO_GROK_BIN` 指定可执行文件 | `@botmaestro/driver-grok` |
+| Gemini CLI | `gemini --version`；`gemini -p --output-format stream-json` 单轮非交互。可用 `BOTMAESTRO_GEMINI_BIN` 指定可执行文件 | `@botmaestro/driver-gemini` |
 
 统一事件包括 `message.delta`、`turn.completed`、`turn.failed`、`engine.unavailable`。`approval.required` 目前来自 mock driver。
 

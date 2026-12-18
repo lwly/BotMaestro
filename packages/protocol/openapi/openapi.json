@@ -2277,7 +2277,12 @@
               "devin",
               "claude",
               "opencode",
-              "kiro"
+              "kiro",
+              "copilot",
+              "qoder",
+              "qodercn",
+              "grok",
+              "gemini"
             ]
           },
           "installed": {
@@ -2618,7 +2623,12 @@
               "devin",
               "claude",
               "opencode",
-              "kiro"
+              "kiro",
+              "copilot",
+              "qoder",
+              "qodercn",
+              "grok",
+              "gemini"
             ]
           },
           "model": {
@@ -2666,7 +2676,12 @@
               "devin",
               "claude",
               "opencode",
-              "kiro"
+              "kiro",
+              "copilot",
+              "qoder",
+              "qodercn",
+              "grok",
+              "gemini"
             ]
           },
           "model": {
@@ -3241,6 +3256,36 @@
                   "string",
                   "null"
                 ]
+              },
+              "copilot": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "qoder": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "qodercn": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "grok": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "gemini": {
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             }
           },
@@ -3385,6 +3430,36 @@
                 ]
               },
               "kiro": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "copilot": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "qoder": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "qodercn": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "grok": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "gemini": {
                 "type": [
                   "string",
                   "null"
@@ -3849,7 +3924,12 @@
               "devin",
               "claude",
               "opencode",
-              "kiro"
+              "kiro",
+              "copilot",
+              "qoder",
+              "qodercn",
+              "grok",
+              "gemini"
             ]
           },
           "account": {
@@ -3892,7 +3972,12 @@
                 "devin",
                 "claude",
                 "opencode",
-                "kiro"
+                "kiro",
+                "copilot",
+                "qoder",
+                "qodercn",
+                "grok",
+                "gemini"
               ]
             }
           },
@@ -3934,7 +4019,12 @@
                 "devin",
                 "claude",
                 "opencode",
-                "kiro"
+                "kiro",
+                "copilot",
+                "qoder",
+                "qodercn",
+                "grok",
+                "gemini"
               ]
             }
           },
@@ -4007,7 +4097,12 @@
               "devin",
               "claude",
               "opencode",
-              "kiro"
+              "kiro",
+              "copilot",
+              "qoder",
+              "qodercn",
+              "grok",
+              "gemini"
             ]
           },
           "label": {

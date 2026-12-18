@@ -570,6 +570,11 @@ const ENGINE_LABEL: Record<string, string> = {
   claude: "Claude Code",
   opencode: "OpenCode",
   kiro: "Kiro",
+  copilot: "GitHub Copilot",
+  qoder: "Qoder",
+  qodercn: "Qoder CN",
+  grok: "Grok Build",
+  gemini: "Gemini CLI",
 };
 
 export function engineLabel(engine: string): string {

@@ -90,6 +90,9 @@ importers:
       '@botmaestro/driver-codex':
         specifier: workspace:*
         version: link:../drivers/codex
+      '@botmaestro/driver-copilot':
+        specifier: workspace:*
+        version: link:../drivers/copilot
       '@botmaestro/driver-cursor':
         specifier: workspace:*
         version: link:../drivers/cursor
@@ -99,12 +102,24 @@ importers:
       '@botmaestro/driver-devin':
         specifier: workspace:*
         version: link:../drivers/devin
+      '@botmaestro/driver-gemini':
+        specifier: workspace:*
+        version: link:../drivers/gemini
+      '@botmaestro/driver-grok':
+        specifier: workspace:*
+        version: link:../drivers/grok
       '@botmaestro/driver-kiro':
         specifier: workspace:*
         version: link:../drivers/kiro
       '@botmaestro/driver-opencode':
         specifier: workspace:*
         version: link:../drivers/opencode
+      '@botmaestro/driver-qoder':
+        specifier: workspace:*
+        version: link:../drivers/qoder
+      '@botmaestro/driver-qodercn':
+        specifier: workspace:*
+        version: link:../drivers/qodercn
       '@botmaestro/harness':
         specifier: workspace:*
         version: link:../harness
@@ -226,6 +241,25 @@ importers:
         specifier: ^2.1.8
         version: 2.1.9(@types/node@22.20.5)(lightningcss@1.27.0)(sass@1.108.2)(terser@5.51.4)
 
+  packages/drivers/copilot:
+    dependencies:
+      '@botmaestro/driver-core':
+        specifier: workspace:*
+        version: link:../core
+      '@botmaestro/protocol':
+        specifier: workspace:*
+        version: link:../../protocol
+    devDependencies:
+      '@types/node':
+        specifier: ^22.10.1
+        version: 22.20.5
+      typescript:
+        specifier: ^5.7.2
+        version: 5.9.3
+      vitest:
+        specifier: ^2.1.8
+        version: 2.1.9(@types/node@22.20.5)(lightningcss@1.27.0)(sass@1.108.2)(terser@5.51.4)
+
   packages/drivers/core:
     dependencies:
       '@botmaestro/protocol':
@@ -296,6 +330,44 @@ importers:
         specifier: ^2.1.8
         version: 2.1.9(@types/node@22.20.5)(lightningcss@1.27.0)(sass@1.108.2)(terser@5.51.4)
 
+  packages/drivers/gemini:
+    dependencies:
+      '@botmaestro/driver-core':
+        specifier: workspace:*
+        version: link:../core
+      '@botmaestro/protocol':
+        specifier: workspace:*
+        version: link:../../protocol
+    devDependencies:
+      '@types/node':
+        specifier: ^22.10.1
+        version: 22.20.5
+      typescript:
+        specifier: ^5.7.2
+        version: 5.9.3
+      vitest:
+        specifier: ^2.1.8
+        version: 2.1.9(@types/node@22.20.5)(lightningcss@1.27.0)(sass@1.108.2)(terser@5.51.4)
+
+  packages/drivers/grok:
+    dependencies:
+      '@botmaestro/driver-core':
+        specifier: workspace:*
+        version: link:../core
+      '@botmaestro/protocol':
+        specifier: workspace:*
+        version: link:../../protocol
+    devDependencies:
+      '@types/node':
+        specifier: ^22.10.1
+        version: 22.20.5
+      typescript:
+        specifier: ^5.7.2
+        version: 5.9.3
+      vitest:
+        specifier: ^2.1.8
+        version: 2.1.9(@types/node@22.20.5)(lightningcss@1.27.0)(sass@1.108.2)(terser@5.51.4)
+
   packages/drivers/kiro:
     dependencies:
       '@botmaestro/driver-core':
@@ -334,6 +406,44 @@ importers:
         specifier: ^2.1.8
         version: 2.1.9(@types/node@22.20.5)(lightningcss@1.27.0)(sass@1.108.2)(terser@5.51.4)
 
+  packages/drivers/qoder:
+    dependencies:
+      '@botmaestro/driver-core':
+        specifier: workspace:*
+        version: link:../core
+      '@botmaestro/protocol':
+        specifier: workspace:*
+        version: link:../../protocol
+    devDependencies:
+      '@types/node':
+        specifier: ^22.10.1
+        version: 22.20.5
+      typescript:
+        specifier: ^5.7.2
+        version: 5.9.3
+      vitest:
+        specifier: ^2.1.8
+        version: 2.1.9(@types/node@22.20.5)(lightningcss@1.27.0)(sass@1.108.2)(terser@5.51.4)
+
+  packages/drivers/qodercn:
+    dependencies:
+      '@botmaestro/driver-core':
+        specifier: workspace:*
+        version: link:../core
+      '@botmaestro/protocol':
+        specifier: workspace:*
+        version: link:../../protocol
+    devDependencies:
+      '@types/node':
+        specifier: ^22.10.1
+        version: 22.20.5
+      typescript:
+        specifier: ^5.7.2
+        version: 5.9.3
+      vitest:
+        specifier: ^2.1.8
+        version: 2.1.9(@types/node@22.20.5)(lightningcss@1.27.0)(sass@1.108.2)(terser@5.51.4)
+
   packages/harness:
     dependencies:
       '@botmaestro/daemon':
@@ -348,6 +458,9 @@ importers:
       '@botmaestro/driver-codex':
         specifier: workspace:*
         version: link:../drivers/codex
+      '@botmaestro/driver-copilot':
+        specifier: workspace:*
+        version: link:../drivers/copilot
       '@botmaestro/driver-core':
         specifier: workspace:*
         version: link:../drivers/core
@@ -360,12 +473,24 @@ importers:
       '@botmaestro/driver-devin':
         specifier: workspace:*
         version: link:../drivers/devin
+      '@botmaestro/driver-gemini':
+        specifier: workspace:*
+        version: link:../drivers/gemini
+      '@botmaestro/driver-grok':
+        specifier: workspace:*
+        version: link:../drivers/grok
       '@botmaestro/driver-kiro':
         specifier: workspace:*
         version: link:../drivers/kiro
       '@botmaestro/driver-opencode':
         specifier: workspace:*
         version: link:../drivers/opencode
+      '@botmaestro/driver-qoder':
+        specifier: workspace:*
+        version: link:../drivers/qoder
+      '@botmaestro/driver-qodercn':
+        specifier: workspace:*
+        version: link:../drivers/qodercn
       '@botmaestro/protocol':
         specifier: workspace:*
         version: link:../protocol

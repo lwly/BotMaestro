@@ -235,9 +235,9 @@ CLI tool 请求
 
 ### 7.1 SPI
 
-定义在 `packages/drivers/core/src/spi.ts`。`EngineDriver.engine` 是 `EngineId`（cursor、codex、codebuddy、deepseek、devin、claude、opencode、kiro）。每个驱动实现 `probe`、`startTurn`、`interrupt`、`respondApproval`，可选 `listModels`。
+定义在 `packages/drivers/core/src/spi.ts`。`EngineDriver.engine` 是 `EngineId`（cursor、codex、codebuddy、deepseek、devin、claude、opencode、kiro、copilot、qoder、qodercn、grok、gemini）。每个驱动实现 `probe`、`startTurn`、`interrupt`、`respondApproval`，可选 `listModels`。
 
-`TurnContext` 带 `projectId`（不再叫 `channelId`）、`model`、`system`、`userMessage`、`cwd`、`images` / `imagePaths`、`history`、`mcpServers`、`mcpConfigDir`。技能正文由 Harness 拼进 `system`。dsh / Devin 驱动不读 BotMaestro 注入的 `mcpServers`。
+`TurnContext` 带 `projectId`（不再叫 `channelId`）、`model`、`system`、`userMessage`、`cwd`、`images` / `imagePaths`、`history`、`mcpServers`、`mcpConfigDir`。技能正文由 Harness 拼进 `system`。dsh、Devin、OpenCode、Kiro、Grok、Gemini 驱动不读 BotMaestro 注入的 `mcpServers`（无单次覆盖参数）；Copilot / Qoder / Qoder CN 经各自 overlay 文件注入。
 
 ### 7.2 子进程与背压
 
@@ -259,6 +259,11 @@ CLI tool 请求
 | Claude Code | `claude --version` | `claude -p --output-format stream-json --verbose`（NDJSON，`result` 行收尾） | 同左 |
 | OpenCode | `opencode --version` | `opencode run --format json`（NDJSON 事件流，进程退出即完成） | 同左 |
 | Kiro | `kiro-cli --version` + `whoami` | `kiro-cli chat --v3 --no-interactive --output-format stream-json`（ACP 事件流：runStarted / sessionUpdate / runFinished / runError） | 同左 |
+| GitHub Copilot | `copilot --version` | `copilot -p --output-format json`（JSONL：assistant.message_delta / tool.execution_* / result） | 同左 |
+| Qoder | `qoder --version` + `status -o json` | `qoder -p --output-format stream-json`（NDJSON，`result` 行收尾） | 同左 |
+| Qoder CN | `qodercn --version` + `status -o json` | `qodercn -p --output-format stream-json`（同 Qoder） | 同左 |
+| Grok Build | `grok --version` | `grok -p --output-format streaming-json`（NDJSON，schema 未公开，进程退出即完成） | 同左 |
+| Gemini CLI | `gemini --version` | `gemini -p --output-format stream-json`（init / message / tool_use / tool_result / error，`result` 收尾） | 同左 |
 
 **Adapter 输出**：统一映射到 `message.delta` / `tool.invoked` / `approval.required`。引擎特有字段放 `raw`（可选，默认不转发 UI）。
 

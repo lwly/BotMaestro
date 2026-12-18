@@ -8,6 +8,11 @@ import { createDevinDriver } from "@botmaestro/driver-devin";
 import { createClaudeDriver } from "@botmaestro/driver-claude";
 import { createOpencodeDriver } from "@botmaestro/driver-opencode";
 import { createKiroDriver } from "@botmaestro/driver-kiro";
+import { createCopilotDriver } from "@botmaestro/driver-copilot";
+import { createQoderDriver } from "@botmaestro/driver-qoder";
+import { createQoderCnDriver } from "@botmaestro/driver-qodercn";
+import { createGrokDriver } from "@botmaestro/driver-grok";
+import { createGeminiDriver } from "@botmaestro/driver-gemini";
 import type { ProbeResult } from "@botmaestro/protocol";
 
 export interface DoctorReport {
@@ -36,6 +41,11 @@ export async function runLocalDoctor(): Promise<DoctorReport> {
     createClaudeDriver().probe(),
     createOpencodeDriver().probe(),
     createKiroDriver().probe(),
+    createCopilotDriver().probe(),
+    createQoderDriver().probe(),
+    createQoderCnDriver().probe(),
+    createGrokDriver().probe(),
+    createGeminiDriver().probe(),
   ]);
 
   return {

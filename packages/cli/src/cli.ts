@@ -54,7 +54,17 @@ function formatEngineLine(engine: ProbeResult): string {
                 ? "OpenCode"
                 : engine.engine === "kiro"
                   ? "Kiro"
-                  : "Codex";
+                  : engine.engine === "copilot"
+                    ? "GitHub Copilot"
+                    : engine.engine === "qoder"
+                      ? "Qoder"
+                      : engine.engine === "qodercn"
+                        ? "Qoder CN"
+                        : engine.engine === "grok"
+                          ? "Grok Build"
+                          : engine.engine === "gemini"
+                            ? "Gemini CLI"
+                            : "Codex";
   const auth =
     engine.loggedIn === true
       ? "已登录"
