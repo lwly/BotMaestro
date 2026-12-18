@@ -16,7 +16,7 @@ import {
   findEngineProbe,
 } from "../util/engines.js";
 
-const ENGINES: EngineId[] = ["cursor", "codex", "codebuddy", "deepseek", "devin"];
+const ENGINES: EngineId[] = ["cursor", "codex", "codebuddy", "deepseek", "devin", "claude"];
 
 function toggleId(ids: string[], id: string): string[] {
   return ids.includes(id) ? ids.filter((item) => item !== id) : [...ids, id];

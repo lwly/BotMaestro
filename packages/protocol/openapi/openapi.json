@@ -2274,7 +2274,8 @@
               "codex",
               "codebuddy",
               "deepseek",
-              "devin"
+              "devin",
+              "claude"
             ]
           },
           "installed": {
@@ -2612,7 +2613,8 @@
               "codex",
               "codebuddy",
               "deepseek",
-              "devin"
+              "devin",
+              "claude"
             ]
           },
           "model": {
@@ -2657,7 +2659,8 @@
               "codex",
               "codebuddy",
               "deepseek",
-              "devin"
+              "devin",
+              "claude"
             ]
           },
           "model": {
@@ -3214,6 +3217,12 @@
                   "string",
                   "null"
                 ]
+              },
+              "claude": {
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             }
           },
@@ -3340,6 +3349,12 @@
                 ]
               },
               "devin": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "claude": {
                 "type": [
                   "string",
                   "null"
@@ -3801,7 +3816,8 @@
               "codex",
               "codebuddy",
               "deepseek",
-              "devin"
+              "devin",
+              "claude"
             ]
           },
           "account": {
@@ -3841,7 +3857,8 @@
                 "codex",
                 "codebuddy",
                 "deepseek",
-                "devin"
+                "devin",
+                "claude"
               ]
             }
           },
@@ -3880,7 +3897,8 @@
                 "codex",
                 "codebuddy",
                 "deepseek",
-                "devin"
+                "devin",
+                "claude"
               ]
             }
           },
@@ -3950,7 +3968,8 @@
               "codex",
               "codebuddy",
               "deepseek",
-              "devin"
+              "devin",
+              "claude"
             ]
           },
           "label": {

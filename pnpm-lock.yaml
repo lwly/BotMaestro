@@ -81,6 +81,9 @@ importers:
 
   packages/cli:
     dependencies:
+      '@botmaestro/driver-claude':
+        specifier: workspace:*
+        version: link:../drivers/claude
       '@botmaestro/driver-codebuddy':
         specifier: workspace:*
         version: link:../drivers/codebuddy
@@ -153,6 +156,25 @@ importers:
       esbuild:
         specifier: ^0.25.0
         version: 0.25.12
+      typescript:
+        specifier: ^5.7.2
+        version: 5.9.3
+      vitest:
+        specifier: ^2.1.8
+        version: 2.1.9(@types/node@22.20.5)(lightningcss@1.27.0)(sass@1.108.2)(terser@5.51.4)
+
+  packages/drivers/claude:
+    dependencies:
+      '@botmaestro/driver-core':
+        specifier: workspace:*
+        version: link:../core
+      '@botmaestro/protocol':
+        specifier: workspace:*
+        version: link:../../protocol
+    devDependencies:
+      '@types/node':
+        specifier: ^22.10.1
+        version: 22.20.5
       typescript:
         specifier: ^5.7.2
         version: 5.9.3
@@ -273,6 +295,9 @@ importers:
       '@botmaestro/daemon':
         specifier: workspace:*
         version: link:../daemon
+      '@botmaestro/driver-claude':
+        specifier: workspace:*
+        version: link:../drivers/claude
       '@botmaestro/driver-codebuddy':
         specifier: workspace:*
         version: link:../drivers/codebuddy

@@ -189,6 +189,7 @@ export const SettingsSchema = z.object({
       codebuddy: z.string().nullable().optional(),
       deepseek: z.string().nullable().optional(),
       devin: z.string().nullable().optional(),
+      claude: z.string().nullable().optional(),
     })
     .optional(),
   logLevel: z.enum(["debug", "info", "warn", "error"]).default("info"),

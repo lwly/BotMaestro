@@ -14,6 +14,7 @@
   "dependencies": {
     "@botmaestro/daemon": "workspace:*",
     "@botmaestro/driver-codebuddy": "workspace:*",
+    "@botmaestro/driver-claude": "workspace:*",
     "@botmaestro/driver-codex": "workspace:*",
     "@botmaestro/driver-core": "workspace:*",
     "@botmaestro/driver-cursor": "workspace:*",

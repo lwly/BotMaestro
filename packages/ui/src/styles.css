@@ -1069,6 +1069,12 @@ body::before {
   color: var(--ok-text);
 }
 
+.pill.engine-claude {
+  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent);
+}
+
 .pill.unavailable {
   border-color: color-mix(in srgb, var(--danger) 45%, transparent);
   background: var(--danger-soft);

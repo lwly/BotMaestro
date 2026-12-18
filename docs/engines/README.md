@@ -9,6 +9,7 @@
 | CodeBuddy | `codebuddy -V` | `codebuddy -p --output-format stream-json --permission-mode default "<prompt>"` | `stream-json` | `@botmaestro/driver-codebuddy` |
 | dsh | `dsh -V` | `dsh headless --json -`（任务文本走 stdin） | stdout NDJSON | `@botmaestro/driver-deepseek` |
 | Devin | `devin --version`、`devin auth status` | `devin --process-model in-process --respect-workspace-trust false --permission-mode smart --print -- "<prompt>"` | 最终回答纯文本 | `@botmaestro/driver-devin` |
+| Claude Code | `claude --version` | `claude -p --output-format stream-json --verbose --permission-mode default "<prompt>"` | `stream-json`（NDJSON，`result` 行收尾） | `@botmaestro/driver-claude` |
 
 登录 / 鉴权：
 
@@ -17,10 +18,11 @@
 - **CodeBuddy**：非交互需 `-p`；权限由 `--permission-mode` 等控制（不默认 `-y`）。
 - **dsh**：只拉起本机 CLI。登录和模型由 dsh 自己管，这里不接大模型 API，也不保存 Key。
 - **Devin**：`devin auth login` 管理凭证；模型列表走 `devin models list --format json`。print 模式无 stream-json，回合结束后提交最终回答。
+- **Claude Code**：`claude /login`（交互式）管理凭证；无非交互登录状态命令，probe 的 loggedIn 为「未知」。print 模式 stream-json 必须带 `--verbose`；无模型列表命令，UI 退回手动输入模型。`BOTMAESTRO_CLAUDE_BIN` 可指定可执行文件，`BOTMAESTRO_CLAUDE_PERMISSION_MODE`（default/acceptEdits/plan/bypassPermissions）可覆盖权限模式。
 
 各引擎详见同目录 `codex.md`、`cursor.md`、`codebuddy.md`、`deepseek.md`；fixture 见 `fixtures/`。
 
-Bot 勾选的技能，加上输入框这一轮引入的技能，对五个引擎都写进提示词。MCP 同样合并后只传给会自己调工具的 CLI，不改用户全局配置：
+Bot 勾选的技能，加上输入框这一轮引入的技能，对所有引擎都写进提示词。MCP 同样合并后只传给会自己调工具的 CLI，不改用户全局配置：
 
 | 引擎 | 本次 MCP |
 |------|----------|
@@ -29,3 +31,4 @@ Bot 勾选的技能，加上输入框这一轮引入的技能，对五个引擎�
 | CodeBuddy | `--mcp-config` 指向临时 JSON，不用 `--strict-mcp-config` |
 | dsh | 不传 MCP |
 | Devin | 不传 BotMaestro MCP（Devin 仍可读项目/用户自己的 `.devin/mcp_config*`） |
+| Claude Code | `--mcp-config` 指向 overlay 目录 `claude/mcp.json`（stdio/http 均支持）；用户自己的 `~/.claude.json` MCP 仍照常加载 |

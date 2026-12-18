@@ -176,6 +176,7 @@ BotMaestro 不自带模型，也不对接大模型 API。它只拉起你已经�
 | CodeBuddy | `codebuddy -V` | `@botmaestro/driver-codebuddy` |
 | dsh | `dsh -V` | `@botmaestro/driver-deepseek` |
 | Devin | `devin --version`、`devin auth status` | `@botmaestro/driver-devin` |
+| Claude Code | `claude --version` | `@botmaestro/driver-claude` |
 
 登录 / 鉴权：
 
@@ -184,6 +185,7 @@ BotMaestro 不自带模型，也不对接大模型 API。它只拉起你已经�
 - **CodeBuddy**：非交互用 `-p`；权限由 `--permission-mode` 控制（不默认 `-y`）。
 - **dsh**：登录和模型由 CLI 自己管。`BOTMAESTRO_DEEPSEEK_DSH_BIN` 可指定可执行文件。
 - **Devin**：`devin auth login`；非交互用 `--print`，默认 `smart` 权限模式。`BOTMAESTRO_DEVIN_BIN` 可指定可执行文件，`BOTMAESTRO_DEVIN_PERMISSION_MODE` 可覆盖权限模式。
+- **Claude Code**：`claude /login`；非交互用 `-p --output-format stream-json --verbose`，默认 `default` 权限模式。`BOTMAESTRO_CLAUDE_BIN` 可指定可执行文件，`BOTMAESTRO_CLAUDE_PERMISSION_MODE` 可覆盖权限模式。
 
 未安装或未登录时 UI 友好降级，不会把整个工作区打挂。各引擎探测命令与 fixture 见 [docs/engines/](docs/engines/README.md)。
 
